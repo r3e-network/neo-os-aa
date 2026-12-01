@@ -43,6 +43,40 @@ begin
   end if;
 end $$;
 
+-- The operator-only security-definer mutators must not be executable by anon,
+-- authenticated or PUBLIC (20261130_draft_rpc_authorization.sql). Revoking
+-- from anon alone leaves the default PUBLIC grant, so every role is checked.
+do $$
+declare
+  fn text;
+  role text;
+begin
+  foreach fn in array array[
+    'public.patch_sa_draft_metadata(text, text, jsonb)',
+    'public.set_sa_draft_status(text, text, text)',
+    'public.set_sa_draft_relay_preflight(text, text, jsonb)',
+    'public.append_sa_draft_submission_receipt(text, text, jsonb)',
+    'public.rotate_sa_draft_collaboration_slug(text, text)',
+    'public.rotate_sa_draft_operator_slug(text, text)'
+  ] loop
+    if to_regprocedure(fn) is null then
+      raise exception 'expected % to exist after replay', fn;
+    end if;
+    foreach role in array array['anon', 'authenticated'] loop
+      if has_function_privilege(role, fn, 'execute') then
+        raise exception '% must not be able to execute %', role, fn;
+      end if;
+    end loop;
+    if has_function_privilege('public', fn, 'execute') then
+      raise exception 'PUBLIC must not be able to execute %', fn;
+    end if;
+  end loop;
+  -- The unauthenticated two-argument metadata patch must not survive a replay.
+  if to_regprocedure('public.patch_sa_draft_metadata(text, jsonb)') is not null then
+    raise exception 'the two-argument patch_sa_draft_metadata must not survive a replay';
+  end if;
+end $$;
+
 -- The performance indexes must converge on the live end state: the four kept
 -- indexes exist and the share_slug duplicate stays dropped (20260327 FIX 5).
 do $$
@@ -195,6 +229,44 @@ begin
     jsonb_build_object('type', 'signature_added'));
   if jsonb_array_length(updated -> 'metadata' -> 'activity') <> 1 then
     raise exception 'expected appended activity entry to persist';
+  end if;
+
+  -- The metadata patch is operator-only: the public share slug and the
+  -- collaborator slug must both be refused, and no answer may carry the
+  -- operator capability.
+  begin
+    perform public.patch_sa_draft_metadata(v_share_slug, v_share_slug, '{}'::jsonb);
+    raise exception 'metadata patch accepted the public share slug as operator access';
+  exception
+    when others then
+      if sqlerrm <> 'draft_operator_access_required' then
+        raise;
+      end if;
+  end;
+  begin
+    perform public.patch_sa_draft_metadata(v_share_slug, v_collaboration_slug, '{}'::jsonb);
+    raise exception 'metadata patch accepted the collaborator slug as operator access';
+  exception
+    when others then
+      if sqlerrm <> 'draft_operator_access_required' then
+        raise;
+      end if;
+  end;
+  updated := public.patch_sa_draft_metadata(v_share_slug, v_operator_slug,
+    jsonb_build_object('note', 'operator patch'));
+  if updated -> 'metadata' ->> 'note' <> 'operator patch' then
+    raise exception 'expected operator metadata patch to apply';
+  end if;
+  -- The operator view echoes the slug its caller already proved; the read
+  -- view must stay free of it.
+  if updated ->> 'operator_slug' <> v_operator_slug then
+    raise exception 'operator metadata patch must answer in the operate scope';
+  end if;
+  if (public.get_sa_draft_by_share_slug(v_share_slug, null) ? 'operator_slug') then
+    raise exception 'public share read must not disclose the operator slug';
+  end if;
+  if jsonb_array_length(updated -> 'metadata' -> 'activity') <> 1 then
+    raise exception 'metadata patch must preserve other metadata keys';
   end if;
 
   updated := public.set_sa_draft_relay_preflight(v_share_slug, v_operator_slug,
