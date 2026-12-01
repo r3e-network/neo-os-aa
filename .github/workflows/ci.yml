@@ -15,7 +15,7 @@ permissions:
 
 env:
   # The reviewed core the native solution builds against; native-profile.yml pins the same SHA.
-  NATIVE_CORE_COMMIT: e7fcc132f6546c55ad7342f26d69081a71357be5
+  NATIVE_CORE_COMMIT: 305fc97b04a2b3f2a0a9792028ac442e22925960
 
 jobs:
   verify:
@@ -30,7 +30,7 @@ jobs:
       - name: Check out reviewed native core
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          repository: neo-project/neo
+          repository: jim8y/neo
           ref: ${{ env.NATIVE_CORE_COMMIT }}
           path: native-core
           # Full history: scripts/native_core_pin.py diffs this checkout against upstream Neo
