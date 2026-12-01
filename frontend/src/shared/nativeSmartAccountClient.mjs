@@ -1076,10 +1076,24 @@ export function createNativeClientClass(codec, {
       return sequence.toString();
     }
 
-    async getOperationDigest(accountId, operation) {
+    /** The persisted chain time (ms) of the latest header. Admission compares
+     * deadlines against this, never against the client wall clock. */
+    async getChainTime() {
       await this._ready();
+      const count = await this._send("getblockcount", []);
+      if (!Number.isSafeInteger(count) || count < 1) error("invalid block height");
+      const header = await this._send("getblockheader", [count - 1, true]);
+      if (!Number.isSafeInteger(header?.time) || header.time < 0) error("invalid block header time");
+      return BigInt(header.time);
+    }
+
+    async getOperationDigest(accountId, operation, { unsigned = false } = {}) {
+      await this._ready();
+      // The core hashes the signature-free encoding; an unsigned operation is
+      // passed in that same form so a pre-signing review can agree with it.
+      const value = codec.operationValue(operation, unsigned);
       const chainDigest = digest(
-        await this._read("getOperationDigest", [H(accountId), codec.operationValue(operation)]),
+        await this._read("getOperationDigest", [H(accountId), value]),
       );
       const local = codec.operationDigest(
         {

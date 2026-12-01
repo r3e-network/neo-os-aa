@@ -52,7 +52,7 @@ RUNTIME_PROFILES = {
     "platform": {"artifactDirectory": "contracts/bin/platform", "define": "PLATFORM",
                  "verifierCall": "System.Contract.Call", "verifierChildBudgetEnforced": False},
     "native-current": {"abiVersion": 4, "identityVersion": 4, "implementationVerified": False,
-                  "scope": "authority admission, recovery status, hook order, governed policy admission, resource-disjoint policy checkpoints, atomic core configuration batches and custody operation authorization, exclusive threshold spending and delayed release; optional SubscriptionValidator billing windows (model only)"},
+                  "scope": "authority admission, recovery status, hook order, governed policy admission, counter-bound governance intents, atomic core configuration batches and custody operation authorization, exclusive threshold spending and delayed release; optional SubscriptionValidator billing windows (model only)"},
     "native": {"artifactDirectory": "explicit native build output", "define": "SMARTACCOUNT_NATIVE",
                "core": "SmartAccount", "abiVersion": 2, "identityVersion": 1,
                "verifierCall": "System.Contract.Call", "verifierChildBudgetEnforced": False},
@@ -688,9 +688,11 @@ NATIVE_COMPOSITE_PHASE_MUTATIONS = {'composite-validation-grant': ('grant && val
  'composite-validation-phase': ('ValidationPhase => true | _ => false',
                                 'ValidationPhase | PostPhase => true | _ => false'),
  'composite-signature-count': ('Nat.eqb count (length ids) &&', 'true &&'),
- 'composite-insufficient-support': ('Nat.eqb (length (selection ids threshold reply)) threshold.', 'true.'),
- 'composite-selection-last-children': ('firstn threshold (filter (fun id => reply_approved (reply id)) ids).',
-                                       'skipn threshold (filter (fun id => reply_approved (reply id)) ids).'),
+ 'composite-insufficient-support': ('(threshold <=? length (selection ids reply)).', 'true.'),
+ 'composite-receipt-truncates-approvals': ('(selection active reply) op trigger current_policy)',
+                                          '(firstn threshold (selection active reply)) op trigger current_policy)'),
+ 'composite-selection-reverses-roster': ('  filter (fun id => reply_approved (reply id)) ids.',
+                                         '  filter (fun id => reply_approved (reply id)) (rev ids).'),
  'composite-nonboolean-vote': ('TrueReply => true | _ => false',
                                'TrueReply | NonBooleanReply => true | _ => false'),
  'composite-max-children': ('(length ids <=? 3)', '(length ids <=? 4)'),
@@ -710,7 +712,8 @@ NATIVE_COMPOSITE_PHASE_MUTATIONS = {'composite-validation-grant': ('grant && val
                                'ByteString32 | WrongCommitmentType => true | _ => false'),
  'composite-commitment-length': ('ByteString32 => true | _ => false',
                                  'ByteString32 | WrongCommitmentLength => true | _ => false'),
- 'composite-approved-count': ('Nat.eqb (length (approved r)) threshold &&', 'true &&'),
+ 'composite-approved-count': ('(threshold <=? length (approved r)) &&', 'true &&'),
+ 'composite-approved-over-roster': ('(length (approved r) <=? length active) &&', 'true &&'),
  'composite-approved-order': ('ordered_subset (approved r) active &&', 'true &&'),
  'composite-all-active-pins': ('  all_active_pins &&', '  true &&'),
  'composite-pre-policy': ('Nat.eqb (policy r) current_policy.', 'true.'),
@@ -802,10 +805,11 @@ COQ_MODULES = {
         "ignore-intent-payload": ("original_deployment && exact_payload", "original_deployment && true"),
         "ignore-policy-maturity": ("unused && (maturity <=? now)", "unused && true"),
         "ignore-policy-expiry": ("&& (now <=? expiry).", "&& true."),
-        "skip-prior-checkpoint": ("Nat.eqb checkpoint before", "true"),
-        "allow-unobserved-version-jump": ("Nat.eqb after (S before)", "true"),
-        "ignore-governance-readset": ("same_epoch && disjoint", "same_epoch"),
-        "carry-arbitrary-commit": ("pending_policy && committed_policy", "pending_policy"),
+        "ignore-sibling-commit": ("Nat.eqb reviewed current", "true"),
+        "ignore-intent-epoch": ("same_epoch && Nat.eqb reviewed current", "Nat.eqb reviewed current"),
+        "bind-intent-to-predecessor": ("Nat.eqb reviewed current", "Nat.eqb (S reviewed) current"),
+        "disjoint-siblings-survive": ("same_epoch && Nat.eqb reviewed current",
+                                      "same_epoch && (Nat.eqb reviewed current || disjoint)"),
         "advance-per-action": ("(S nonce, final)", "(nonce + length actions, final)"),
         "ignore-final-operation-route": ("if route final then", "if true then"),
         "skip-refused-action": ("| None => None\n      end", "| None => stage_actions step state rest\n      end"),
@@ -936,7 +940,21 @@ def check_inventory(root=ROOT):
 # Coq model remains as compile-and-mutation evidence only.
 
 
-NATIVE_COMPOSITE_CAPS = {"children": 3, "threshold": 2, "approved": 2, "domains": 3}
+# Every approving child is recorded and completed (roster order); the threshold is a
+# floor on that set, so the approved cap equals the children cap.
+NATIVE_COMPOSITE_CAPS = {"children": 3, "threshold": 2, "approved": 3, "domains": 3}
+# The v4.1 selection rule as the locked native source states it: a member that approves is
+# appended to the approved set with no threshold cut, and completion walks that whole set.
+NATIVE_EXECUTION_SOURCE = "contracts/native/SmartAccount/SmartAccount.Execution.cs"
+NATIVE_ALL_APPROVED_ANCHORS = (
+    "state.ApprovedIds.Add(memberId);",
+    "for (int i = 0; i < outcome.ApprovedIds.Length; i++)",
+)
+
+
+def native_source_records_every_approval(repo_root=ROOT.parent):
+    lines = [line.strip() for line in (repo_root / NATIVE_EXECUTION_SOURCE).read_text(encoding="utf-8").splitlines()]
+    return all(anchor in lines for anchor in NATIVE_ALL_APPROVED_ANCHORS)
 
 
 def native_composite_config_valid(active, threshold, domains):
@@ -947,17 +965,18 @@ def native_composite_config_valid(active, threshold, domains):
             and all(child > 0 for child in active) and len(set(active)) == len(active))
 
 
-def native_composite_selection(active, threshold, replies):
-    # Only the exact Boolean true reply constructor votes. "nonboolean" includes
-    # truthy VM integers/arrays; "rejected" includes a catchable child failure.
-    return [child for child, reply in zip(active, replies) if reply == "true"][:threshold]
+def native_composite_selection(active, replies):
+    # Every exact Boolean true reply is recorded in roster order; the threshold
+    # is a floor on this set, never a cut. "nonboolean" includes truthy VM
+    # integers/arrays; "rejected" includes a catchable child failure.
+    return [child for child, reply in zip(active, replies) if reply == "true"]
 
 
 def native_composite_validates(active, threshold, domains, signature_count, replies, *,
                                validation_phase=True, grant=True):
     return (grant and validation_phase and native_composite_config_valid(active, threshold, domains)
             and signature_count == len(active)
-            and len(native_composite_selection(active, threshold, replies)) == threshold)
+            and len(native_composite_selection(active, replies)) >= threshold)
 
 
 def native_composite_receipt_ready(selected, active, threshold, domains, *, shape=True,
@@ -969,7 +988,8 @@ def native_composite_receipt_ready(selected, active, threshold, domains, *, shap
     return (shape and exact_true and commitment32 and application and same_operation
             and post_phase and grant and all_active_pins and current_policy
             and native_composite_config_valid(active, threshold, domains)
-            and len(selected) == threshold and len(selected) <= NATIVE_COMPOSITE_CAPS["approved"]
+            and threshold <= len(selected) <= len(active)
+            and len(selected) <= NATIVE_COMPOSITE_CAPS["approved"]
             and len(set(selected)) == len(selected) and ordered_subset)
 
 
@@ -994,18 +1014,25 @@ def check_native_composite_bounded(repo_root=ROOT.parent):
     """Finite native policy/receipt checks; no raw VM decoding, crypto or copy proof.
 
     The independent oracle uses ordered combinations of the roster for receipt
-    membership and a first-valid-index scan for selection. Source correspondence
-    still requires the reviewed lock and implementation/runtime evidence.
+    membership and an explicit true-reply scan for selection (every approval is
+    recorded). Source correspondence still requires the reviewed lock and
+    implementation/runtime evidence.
     """
+    # The ABI 2 profile file is a digest-identified artefact: the sha256 of its canonical JSON is
+    # the deployed profileParameterDigest, so its bytes are frozen. Its roster caps bound this
+    # finite model. Its compositeReceipt.selection and approved cap describe the ABI 2 first-quorum
+    # receipt, which the pinned v4.1 core does not implement (SA-MODULE-PROTOCOL.md: every approving
+    # member is recorded and completed), so the selection rule is anchored to the locked native
+    # source instead of to this file.
     profile = json.loads((repo_root / "formal/reference/smartaccount-profile-v2-parameters.json").read_text())
     profile_caps = {name: profile.get(field) for name, field in {
         "children": "compositeVerifierMaxChildren", "threshold": "compositeVerifierMaxThreshold",
-        "approved": "compositeVerifierMaxApprovedChildren", "domains": "compositeVerifierMaxSignerDomains"}.items()}
+        "domains": "compositeVerifierMaxSignerDomains"}.items()}
     expected_receipt = {
         "fields": ["BooleanTrue", "OrderedApprovedHash160Array", "PolicyCommitmentByteString32"],
         "lifetime": "oneApplicationOperation",
         "policyCommitment": "SHA256(NeoBinarySerialize([threshold,orderedChildren,orderedChildSignerDomains]))",
-        "postSignatureRevalidation": False, "selection": "firstThresholdValidChildren",
+        "postSignatureRevalidation": False,
         "verificationReceiptReused": False, "version": 1,
     }
     expected_callbacks = {
@@ -1014,9 +1041,12 @@ def check_native_composite_bounded(repo_root=ROOT.parent):
         "postExecute": {"name": "postExecuteComposite", "parameters": ["Hash160", "Array", "Any", "Array"],
                         "returnType": "Void", "safe": False},
     }
-    require(profile_caps == NATIVE_COMPOSITE_CAPS and profile.get("abiVersion") == 2
-            and json.dumps(profile.get("compositeReceipt"), sort_keys=True) == json.dumps(expected_receipt, sort_keys=True)
-            and json.dumps(profile.get("compositeVerifierCallbacks"), sort_keys=True) == json.dumps(expected_callbacks, sort_keys=True),
+    receipt_without_selection = {key: value for key, value in (profile.get("compositeReceipt") or {}).items()
+                                 if key != "selection"}
+    require(profile_caps == {name: NATIVE_COMPOSITE_CAPS[name] for name in profile_caps} and profile.get("abiVersion") == 2
+            and json.dumps(receipt_without_selection, sort_keys=True) == json.dumps(expected_receipt, sort_keys=True)
+            and json.dumps(profile.get("compositeVerifierCallbacks"), sort_keys=True) == json.dumps(expected_callbacks, sort_keys=True)
+            and native_source_records_every_approval(repo_root),
             "Native composite profile changed; review bounds and receipt model")
 
     config_cases = selection_cases = validation_cases = receipt_cases = completion_cases = pin_cases = 0
@@ -1034,20 +1064,20 @@ def check_native_composite_bounded(repo_root=ROOT.parent):
                 config_cases += 1
         for threshold in range(4):
             for replies in itertools.product(("true", "false", "nonboolean", "rejected"), repeat=len(active)):
-                selected = native_composite_selection(active, threshold, replies)
-                indices = [index for index in range(len(active)) if replies[index] == "true"]
-                expected = [active[indices[index]] for index in range(min(threshold, len(indices)))]
-                require(selected == expected, "Native composite first-threshold selection mismatch")
+                selected = native_composite_selection(active, replies)
+                expected = [child for child, reply in zip(active, replies) if reply == "true"]
+                require(selected == expected, "Native composite all-approved selection mismatch")
                 if native_composite_config_valid(active, threshold, len(active)):
-                    require(len(selected) <= 2 and len(set(selected)) == len(selected),
+                    require(len(selected) <= NATIVE_COMPOSITE_CAPS["approved"]
+                            and len(set(selected)) == len(selected),
                             "Native composite selection exceeds cap or repeats child")
-                    if len(indices) >= threshold:
+                    if len(selected) >= threshold:
                         require(native_composite_receipt_ready(selected, active, threshold, len(active)),
                                 "Native composite valid selection was rejected")
                 for count in range(len(active) + 2):
                     for grant, phase in itertools.product((False, True), repeat=2):
                         expected_valid = (grant and phase and native_composite_config_valid(active, threshold, len(active))
-                                          and count == len(active) and len(indices) >= threshold)
+                                          and count == len(active) and len(selected) >= threshold)
                         require(native_composite_validates(active, threshold, len(active), count, replies,
                                                           grant=grant, validation_phase=phase) == expected_valid,
                                 "Native composite validation/count/phase mismatch")
@@ -1058,7 +1088,9 @@ def check_native_composite_bounded(repo_root=ROOT.parent):
               "post_phase", "grant", "all_active_pins", "current_policy")
     active = [3, 1, 2]
     for threshold in (1, 2):
-        legal = set(itertools.combinations(active, threshold))
+        # Every ordered subset of the roster that reaches the threshold is a legal receipt.
+        legal = {tuple(chosen) for size in range(threshold, len(active) + 1)
+                 for chosen in itertools.combinations(active, size)}
         for count in range(4):
             for selected in itertools.product((0, 1, 2, 3, 4), repeat=count):
                 for values in itertools.product((False, True), repeat=len(fields)):

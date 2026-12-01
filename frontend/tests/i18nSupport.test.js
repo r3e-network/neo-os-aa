@@ -46,7 +46,9 @@ test('docs registry is guide-first and includes localized Chinese documentation 
   assert.match(registrySource, /architecture\.zh\.md/);
   assert.match(registrySource, /workflow\.zh\.md/);
   assert.match(registrySource, /data-flow\.zh\.md/);
-  assert.match(guideZh, /智能账户|Neo/i);
+  // The page must carry Chinese prose (a run of CJK characters), whatever spelling
+  // the book uses for the product itself.
+  assert.match(guideZh, /[\u4e00-\u9fff]{6,}/);
 });
 
 test('main layout exposes a bilingual language switcher', () => {
@@ -60,7 +62,7 @@ test('main layout exposes a bilingual language switcher', () => {
 test('docs registry localizes the pages that carry a Chinese edition', () => {
   const registrySource = fs.readFileSync(path.resolve('src/features/docs/registry.js'), 'utf8');
 
-  for (const asset of ['guide.zh.md', 'overview.zh.md', 'architecture.zh.md', 'workflow.zh.md', 'data-flow.zh.md']) {
+  for (const asset of ['guide.zh.md', 'overview.zh.md', 'architecture.zh.md', 'workflow.zh.md', 'data-flow.zh.md', 'workspace.zh.md', 'sdk-usage.zh.md']) {
     assert.ok(fs.existsSync(path.resolve('src/assets/docs', asset)), `missing Chinese docs asset: ${asset}`);
     assert.match(registrySource, new RegExp(asset.replace(/\./g, '\\.')));
   }

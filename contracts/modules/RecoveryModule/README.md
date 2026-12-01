@@ -84,6 +84,12 @@ reset that no other contract can start. The core removes every module instance
 rotates custody to the recorded target, restores the registration defaults and
 advances epoch, nonce and revision — atomically.
 
+The reinstall is one install-only configuration batch of at most 16 actions:
+this seat, the governance-capable validators, then the other validators and
+hooks, in enumeration order. An account that held more instances than that
+faults the whole recovery with `SA_MODULE_LIMIT_ACTIONS` before anything is
+reset, so no module (and no hook in particular) is ever dropped silently.
+
 The begin, cancel and execute gates accept `Active` or `Frozen` accounts; any
 other status is `SA_ACCOUNT_STATUS`.
 

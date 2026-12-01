@@ -107,7 +107,8 @@ namespace SmartAccount.Modules
         /// <summary>
         /// <c>configData</c> is empty (reseed from the installed set),
         /// <c>[hookIds[], expectedRevision]</c> or <c>[hookIds[]]</c>. The
-        /// expected revision refuses a stale snapshot observation.
+        /// expected revision refuses a stale snapshot observation; a second element
+        /// that is not an integer is malformed, never an implicit "current".
         /// </summary>
         public static void Configure(UInt160 accountId, BigInteger moduleId, BigInteger moduleType, object[] configData)
         {
@@ -123,7 +124,9 @@ namespace SmartAccount.Modules
             }
             ExecutionEngine.Assert(configData.Length == 1 || configData.Length == 2,
                 ModuleProtocol.ErrOperationMalformed);
-            BigInteger expected = configData.Length == 2 && configData[1] is BigInteger
+            ExecutionEngine.Assert(configData.Length == 1 || configData[1] is BigInteger,
+                ModuleProtocol.ErrOperationMalformed);
+            BigInteger expected = configData.Length == 2
                 ? (BigInteger)configData[1] : CurrentRevision(accountId, moduleId);
             ApplyOrder(accountId, moduleId, (object[])configData[0], expected);
         }

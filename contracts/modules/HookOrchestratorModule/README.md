@@ -47,7 +47,9 @@ outside a governed `configureModule` action (or the install frame itself).
 the expected revision. A revision that does not match the stored one is
 `SA_PROOF_INVALID` ("stale hook snapshot"); a list that is not a permutation of
 the installed hook set is `SA_PROOF_INVALID`; more than 8 ids is
-`SA_OPERATION_MALFORMED`.
+`SA_OPERATION_MALFORMED`. A `[hookIds[], expectedRevision]` whose second
+element is not an integer is `SA_OPERATION_MALFORMED` too: a malformed revision
+is never read as an implicit "current".
 
 ## Planner snapshot
 

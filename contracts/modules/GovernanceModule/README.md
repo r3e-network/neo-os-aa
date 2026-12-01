@@ -151,7 +151,9 @@ subjects live in their own modules' storage, written only through the governed
   `configurationNonce + 1` always, plus `authorityEpoch + 1` for an unfreeze and
   an unchanged epoch otherwise — and then invalidates every remaining intent
   that is stale (`ConfigurationInvalidated`, reason 1) or resource-conflicting
-  (reason 2).
+  (reason 2). Since the landing itself advanced the nonce, every other pending
+  intent is stale at that point, whatever its resources; reason 2 remains the
+  same-nonce overlap refused at proposal time.
 * The unfreeze intent is the one path open to a `Frozen` account: both
   `unfreezeAccount` (propose) and its confirmation accept `Active` or `Frozen`;
   All `configure` paths keep the `Active` gate, and a `Frozen` account may cancel only an unfreeze intent.

@@ -1,5 +1,13 @@
 # Native composite verifier profile
 
+> **Status (2026-11-30): historical design, kept for the record.** The composite
+> verifier contract described here (`validateCompositeSignature` returning a
+> receipt that stops at the first `threshold` approvals) is not the v4.1 native
+> path. The current core composes through `validateMember` (SA-MODULE-PROTOCOL
+> §5): it records **every** approving child in roster order and completes all of
+> them; the threshold is a floor on that set, not a cut. The bounded model of
+> the current path is `formal/coq/NativeCompositePhase.v`.
+
 ## Purpose and compatibility
 
 Adapt the heterogeneous MultiSigVerifier policy to the SmartAccount native

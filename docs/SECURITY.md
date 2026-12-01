@@ -80,10 +80,10 @@ and become stale when those counters move.
 - **Scope is narrow.** The proxy witness grants the intended target frame only;
   descendant calls obtain no access to account assets, and the account proxy can
   never be the fee payer.
-- **Thresholds are counted by the core.** A composite validator selects the first
-  quorum of valid children in the roster order; the core never reads the roster,
-  the weights or the quorum, and only the selected children obtain post-execution
-  authority.
+- **Thresholds are counted by the core.** A composite validator records every
+  approving child in the roster order (the threshold is a floor, not a cut); the
+  core never reads the roster, the weights or the quorum, and every approved
+  child obtains post-execution authority.
 
 An invalid signature passes the witness and faults at execution with no state
 change; the fee is burned. Simulate before sending.
@@ -138,7 +138,8 @@ request names one, clears the required validator, re-enables built-in
 authorization, returns the account to Active and advances the authority epoch,
 the configuration nonce and the control revision. The seat then reinstalls the
 account's module set as one install-only composition in the same transaction
-(recovery seat and governance-capable validators first, at most 16 instances) and
+(recovery seat and governance-capable validators first; an account that held more
+than 16 instances faults the whole recovery before anything is reset) and
 deletes its own policy, so guardians, threshold and delay must be configured
 again. A reset transaction that ends without a governance-capable validator
 installed faults as a whole.
@@ -178,8 +179,15 @@ verification script reveals nothing about who controls it.
   accepts no later installation without a governance instance, so such an account
   cannot be given modules. Whether to drop the batch entry or to allow a
   custody-witnessed first installation is an open design decision.
-- **Recovery composition.** The reinstall after a reset carries at most 16
-  instances; instances beyond that limit are not reinstalled.
+- **Governance route.** The final route check of a configuration group is an
+  operation-route check only. A matured group may remove the account's last
+  governance-capable validator while keeping the operation route open; the account
+  then keeps spending under the built-in route but can no longer land governance
+  intents, and only recovery can restore the governance route.
+- **Recovery composition.** The reinstall after a reset is one install-only
+  configuration batch of at most 16 actions (the core's limit). An account that
+  held more instances faults the whole recovery with `SA_MODULE_LIMIT_ACTIONS`
+  before anything is reset, so no module is dropped silently.
 - **Evidence.** Unit tests, local NeoVM runs and bounded formal models cover the
   source tree they name. They do not establish complete compiler refinement,
   cryptographic soundness or behaviour on a public network.

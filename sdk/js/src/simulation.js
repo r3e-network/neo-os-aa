@@ -37,14 +37,15 @@ async function simulateUserOperation(client, { accountId, operation, signers = [
 }
 
 /**
- * Preflights an unsigned operation against the account's current state.
+ * Preflights an operation against the account's current state, signed or not.
  *
  * Every check answers a question the chain would otherwise answer with an
  * `SA_*` abort after the signature was already produced: the account is
  * active, the local digest is the core's digest, the nonce is the next
- * sequence on the derived channel, the deadline has not passed, and the
- * validator instance is installed at the generation and epoch the operation
- * names.
+ * sequence on the derived channel, the deadline has not passed on chain time,
+ * and the validator instance is installed at the generation the operation
+ * names. Validator 0 is the built-in custody route: it has no module record
+ * and uses credential generation 1.
  */
 async function preflightUserOperation(client, { accountId, operation } = {}) {
   const id = codec.hex(accountId, 20);
@@ -57,17 +58,7 @@ async function preflightUserOperation(client, { accountId, operation } = {}) {
     fail(EC.ACCOUNT_STATUS_INVALID, { hint: account.statusName, accountId: id });
   }
 
-  const now = Date.now();
-  if (BigInt(operation.deadline) <= BigInt(now)) {
-    fail(EC.VALIDATION_DEADLINE_INVALID, {
-      hint: 'deadline has passed',
-      deadline: String(operation.deadline),
-      now: String(now),
-    });
-  }
-
-  const digest = await client.getOperationDigest(id, operation);
-
+  const unsigned = !operation.signature;
   const routing = {
     authorityEpoch: operation.authorityEpoch,
     validatorId: operation.validatorId,
@@ -81,14 +72,6 @@ async function preflightUserOperation(client, { accountId, operation } = {}) {
       hint: 'nonce channel is not the derived namespace',
       derived: channel.toString(),
       supplied: requested.channel.toString(),
-    });
-  }
-  const sequence = BigInt(await client.getNonceSequence(id, channel.toString()));
-  if (requested.sequence !== sequence) {
-    fail(EC.VALIDATION_NONCE_UNACCEPTABLE, {
-      hint: 'nonce sequence is not the next one on this channel',
-      expected: sequence.toString(),
-      supplied: requested.sequence.toString(),
     });
   }
 
@@ -105,19 +88,56 @@ async function preflightUserOperation(client, { accountId, operation } = {}) {
     });
   }
 
-  const validator = await client.getModule(id, operation.validatorId);
-  if (!validator) {
-    fail(EC.MODULE_NOT_INSTALLED, {
-      hint: `validator ${operation.validatorId} is not installed`,
+  const validatorId = BigInt(operation.validatorId);
+  if (validatorId === 0n) {
+    // Built-in custody: no installed instance to resolve; the generation is
+    // fixed at 1, and anything else is a stale routing the core would refuse.
+    if (BigInt(operation.credentialGeneration) !== 1n) {
+      fail(EC.VALIDATION_OPTIONS_REQUIRED, {
+        hint: 'custody operations use credential generation 1',
+        supplied: String(operation.credentialGeneration),
+      });
+    }
+  } else {
+    const validator = await client.getModule(id, validatorId.toString());
+    if (!validator) {
+      fail(EC.MODULE_NOT_INSTALLED, {
+        hint: `validator ${operation.validatorId} is not installed`,
+      });
+    }
+    if (validator.credentialGeneration !== String(operation.credentialGeneration)) {
+      fail(EC.VALIDATION_OPTIONS_REQUIRED, {
+        hint: 'credential generation is stale for this validator',
+        current: validator.credentialGeneration,
+        supplied: String(operation.credentialGeneration),
+      });
+    }
+  }
+
+  // Chain reads come last: a locally inconsistent operation never reaches the
+  // node, and the digest is read in the same encoding the signer will cover.
+  // Admission is `chain time <= deadline` with equality allowed (§4.1). The
+  // client wall clock is never consulted: it may be ahead of or behind the
+  // chain and is not what the core compares against.
+  const now = await client.getChainTime();
+  if (BigInt(operation.deadline) < now) {
+    fail(EC.VALIDATION_DEADLINE_INVALID, {
+      hint: 'deadline has passed',
+      deadline: String(operation.deadline),
+      now: now.toString(),
     });
   }
-  if (validator.credentialGeneration !== String(operation.credentialGeneration)) {
-    fail(EC.VALIDATION_OPTIONS_REQUIRED, {
-      hint: 'credential generation is stale for this validator',
-      current: validator.credentialGeneration,
-      supplied: String(operation.credentialGeneration),
+  const sequence = BigInt(await client.getNonceSequence(id, channel.toString()));
+  if (requested.sequence !== sequence) {
+    fail(EC.VALIDATION_NONCE_UNACCEPTABLE, {
+      hint: 'nonce sequence is not the next one on this channel',
+      expected: sequence.toString(),
+      supplied: requested.sequence.toString(),
     });
   }
+  const digest = unsigned
+    ? await client.getOperationDigest(id, operation, { unsigned: true })
+    : await client.getOperationDigest(id, operation);
 
   return Object.freeze({
     accountId: id,
@@ -125,7 +145,7 @@ async function preflightUserOperation(client, { accountId, operation } = {}) {
     operationDigest: digest,
     channel: channel.toString(),
     sequence: sequence.toString(),
-    validator,
+    chainTime: now.toString(),
   });
 }
 

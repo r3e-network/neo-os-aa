@@ -32,41 +32,51 @@ test("shouldStripAttribute removes inline handlers and javascript urls", () => {
   assert.equal(shouldStripAttribute("class", "safe-class"), false);
 });
 
-test("supplemental root docs are preserved and indexable", () => {
+test("reader books are indexed and open with their chapter table of contents", () => {
   const docsIndex = readRepo("docs/INDEX.md");
-  // The eight former user-guide topics (HOW_IT_WORKS, QUICK_REFERENCE, WORKFLOWS,
-  // the four NATIVE_ACCOUNT_* pages and RECOVERY_AND_SESSIONS) merged into
-  // GUIDE.md, and the six former architecture topics (architecture,
-  // NATIVE_SYSTEM_ARCHITECTURE, ORGANIZATION, SA-SYSTEM-STATUS, DATA_FLOW,
-  // ETHEREUM_AA_COMPARISON) merged into ARCHITECTURE.md (docs role-based
-  // reorganization phase 1).
+  // The v4.1 reader books: the former user-guide topics live in GUIDE.md, the
+  // architecture topics in ARCHITECTURE.md and the post-deploy smoke test is a
+  // chapter of the operations book. Each book opens with a `## Contents` list.
   const guide = readRepo("docs/GUIDE.md");
   const architectureBook = readRepo("docs/ARCHITECTURE.md");
-  const smokeTest = readRepo("docs/OPERATIONS.md"); // post-deploy smoke test is a chapter of the operations book
+  const operationsBook = readRepo("docs/OPERATIONS.md");
   const readmeZh = readRepo("README.zh-CN.md");
 
   assert.match(docsIndex, /GUIDE\.md/);
   assert.match(docsIndex, /OPERATIONS\.md/);
   assert.match(docsIndex, /ARCHITECTURE\.md/);
-  assert.match(guide, /How It Works|Usage Guide/i);
-  assert.match(guide, /Recommended Reading Order|Via SDK/i);
-  assert.match(guide, /Workflow|Lifecycle/i);
-  assert.match(guide, /Quick Reference/i);
-  assert.match(architectureBook, /Data Flow|Storage/i);
-  assert.match(smokeTest, /Post-Deploy Smoke Test/i);
-  assert.match(smokeTest, /Wallet Detection/i);
+  assert.match(docsIndex, /SDK\.md/);
+  assert.match(docsIndex, /SECURITY\.md/);
+
+  assert.match(guide, /^## Contents$/m);
+  assert.match(guide, /^## How It Works & Usage Guide$/m);
+  assert.match(guide, /^## Smart Account Workflow Lifecycle$/m);
+  assert.match(guide, /^## Native account workspace$/m);
+
+  assert.match(architectureBook, /^## Contents$/m);
+  assert.match(architectureBook, /^## Native system architecture$/m);
+  assert.match(architectureBook, /^### Supported policy modules$/m);
+  assert.match(architectureBook, /^### Fees and user experience$/m);
+  assert.match(architectureBook, /^### Verification and activation$/m);
+
+  assert.match(operationsBook, /^## Contents$/m);
+  assert.match(operationsBook, /^## Local validation$/m);
+  assert.match(operationsBook, /^## Generated and pinned files$/m);
+  assert.match(operationsBook, /^## Evidence rules$/m);
+  assert.match(operationsBook, /sync-frontend-docs\.mjs/);
   assert.match(readmeZh, /README\.md/);
 });
 
-test("the seven process documents merged into two engineering books (docs reorganization phase 2)", () => {
+test("the process documents merged into the verification book (docs reorganization phase 2)", () => {
   const docsIndex = readRepo("docs/INDEX.md");
   const verificationBook = readRepo("docs/engineering/VERIFICATION-AND-GATES.md");
-  const handoffBook = readRepo("docs/engineering/HANDOFF-RECORDS.md");
 
-  // The index routes engineers to the two books instead of the seven former
-  // standalone process documents, and those former files stay gone.
+  // The index routes engineers to the verification book instead of the seven
+  // former standalone process documents, and those former files stay gone. The
+  // former handoff book (docs/engineering/HANDOFF-RECORDS.md) was itself retired
+  // with the custom delivery track it recorded.
   assert.match(docsIndex, /engineering\/VERIFICATION-AND-GATES\.md/);
-  assert.match(docsIndex, /engineering\/HANDOFF-RECORDS\.md/);
+  assert.doesNotMatch(docsIndex, /HANDOFF-RECORDS\.md/);
   const formerProcessDocs = [
     "SA-CLOSURE-GATE.md",
     "SA-ENTRYPOINT-CLOSURE.md",
@@ -75,6 +85,7 @@ test("the seven process documents merged into two engineering books (docs reorga
     "SA-CONTRACT-HANDOFF.md",
     "SA-FRONTEND-CORRESPONDENCE.md",
     "SA-REPRODUCIBLE-BUILD.md",
+    "engineering/HANDOFF-RECORDS.md",
   ];
   for (const former of formerProcessDocs) {
     assert.ok(!docsIndex.includes(`(${former})`), `INDEX.md still links the deleted ${former}`);
@@ -84,18 +95,12 @@ test("the seven process documents merged into two engineering books (docs reorga
     );
   }
 
-  // Each book opens with a chapter table of contents and carries the demoted
+  // The book opens with a chapter table of contents and carries the demoted
   // chapter headings of its former documents (heading levels follow the phase-1
   // appendix precedent: the former document title became a ## chapter).
   assert.match(verificationBook, /^## Contents$/m);
   assert.match(verificationBook, /^## SA Formal Verification$/m);
   assert.match(verificationBook, /^## SA contracts: reproducible build from published packages$/m);
-  assert.match(verificationBook, /^## Integrated refinement closure gate$/m);
-  assert.match(verificationBook, /^## Public entrypoint closure inventory$/m);
-  assert.match(verificationBook, /^## SA Migration Manifest — Legacy → Protocol v4 \(Design\)$/m);
-  assert.match(handoffBook, /^## Contents$/m);
-  assert.match(handoffBook, /^## Contract-internal handoff \(kernel-checked, eighteenth gate scope\)$/m);
-  assert.match(handoffBook, /^## SA — Source front end and compiler correspondence$/m);
 });
 
 test("docs registry uses the repo README as the overview source of truth", () => {
@@ -104,34 +109,57 @@ test("docs registry uses the repo README as the overview source of truth", () =>
   assert.match(read("src/assets/docs/repo-readme.md"), /Smart Account|Neo N3/i);
 });
 
-test("workflow doc explains the V3 execution path after proxy hardening", () => {
+test("workflow doc explains the v4 execution path: review, simulate, then submit", () => {
   const workflowDoc = read("src/assets/docs/workflow.md");
-  assert.match(workflowDoc, /executeUserOp/);
-  assert.match(workflowDoc, /direct proxy-signed external/i);
+  // The workflow page is the GUIDE book's lifecycle chapter: every operation is
+  // reviewed against its nonce, deadline and authority domain, simulated, and
+  // only then submitted; a returned transaction ID is not a confirmation.
+  assert.match(workflowDoc, /Build a typed operation with its nonce, deadline and current\s+authority domain/);
+  assert.match(workflowDoc, /simulate,\s+then submit/);
+  assert.match(workflowDoc, /submitted, not confirmed/);
+  assert.match(workflowDoc, /revokeModuleCredentials/);
+  assert.match(workflowDoc, /Freezing advances the authority epoch/);
 });
 
-test("sdk doc references the canonical testnet SA core from the generated registry", () => {
+test("sdk doc cites no deployed SA core: the protocol is unpublished", () => {
   const sdkDoc = read("src/assets/docs/sdk-usage.md");
-  // The oracle is the generated Morpheus registry, not a literal copied into this test: the
-  // literal this assertion used to pin was the removed V1/V2 core (DS-CU-163 section 4.1 P5).
+  // The generated Morpheus registry publishes a testnet `saCore` anchor, but the
+  // README states those addresses are not SmartAccount protocol deployments.
+  // The SDK usage chapter must therefore not present one as the canonical core.
   const testnetCore = MORPHEUS_PUBLIC_REGISTRY.testnet.contracts.saCore;
   assert.ok(testnetCore, "the generated registry publishes no testnet SA core");
-  assert.match(sdkDoc, new RegExp(testnetCore, "i"));
+  assert.doesNotMatch(sdkDoc, new RegExp(testnetCore, "i"));
   assert.doesNotMatch(sdkDoc, /0x5be915aea3ce85e4752d522632f0a9520e377aaf/i);
+  assert.match(sdkDoc, /Public activation is a separate gate/);
 });
 
-test("sdk doc tracks the native helper surface and drops the retired paymaster wrapper", () => {
+test("sdk doc tracks the native client surface and drops the retired paymaster wrapper", () => {
   const sdkDoc = read("src/assets/docs/sdk-usage.md");
-
-  // v4 sponsorship is not a core feature: the client builds the account-creation and operation
-  // envelopes itself, and the v3 paymaster helpers (`getSponsorDeposit`, `querySponsorBalance`,
-  // `buildSponsoredExecutionScript`, `executeSponsoredUserOp`, `validatePaymasterOp({...})`) do
-  // not exist on the client any more - the native SDK exports none of them.
-  assert.match(sdkDoc, /buildCreateAccountScript\(\{/);
-  assert.match(sdkDoc, /client\.getAccount\(accountId\)/);
-  assert.match(sdkDoc, /buildUserOperationTypedData\(\{/);
-  assert.match(sdkDoc, /computeArgsHash/);
+  // v4 sponsorship is not a core feature: the client builds the account-creation and
+  // execution envelopes itself, and the v3 paymaster helpers (`getSponsorDeposit`,
+  // `querySponsorBalance`, `buildSponsoredExecutionScript`, `executeSponsoredUserOp`,
+  // `validatePaymasterOp({...})`) do not exist on the client any more.
+  const documentedCalls = [
+    "client.buildCreateAccountScript(create)",
+    "client.prepareTransaction(plan, {",
+    "client.preflightTransaction(signed)",
+    "client.exportSignedTransaction(signed)",
+    "client.buildGovernanceModulePlan({ accountId, action, intentId })",
+    "client.buildRecoveryModulePlan({ accountId, action, authority, newCustody })",
+  ];
+  for (const call of documentedCalls) assert.match(sdkDoc, new RegExp(call.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(sdkDoc, /`buildExecutionScript\(\{accountId, operation\}\)`/);
+  assert.match(sdkDoc, /`getAccount\(accountId\)`/);
   assert.match(sdkDoc, /executeUserOp/);
+  // Every client method the page documents must exist in the SDK source.
+  const sdkSource = ["../shared/nativeSmartAccountClient.mjs", ...fs.readdirSync(path.join(frontendRoot, "..", "sdk", "js", "src"))
+    .filter((name) => name.endsWith(".js")).map((name) => path.join("..", "sdk", "js", "src", name))]
+    .map(read).join("\n");
+  for (const method of ["buildCreateAccountScript", "buildExecutionScript", "prepareTransaction", "preflightTransaction",
+    "exportSignedTransaction", "buildGovernanceModulePlan", "buildRecoveryModulePlan", "getTransactionReceipt",
+    "deriveNonceRouting", "resolveCredentialGeneration", "validateNativeInvocationResult"]) {
+    assert.match(sdkSource, new RegExp(`\\b${method}\\b`), `sdk-usage.md documents a client method the SDK does not define: ${method}`);
+  }
   assert.doesNotMatch(
     sdkDoc,
     /getSponsorDeposit\(|querySponsorBalance\(|buildSponsoredExecutionScript\(|executeSponsoredUserOp\(|validatePaymasterOp\(/,
@@ -143,12 +171,13 @@ test("repo docs describe a hardened policy-gated execution surface", () => {
   const architectureDoc = readRepo("docs/ARCHITECTURE.md");
 
   assert.match(readme, /policy-gated/i);
-  assert.match(architectureDoc, /policy-gated/i);
-  assert.match(architectureDoc, /executeUnifiedByAddress|executeUnified/);
+  assert.match(architectureDoc, /small, explicit authorization boundary/);
+  assert.match(architectureDoc, /executeUserOp\(accountId, operation\)/);
+  assert.doesNotMatch(architectureDoc, /executeUnified/);
   assert.doesNotMatch(architectureDoc, /fully programmable logic gates/i);
 });
 
-test("production docs describe validation preview, module lifecycle, and relay trust boundaries", () => {
+test("production docs describe validation preview, module policy, and relay trust boundaries", () => {
   const readme = readRepo("README.md");
   const frontendArchitecture = read("src/assets/docs/architecture.md");
 
@@ -159,8 +188,9 @@ test("production docs describe validation preview, module lifecycle, and relay t
     /paymaster sponsorship does not replace|relay trust boundary|paymaster does not authorize/i,
   );
 
-  assert.match(frontendArchitecture, /Module Lifecycle/i);
-  assert.match(frontendArchitecture, /Validation Preview|relay preflight/i);
+  assert.match(frontendArchitecture, /^## Supported policy modules$/m);
+  assert.match(frontendArchitecture, /^## Verification and activation$/m);
+  assert.match(frontendArchitecture, /simulate before\s+sending/);
   // The removed V1/V2 wrapper must be presented as removed; the deployed-ABI check itself lives in
   // docsTruth.test.js, which reads contracts/build. This assertion only keeps the doc from calling
   // the removed wrapper a supported path (DS-CU-163 section 4.5 T2).
@@ -191,43 +221,47 @@ test("core explainer docs provide onboarding architecture workflow and boundary 
   const dataFlowDoc = read("src/assets/docs/data-flow.md");
   const readme = readRepo("README.md");
 
-  assert.match(guideDoc, /Who This Is For/i);
-  assert.match(guideDoc, /Choose the Right Path/i);
-  assert.match(guideDoc, /What Happens During One Transaction\?/i);
-  assert.match(guideDoc, /Glossary/i);
+  assert.match(guideDoc, /^# How It Works & Usage Guide$/m);
+  assert.match(guideDoc, /^## 1\. One contract, many accounts$/m);
+  assert.match(guideDoc, /^## 2\. Custody, modules and governance$/m);
+  assert.match(guideDoc, /^## 6\. Keep the right backups$/m);
 
-  assert.match(architectureDoc, /Component Map/i);
-  assert.match(architectureDoc, /Verification Pipeline/i);
-  assert.match(architectureDoc, /Application Execution Pipeline/i);
-  assert.match(architectureDoc, /Contract File Map/i);
+  assert.match(architectureDoc, /^## Account identity and authority$/m);
+  assert.match(architectureDoc, /^## Execution and revocation$/m);
+  assert.match(architectureDoc, /^## Supported policy modules$/m);
+  assert.match(architectureDoc, /^## Fees and user experience$/m);
+  assert.match(architectureDoc, /^## Verification and activation$/m);
 
-  assert.match(workflowDoc, /First Transaction Walkthrough/i);
-  assert.match(workflowDoc, /Choose the Submission Path/i);
-  assert.match(workflowDoc, /Before You Broadcast/i);
+  assert.match(workflowDoc, /\*\*Connect\.\*\*/);
+  assert.match(workflowDoc, /\*\*Operate\.\*\*/);
+  assert.match(workflowDoc, /\*\*Recover\.\*\*/);
 
-  assert.match(dataFlowDoc, /System Boundaries/i);
-  assert.match(dataFlowDoc, /Data Ownership Matrix/i);
-  assert.match(dataFlowDoc, /Mutation Authority by Boundary/i);
+  assert.match(dataFlowDoc, /^# 7\. Storage layout plan$/m);
+  assert.match(dataFlowDoc, /^## 7\.1 Shared 0x50–0x5F region/m);
+  assert.match(dataFlowDoc, /^## 7\.2 0x51 account control metadata$/m);
+  assert.match(dataFlowDoc, /^## 7\.3 0x52 code binding/m);
 
   assert.match(readme, /Documentation Map/i);
 });
 
-test("operations docs cover the app workspace, anonymous drafts, both broadcast modes, and bounded draft retention", () => {
-  const workflowDoc = read("src/assets/docs/workflow.md");
-  const mixedMultisigDoc = read("src/assets/docs/mixed-multisig.md");
+test("operations docs cover the deployment checklist, bounded draft retention and the native account workspace", () => {
+  const workspaceDoc = read("src/assets/docs/workspace.md");
   const sdkDoc = read("src/assets/docs/sdk-usage.md");
   const readme = readRepo("README.md");
 
-  // The workflow page is a generated slice of the GUIDE book's "Smart Account Workflow
-  // Lifecycle" chapter, which names the operator surface the home operations workspace.
-  assert.match(workflowDoc, /home operations workspace/i);
-  assert.match(workflowDoc, /client-side broadcast/i);
-  assert.match(workflowDoc, /relay broadcast/i);
-  assert.match(workflowDoc, /localStorage|local-only fallback/i);
-  assert.match(workflowDoc, /NEP-17 transfer|Multisig Draft|Generic Invoke/i);
-  assert.match(workflowDoc, /enter the SA address or derive/i);
-  assert.match(workflowDoc, /100 activity entries/i);
-  assert.match(workflowDoc, /12 submission receipts/i);
+  // The workspace page is a generated slice of the GUIDE book's "Native account
+  // workspace" chapter: it starts read-only, names the authority and timing matrix,
+  // and exports exact scripts instead of disguising an export as an execution.
+  assert.match(workspaceDoc, /^# Native account workspace$/m);
+  assert.match(workspaceDoc, /^## Who can act, and when$/m);
+  assert.match(workspaceDoc, /^## Emergency containment and guardian trust$/m);
+  assert.match(workspaceDoc, /^## If a key or backup is lost$/m);
+  assert.match(workspaceDoc, /^## Manual wallet hand-off$/m);
+  assert.match(workspaceDoc, /^## Validation contract$/m);
+  assert.match(workspaceDoc, /^## Consuming an exported request$/m);
+  assert.match(workspaceDoc, /starts read-only/i);
+  assert.match(workspaceDoc, /chain time in milliseconds/i);
+  assert.match(workspaceDoc, /export a public recovery descriptor/i);
   assert.match(readme, /100 activity entries/i);
   assert.match(readme, /12 submission receipts/i);
   assert.match(readme, /Deployment Checklist/i);
@@ -248,66 +282,18 @@ test("operations docs cover the app workspace, anonymous drafts, both broadcast 
   assert.match(readme, /signed operator mutation/i);
   assert.match(readme, /draft-operator/i);
   assert.match(readme, /VITE_SA_EXPLORER_BASE_URL/i);
-  assert.match(mixedMultisigDoc, /anonymous share/i);
-  assert.match(mixedMultisigDoc, /collaborator link/i);
-  assert.match(mixedMultisigDoc, /operator link/i);
-  assert.match(mixedMultisigDoc, /rotate collaborator link/i);
-  assert.match(mixedMultisigDoc, /read-only/i);
-  assert.match(mixedMultisigDoc, /supabase/i);
-  assert.match(mixedMultisigDoc, /100 activity entries/i);
-  assert.match(mixedMultisigDoc, /12 submission receipts/i);
   assert.match(
     read("src/assets/docs/module-guide.md"),
     /Choose In Layers/i,
   );
-  assert.match(sdkDoc, /VITE_SUPABASE_URL|VITE_SUPABASE_ANON_KEY|relay/i);
-  assert.match(sdkDoc, /Runtime Reference/i);
-  assert.match(sdkDoc, /Relay Behavior Matrix/i);
-  assert.match(sdkDoc, /preflight only/i);
-  assert.match(sdkDoc, /signed raw relay/i);
-  assert.match(sdkDoc, /meta relay submission|relay invocation/i);
-  assert.match(sdkDoc, /Safe Defaults/i);
-  assert.match(sdkDoc, /client-side broadcast is the default safe path/i);
-  assert.match(sdkDoc, /optional knobs/i);
-  assert.match(sdkDoc, /Security Posture/i);
-  assert.match(sdkDoc, /safe to expose client-side/i);
-  assert.match(sdkDoc, /server-only/i);
-  assert.match(sdkDoc, /SUPABASE_SERVICE_ROLE_KEY/i);
-  assert.match(sdkDoc, /SA_RELAY_ALLOWED_HASH/i);
-  assert.match(sdkDoc, /SA_RELAY_ALLOW_RAW_FORWARD/i);
-  assert.match(sdkDoc, /frontend\/\.env\.example/i);
-  assert.match(sdkDoc, /draft-operator/i);
-  assert.match(sdkDoc, /signed operator mutation/i);
-  assert.match(sdkDoc, /Recommended Deployment Profiles/i);
-  assert.match(sdkDoc, /local-only/i);
-  assert.match(sdkDoc, /collaborative/i);
-  assert.match(sdkDoc, /read-only share link/i);
-  assert.match(sdkDoc, /collaborator link/i);
-  assert.match(sdkDoc, /operator link/i);
-  assert.match(sdkDoc, /rotate collaborator link/i);
-  assert.match(sdkDoc, /full relay-enabled/i);
-  assert.match(sdkDoc, /\.env\.local Examples/i);
-  assert.match(sdkDoc, /local-only profile/i);
-  assert.match(sdkDoc, /collaborative profile/i);
-  assert.match(sdkDoc, /full relay-enabled profile/i);
-  assert.match(sdkDoc, /Testnet vs Production Checklist/i);
-  assert.match(sdkDoc, /testnet/i);
-  assert.match(sdkDoc, /production/i);
-  assert.match(sdkDoc, /SA_RELAY_WIF/i);
-  assert.match(sdkDoc, /VITE_SA_EXPLORER_BASE_URL/i);
-  assert.match(sdkDoc, /relay meta mode|relay invocation mode/i);
-  assert.match(sdkDoc, /Minimum Capability Matrix/i);
-  assert.match(sdkDoc, /without Supabase/i);
-  assert.match(sdkDoc, /without relay/i);
-  assert.match(sdkDoc, /without explorer/i);
-  assert.match(sdkDoc, /Troubleshooting/i);
-  assert.match(sdkDoc, /missing Supabase env/i);
-  assert.match(sdkDoc, /SA_RELAY_WIF/i);
-  assert.match(sdkDoc, /relay meta mode/i);
-  assert.match(sdkDoc, /explorer base url/i);
-  assert.match(sdkDoc, /VITE_SA_EXPLORER_BASE_URL/i);
-  assert.match(sdkDoc, /100 activity entries/i);
-  assert.match(sdkDoc, /12 submission receipts/i);
+  // The SDK page is the native client reference: the system fee is the only gas
+  // limit, final preflight runs the exact signed bytes, and an imported artifact
+  // never carries signing keys into the workspace.
+  assert.match(sdkDoc, /`SystemFee` is the transaction's only gas limit/);
+  assert.match(sdkDoc, /`preflightTransaction` calls `invoketransaction\(base64RawTx\)`/);
+  assert.match(sdkDoc, /Broadcast repeats preflight on identical signed bytes/);
+  assert.match(sdkDoc, /Import does not grant the workspace access to signing keys/);
+  assert.match(sdkDoc, /Public activation is a separate gate/);
 });
 
 test("DocsView lazy-loads heavy markdown and diagram dependencies", () => {

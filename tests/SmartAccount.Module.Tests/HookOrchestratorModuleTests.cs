@@ -184,6 +184,24 @@ public class HookOrchestratorModuleTests
     }
 
     [TestMethod]
+    public void Configure_RefusesARevisionThatIsNotAnInteger()
+    {
+        // A non-integer revision is malformed input, never an implicit "current":
+        // the caller observed something, and it was not a revision.
+        ModuleHarness.AssertFault("SA_OPERATION_MALFORMED", () => _h.Configure(_account, _planner,
+            new object[] { new object[] { _hookB, _hookA }, "current" }));
+        ModuleHarness.AssertFault("SA_OPERATION_MALFORMED", () => _h.Configure(_account, _planner,
+            new object[] { new object[] { _hookB, _hookA }, true }));
+
+        CollectionAssert.AreEqual(new[] { _hookA, _hookB }, Order(), "the seeded order survived");
+        Assert.AreEqual(BigInteger.One, Revision(), "no revision was consumed");
+
+        // The one-element form is the explicit "current" and still lands.
+        _h.Configure(_account, _planner, new object[] { new object[] { _hookB, _hookA } });
+        Assert.AreEqual(new BigInteger(2), Revision());
+    }
+
+    [TestMethod]
     public void Configure_RefusesAnOrderThatIsNotAPermutationOfTheSet()
     {
         ModuleHarness.AssertFault("SA_PROOF_INVALID", () => Write(new[] { _hookA }, 1));

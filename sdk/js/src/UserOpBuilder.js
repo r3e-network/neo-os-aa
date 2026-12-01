@@ -154,12 +154,19 @@ class UserOperationBuilder {
     return this;
   }
 
-  /** Deadline in Neo Runtime.Time milliseconds, `bufferMs` ahead of now. */
-  autoDeadline(bufferMs = DEFAULT_DEADLINE_BUFFER_MS) {
+  /**
+   * Deadline `bufferMs` ahead of `now`. The builder is offline, so it cannot
+   * read chain time itself: pass `await client.getChainTime()` as `now` for an
+   * operation the chain will admit; the default is the local wall clock.
+   */
+  autoDeadline(bufferMs = DEFAULT_DEADLINE_BUFFER_MS, now = Date.now()) {
     if (!Number.isSafeInteger(bufferMs) || bufferMs < 0) {
       return fail(EC.VALIDATION_DEADLINE_INVALID, { hint: 'buffer must be nonnegative ms' });
     }
-    this._state.deadline = Date.now() + bufferMs;
+    if (!Number.isSafeInteger(now) || now < 0) {
+      return fail(EC.VALIDATION_DEADLINE_INVALID, { hint: 'now must be nonnegative ms' });
+    }
+    this._state.deadline = BigInt(now) + BigInt(bufferMs);
     return this;
   }
 

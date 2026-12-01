@@ -739,5 +739,139 @@ namespace Neo.UnitTests.SmartContract.Native
             Land(snapshot, id, governance, policy, ref now);
             Assert.IsFalse(Account(snapshot, id)[6].GetBoolean());
         }
+
+        // ------------------------------------------------------------------
+        // Fail-closed composition, stale-generation toggles and planner revisions
+        // ------------------------------------------------------------------
+
+        /// <summary>Governance, the recovery seat and <paramref name="members"/> member validators in one
+        /// initial group (the core's per-registration cap is 16).</summary>
+        private static (UInt160 Id, UInt160 Governance, UInt160 Seat, UInt160 Member, BigInteger SeatId) Composed(
+            DataCache snapshot, int members)
+        {
+            UInt160 governance = Deploy(snapshot, "GovernanceModule"), seat = Deploy(snapshot, "RecoveryModule"),
+                member = Deploy(snapshot, "MultiSigValidator");
+            var group = new System.Collections.Generic.List<object[]>
+            {
+                Install(snapshot, governance, Validator), Install(snapshot, seat, Recovery),
+            };
+            for (int i = 0; i < members; i++)
+                group.Add(Install(snapshot, member, Validator));
+            UInt160 id = Register(snapshot, group.ToArray());
+            return (id, governance, seat, member, InstanceOf(snapshot, id, "recovery", seat));
+        }
+
+        [TestMethod]
+        public void RecoveryRefusesACompositionThePerBatchLimitCannotCarryBeforeAnythingIsReset()
+        {
+            var snapshot = Snapshot();
+            // 16 instances: exactly the core's per-batch action limit, so the reset
+            // can carry the whole composition back.
+            var (id, governance, seat, member, seatId) = Composed(snapshot, 14);
+            ulong now = 1000;
+            Land(snapshot, id, governance, [Configure(seatId, RecoveryData([Guardian], Timelock))], ref now);
+
+            // A 17th instance: the recovered composition no longer fits one landing.
+            Land(snapshot, id, governance, [Install(snapshot, member, Validator)], ref now);
+            BigInteger[] installed = InstancesOf(snapshot, id, "validator", member);
+            Assert.HasCount(15, installed);
+            BigInteger extra = installed.Max();
+
+            Success(snapshot, "beginRecovery", [id, Incoming], now, signers: [Guardian, Incoming], target: seat);
+            Array before = Account(snapshot, id);
+            using (var refused = Invoke(snapshot, "executeRecovery", [id], now + Timelock, signers: [Stranger], target: seat))
+                Refused(refused, "SA_MODULE_LIMIT_ACTIONS");
+
+            // The refusal happens before the reset wrote anything: the account, every
+            // instance and the pending request are untouched.
+            Array after = Account(snapshot, id);
+            Assert.AreEqual(before[1].GetInteger(), after[1].GetInteger(), "status");
+            Assert.AreEqual(Custody, new UInt160(after[2].GetSpan()), "custody");
+            Assert.AreEqual(before[3].GetInteger(), after[3].GetInteger(), "epoch");
+            Assert.AreEqual(before[4].GetInteger(), after[4].GetInteger(), "nonce");
+            Assert.HasCount(15, InstancesOf(snapshot, id, "validator", member), "no instance was dropped");
+            Assert.HasCount(1, InstancesOf(snapshot, id, "validator", governance));
+            Assert.HasCount(1, InstancesOf(snapshot, id, "recovery", seat));
+            Assert.AreEqual((BigInteger)1, ((Array)Success(snapshot, "getRecoveryStatus", [id], target: seat))[4].GetInteger(),
+                "the request is still pending");
+
+            // Governance shrinks the composition; the stale request is withdrawn
+            // and a fresh one lands with every remaining instance reinstalled.
+            Success(snapshot, "cancelRecovery", [id], now, signers: [Guardian], target: seat);
+            Land(snapshot, id, governance, Actions([2, extra, new object[0]]), ref now);
+            Assert.HasCount(14, InstancesOf(snapshot, id, "validator", member));
+            Success(snapshot, "beginRecovery", [id, Incoming], now, signers: [Guardian, Incoming], target: seat);
+            using var executed = Invoke(snapshot, "executeRecovery", [id], now + Timelock, signers: [Stranger], target: seat);
+            Assert.AreEqual(VMState.HALT, executed.State, executed.FaultException?.ToString());
+            executed.SnapshotCache.Commit();
+            Assert.IsTrue(Emitted(executed, seat, "RecoveryExecuted"));
+            Assert.AreEqual(Incoming, new UInt160(Account(snapshot, id)[2].GetSpan()), "the approved custody landed");
+            Assert.HasCount(14, InstancesOf(snapshot, id, "validator", member), "the composition came back whole");
+            Assert.HasCount(1, InstancesOf(snapshot, id, "recovery", seat));
+            Assert.AreNotEqual(seatId, InstanceOf(snapshot, id, "recovery", seat), "under a fresh instance id");
+            Assert.AreEqual(BigInteger.Zero, Success(snapshot, "getExecutedRecoveryNonce", [id], target: seat).GetInteger(),
+                "the executed nonce lives under the retired instance id and no longer resolves");
+            Assert.IsEmpty((Array)Success(snapshot, "getRecoveryStatus", [id], target: seat), "the new seat holds no request");
+        }
+
+        [TestMethod]
+        public void AThresholdToggleAfterACredentialRevocationIsRefusedUntilThePolicyIsRewritten()
+        {
+            var snapshot = Snapshot();
+            var (id, governance, adapter, adapterId, members) = ThresholdAccount(snapshot, 1);
+            ulong now = 1000;
+            Land(snapshot, id, governance, [Configure(adapterId, ThresholdData(1, members))], ref now);
+            Array Policy() => (Array)Success(snapshot, "getThresholdPolicy", [id, adapterId], target: adapter);
+            Assert.AreEqual(BigInteger.One, Policy()[3].GetInteger(), "the policy is bound to the install generation");
+
+            // A toggle under the current generation lands.
+            Land(snapshot, id, governance, [Configure(adapterId, new object[] { false })], ref now);
+            Assert.IsFalse(Policy()[4].GetBoolean());
+            Assert.AreEqual((BigInteger)2, Policy()[5].GetInteger());
+
+            Success(snapshot, "revokeModuleCredentials", [id, adapterId], now);
+            Assert.AreEqual((BigInteger)2, ((Array)Success(snapshot, "getModule", [id, adapterId]))[8].GetInteger(),
+                "the descriptor carries the new generation");
+
+            // The bare toggle would carry the superseded generation forward: the
+            // policy could never validate again, so the landing is refused.
+            object[] toggle = [Configure(adapterId, new object[] { true })];
+            BigInteger intent = Success(snapshot, "proposeConfiguration", [id, toggle, new object[0]], now, target: governance).GetInteger();
+            using (var refused = Confirm(snapshot, id, governance, intent, toggle, now + MaturityMs))
+                Refused(refused, "SA_CREDENTIAL_STALE");
+            Assert.IsFalse(Policy()[4].GetBoolean(), "the refused toggle changed nothing");
+            Assert.AreEqual((BigInteger)2, Policy()[5].GetInteger());
+            Assert.HasCount(1, Pending(snapshot, id, governance));
+            Cancel(snapshot, id, governance, intent, now + MaturityMs);
+            now += MaturityMs;
+
+            // The full rewrite is bound to the generation the core validates under.
+            Land(snapshot, id, governance, [Configure(adapterId, ThresholdData(1, members))], ref now);
+            Assert.AreEqual((BigInteger)2, Policy()[3].GetInteger(), "the rewrite takes the current generation");
+            Assert.IsTrue(Policy()[4].GetBoolean());
+            Assert.AreEqual((BigInteger)3, Policy()[5].GetInteger());
+            Assert.IsEmpty(Pending(snapshot, id, governance));
+        }
+
+        [TestMethod]
+        public void APlannerRevisionThatIsNotAnIntegerIsMalformedNeverTheCurrentRevision()
+        {
+            var snapshot = Snapshot();
+            var (id, governance, orchestrator, planner, first, second) = Orchestrated(snapshot);
+            ulong now = 1000;
+            foreach (object notAnInteger in new object[] { "current", true, new byte[0] })
+            {
+                object[] actions = [Configure(planner, new object[] { second, first }, notAnInteger)];
+                BigInteger intent = Success(snapshot, "proposeConfiguration", [id, actions, new object[0]], now, target: governance).GetInteger();
+                using var refused = Confirm(snapshot, id, governance, intent, actions, now + MaturityMs);
+                Refused(refused, "SA_OPERATION_MALFORMED");
+                Assert.IsFalse(Emitted(refused, orchestrator, HookOrderUpdated));
+                Assert.AreSequenceEqual(new[] { first, second }, Order(snapshot, id, orchestrator));
+                Assert.AreEqual(BigInteger.One, HookSnapshot(snapshot, id, orchestrator)[1].GetInteger(), "no revision consumed");
+                Assert.HasCount(1, Pending(snapshot, id, governance));
+                Cancel(snapshot, id, governance, intent, now + MaturityMs);
+                now += MaturityMs;
+            }
+        }
     }
 }

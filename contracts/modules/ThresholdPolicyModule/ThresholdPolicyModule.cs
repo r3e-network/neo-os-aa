@@ -208,6 +208,12 @@ namespace SmartAccount.Modules
                 ExecutionEngine.Assert(data[0] is bool, ModuleProtocol.ErrOperationMalformed);
                 ExecutionEngine.Assert(existing != null, ModuleProtocol.ErrOperationMalformed);
                 object[] current = existing!;
+                // A toggle keeps the stored generation: after a credential revocation it could never
+                // validate again, so it is refused with the stale-generation code until the full
+                // policy is rewritten under the current generation.
+                object[] descriptor = ModuleSupport.ModuleDescriptor(accountId, moduleId);
+                ExecutionEngine.Assert((BigInteger)descriptor[ModuleSupport.FieldModuleCredentialGeneration]
+                    == (BigInteger)current[FieldGeneration], ModuleProtocol.ErrCredentialStale);
                 Store(accountId, moduleId, (BigInteger)current[FieldThreshold], (object[])current[FieldMembers],
                     (object[])current[FieldWeights], (BigInteger)current[FieldGeneration], (bool)data[0],
                     (BigInteger)current[FieldRevision] + 1);

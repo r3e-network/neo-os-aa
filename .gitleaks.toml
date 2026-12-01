@@ -33,6 +33,7 @@ minVersion = "v8.30.1"
 useDefault = true
 
 [[allowlists]]
+
 description = """\
 Golden X25519 test keypair for the Morpheus confidential-envelope round trip. \
 The same fixture is in neo-os-services \
@@ -52,29 +53,10 @@ regexTarget = "match"
 regexes = ['''^GOLDEN_PRIVATE_KEY_PKCS8 = 'MC4CAQAwBQYDK2VuBCIEI[A-Za-z0-9+/]{43}'$''']
 
 [[allowlists]]
-description = """\
-The Web3AuthVerifier script hash of the canonical shared TestNet deployment. A contract \
-script hash is public chain data, published here in a documentation example, and is not a \
-credential. Triaged 2026-10-09 (RV-DSCU163R1-r1, minor): generic-api-key reports the \
-`name = '0x<40 hex>'` assignment shape in the SDK usage document. The same hash appears in \
-plain backticks in the registry module \
-frontend/src/config/generatedMorpheusRegistry.js, where it is not reported. The allowance is \
-one rule, one file and the exact assignment line carrying this value: a different value on \
-that line, the same value assigned anywhere else, or any other secret in this file is still \
-reported.\
-"""
-targetRules = ["generic-api-key"]
-condition = "AND"
-paths = ['''^frontend/src/assets/docs/sdk-usage\.md$''']
-regexTarget = "line"
-# The full line, anchored, with the literal reviewed value: `const web3AuthVerifierHash =
-# '0x1111f5b6b046a964c75d208998c13945ce172e85';` (sdk-usage.md:39).
-regexes = ['''^[[:space:]]*const web3AuthVerifierHash = '0x1111f5b6b046a964c75d208998c13945ce172e85';[[:space:]]*$''']
 
-[[allowlists]]
 description = """\
 Current formal source lock. Its maps associate repository-relative PLATFORM, plugin and native-core \
-source files with the SHA-256 of those public files. generic-api-key reports 19 members because \
+source files with the SHA-256 of those public files. generic-api-key reports 17 members because \
 file and symbol names such as SmartAccountEnvelope.cs, SmartAccount.Modules.cs and SessionKeyVerifier \
 contain the rule's keyword; every reported value is a 64-character lower-case content digest, not a \
 credential. The allowance admits only a file-shaped member name mapped to that digest width. The \
@@ -88,6 +70,7 @@ regexTarget = "line"
 regexes = ['''^[[:space:]]*"[A-Za-z0-9._/-]+\.(cs|csproj|json|nef|dll|props|targets)": "[0-9a-f]{64}",?[[:space:]]*$''']
 
 [[allowlists]]
+
 description = """\
 Generated 2026-10-31 formal-gate receipt. Its source, model and artifact maps associate \
 repository-relative file names with SHA-256 content digests. generic-api-key reports 18 members \
@@ -103,15 +86,18 @@ regexTarget = "line"
 regexes = ['''^[[:space:]]*"[A-Za-z0-9._/-]+\.(cs|csproj|json|nef|dll|props|targets)": "[0-9a-f]{64}",?[[:space:]]*$''']
 
 [[allowlists]]
+
 description = """\
-Native MultiSig probe consistency report. Its artifact map names each compiled NEF and records \
-the SHA-256 of the produced file; generic-api-key reports the SessionKeyVerifier entry because \
-the artifact name contains the rule's keyword. The value is a public build digest, not a \
-credential. The allowance admits only a file-shaped member name mapped to 64 lower-case hex, and \
-the reviewed inventory pins the matched line count and the report SHA-256.\
+Native v4 validator benchmark receipt (2026-11-30). Its artifact map names each packaged \
+SessionKeyValidator / NeoWitnessValidator / MultiSigValidator NEF and manifest and records \
+the SHA-256 of the produced file; generic-api-key reports the SessionKeyValidator entry \
+because the artifact name contains the rule's keyword. The value is a public build digest, \
+not a credential. The allowance admits only a file-shaped member name mapped to 64 \
+lower-case hex, and the reviewed inventory pins the matched line count and the receipt \
+SHA-256.
 """
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''^docs/reports/sa-native-ci-probe-consistency-20261009\.json$''']
+paths = ['''^docs/reports/sa-native-validator-benchmark-20261130\.json$''']
 regexTarget = "line"
 regexes = ['''^[[:space:]]*"[A-Za-z0-9._/-]+\.(cs|csproj|json|nef|dll|props|targets)": "[0-9a-f]{64}",?[[:space:]]*$''']

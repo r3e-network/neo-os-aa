@@ -52,7 +52,9 @@ class VerificationGateTests(unittest.TestCase):
         self.assertIn('coq/NativeCompositePhase.v', verify.ARTIFACTS)
         model = (verify.ROOT / 'coq/NativeCompositePhase.v').read_text(encoding='utf-8')
         for name in ('selection_preserves_membership', 'selection_preserves_uniqueness',
-                     'selection_has_exact_threshold', 'post_requires_application_operation',
+                     'selection_records_every_approval', 'selection_iff_approval',
+                     'validation_requires_threshold_approvals', 'post_approved_set_reaches_threshold',
+                     'post_requires_application_operation',
                      'local_receipt_requires_fresh_application_validation',
                      'post_requires_current_policy', 'post_requires_all_active_pins',
                      'post_plan_checks_even_unapproved_pins',
@@ -65,7 +67,7 @@ class VerificationGateTests(unittest.TestCase):
 
     def test_native_composite_bounds_and_receipt_lifetime(self):
         result = verify.check_native_composite_bounded()
-        self.assertEqual({'children': 3, 'threshold': 2, 'approved': 2, 'domains': 3}, result['caps'])
+        self.assertEqual({'children': 3, 'threshold': 2, 'approved': 3, 'domains': 3}, result['caps'])
         self.assertGreater(result['selectionCases'], 100)
         self.assertGreater(result['validationCases'], 1000)
         self.assertEqual(32, result['allActivePinCases'])
@@ -79,7 +81,12 @@ class VerificationGateTests(unittest.TestCase):
         self.assertEqual([], verify.native_composite_post_plan([1, 2], active, 2, 3,
                                                              {1: True, 2: True, 3: False}))
         for reply in ('false', 'nonboolean', 'rejected'):
-            self.assertEqual([2], verify.native_composite_selection([1, 2], 1, [reply, 'true']))
+            self.assertEqual([2], verify.native_composite_selection([1, 2], [reply, 'true']))
+        # Every approval is recorded: an approval beyond the threshold is not cut.
+        self.assertEqual([1, 2, 3], verify.native_composite_selection([1, 2, 3], ['true'] * 3))
+        self.assertTrue(verify.native_composite_validates([1, 2, 3], 2, 3, 3, ['true'] * 3))
+        self.assertTrue(verify.native_composite_receipt_ready([1, 2, 3], [1, 2, 3], 2, 3))
+        self.assertFalse(verify.native_composite_receipt_ready([1], [1, 2], 2, 3))
 
     def test_native_composite_profile_drift_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,21 +95,44 @@ class VerificationGateTests(unittest.TestCase):
             destination = root / relative
             destination.parent.mkdir(parents=True)
             profile = json.loads((verify.ROOT.parent / relative).read_text(encoding='utf-8'))
+            # The ABI 2 profile file is digest-frozen and still carries the first-quorum
+            # selection and approved cap; the v4.1 rule is read from the native source, which
+            # the check also needs in the scratch root.
+            self.assertEqual(('firstThresholdValidChildren', 2),
+                             (profile['compositeReceipt']['selection'], profile['compositeVerifierMaxApprovedChildren']))
+            source = Path(verify.NATIVE_EXECUTION_SOURCE)
+            execution = verify.ROOT.parent / source
+            (root / source).parent.mkdir(parents=True)
+            pristine_source = execution.read_text(encoding='utf-8')
+            (root / source).write_text(pristine_source, encoding='utf-8')
+            destination.write_text(json.dumps(profile))
+            verify.check_native_composite_bounded(root)
             for field, value in (('compositeVerifierMaxChildren', 10),
                                  ('compositeVerifierMaxThreshold', 3),
-                                 ('compositeVerifierMaxApprovedChildren', 3),
                                  ('compositeVerifierMaxSignerDomains', 4)):
                 changed = copy.deepcopy(profile); changed[field] = value
                 destination.write_text(json.dumps(changed))
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'Native composite profile'):
                     verify.check_native_composite_bounded(root)
             for section, field, value in (('compositeReceipt', 'verificationReceiptReused', True),
-                                          ('compositeReceipt', 'version', True),
-                                          ('compositeReceipt', 'selection', 'allValidChildren')):
+                                          ('compositeReceipt', 'version', True)):
                 changed = copy.deepcopy(profile); changed[section][field] = value
                 destination.write_text(json.dumps(changed))
                 with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'Native composite profile'):
                     verify.check_native_composite_bounded(root)
+            # The profile file restored: a first-quorum cut in the native source is what fails now.
+            destination.write_text(json.dumps(profile))
+            for before, after in (('state.ApprovedIds.Add(memberId);',
+                                   'if (state.ApprovedIds.Count < 2) state.ApprovedIds.Add(memberId);'),
+                                  ('for (int i = 0; i < outcome.ApprovedIds.Length; i++)',
+                                   'for (int i = 0; i < System.Math.Min(2, outcome.ApprovedIds.Length); i++)')):
+                mutated = pristine_source.replace(before, after)
+                self.assertNotEqual(mutated, pristine_source)
+                (root / source).write_text(mutated, encoding='utf-8')
+                with self.subTest(anchor=before), self.assertRaisesRegex(ValueError, 'Native composite profile'):
+                    verify.check_native_composite_bounded(root)
+            (root / source).write_text(pristine_source, encoding='utf-8')
+            verify.check_native_composite_bounded(root)
             profile['compositeVerifierCallbacks']['validation']['safe'] = 0
             destination.write_text(json.dumps(profile))
             with self.assertRaisesRegex(ValueError, 'Native composite profile'):

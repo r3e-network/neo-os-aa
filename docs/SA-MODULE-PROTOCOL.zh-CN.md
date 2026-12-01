@@ -73,7 +73,7 @@ Profile 上限（协议级；除注明由标准模块负责的行外，均由原
 
 **hook 顺序。** hook 顺序是 HookOrchestratorModule 的状态，不是原生记录；它只能经治理延迟后的 `configureModule` 回调修改，核心不保存顺序、也不暴露 setter。执行时核心调用账户唯一的 `hookPlanner` 实例（`planHooks`），把回复校验为已安装 hook id 的排列，冻结在 engine-local 调用状态中，并在该操作内单次消费：`preCheck` 按计划顺序执行，`postCheck` 对同一冻结集合逆序执行。执行期间重入的配置变更不会改变在途序列。签名绑定 hook proof 摘要（§5），签名者看到的 hook 集合与实际运行的集合不可能不一致。
 
-**恢复是模块状态。** 恢复策略 setter、治理动作 8、恢复授权方、恢复延迟以及 begin/cancel/execute/status 都属于 RecoveryModule。原生核心不保存恢复策略、guardian 名单或时间锁，也不暴露恢复 setter。唯一的原生恢复落地是 `resetAccount`，它只接受账户当前已安装、代码绑定有效的恢复模块在自身记录成熟后的调用；核心只检查绑定与落地。`ownerOnlyRecovery` 是 0x51 记录中的保留字段，在当前协议中没有任何授权含义，客户端不得将其呈现为权限特性。
+**恢复是模块状态。** 恢复策略 setter、恢复授权方、恢复延迟以及 begin/cancel/execute/status 都属于 RecoveryModule。原生核心不保存恢复策略、guardian 名单或时间锁，也不暴露恢复 setter。唯一的原生恢复落地是 `resetAccount`，它只接受账户当前已安装、代码绑定有效的恢复模块在自身记录成熟后的调用；核心只检查绑定与落地。`ownerOnlyRecovery` 是 0x51 记录中的保留字段，在当前协议中没有任何授权含义，客户端不得将其呈现为权限特性。
 
 ## 4. 操作 —— canonical 编码
 
@@ -157,6 +157,7 @@ validator 签名格式**必须**在其自身 DTO 内、或通过哈希上述核�
 | TeeKeyValidator | 96 字节：32 字节 key id（`SHA256(compressedPublicKey)`，须等于已配置密钥的 id）‖ 64 字节 P-256 `r‖s`，签的是成员/操作摘要；链上不验证远程证明 quote |
 | Web3AuthValidator | EIP-712 风格 typed payload，见 `docs/SDK.zh-CN.md`（域名 `"Neo Smart Account"`），64 字节紧凑签名 |
 | P256Validator | 裸 P-256 `r‖s`（64 字节），对实例配置密钥 |
+| PQValidator（计划中；尚不存在于任何构建，见 `docs/proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md`） | 固定字节布局 `schemeId(1) ‖ keyIndex(4, 大端) ‖ signature`（3309 或 7856 字节），对按 `keyIndex` 存储的密钥 |
 | DelegatedIdentityValidator | 配置 P-256 signer 签名 + 身份承诺 |
 | 内建（validatorId = 0） | 一份规范的 P-256 托管脚本及其对操作摘要的签名 |
 
@@ -457,16 +458,19 @@ Pending 意图是治理模块的状态，不是核心状态。标准治理模块
 与精确的序列化动作字节；确认必须原样重交这些字节，成熟前以 `SA_INTENT_IMMATURE`、
 过期后以 `SA_INTENT_EXPIRED` 拒绝，并在动作执行前删除记录。动作摘要或资源集（动作推导的键
 加声明的读集）与某个 pending 意图相交的提案在提交时即被拒绝（`SA_INTENT_CONFLICT`），
-不排队也不合并。提交后只作废过期代次或相冲突的意图，不是所有 pending。到期记录由显式
+不排队也不合并。由于每次配置落地都会推进 nonce，一次落地会让其余所有 pending 意图过期，并将它们全部作废
+（`ConfigurationInvalidated`，原因 1），与资源是否重叠无关；被拒绝的落地不会动它们。到期记录由显式
 取消入口或下一次提案清理。提议、确认与取消未到期的意图都要求托管见证；调用这些入口的
 已安装 validator 合约不是管理见证，任何人都可以清理到期意图。账户处于 Frozen 时，只有
 解冻意图可以被提出、确认或取消。
 
 SigningModule 拥有消息主体集合与阈值；ThresholdPolicyModule 拥有成员名单与门限。它们既不是原生动作，也不是原生查询。修改它们的治理提案是提交给对应模块的模块提案；原生核心只接收 §9 描述的通用配置回调。
 
-只含受治理模块动作的提案可在资源互不重叠时分别到期、按任一顺序确认。资源检查涵盖将释放和新增的成员，以及新编号分配。确认不会替另一份提案改写原始收据或缩短等待时间。绕过治理的直接变更及影响范围未知的回调不能让旧提案重新生效。未知动作会在提案分配编号前被拒绝。
+每个意图都绑定提案时观察到的配置 nonce（§10），确认必须观察到同一 nonce。任何配置落地——兄弟批次、解冻、带外的 `revokeModuleCredentials` 或恢复——都会推进该 nonce，从而作废其余所有 pending 意图；资源互不重叠也不例外。不存在按资源不相交分别确认的路径，也没有检查点续期：应当接在另一项变更之后的变更，要在其落地后以新 nonce 重新提案，并重新等待 24 小时。提案时，读集与同一 nonce 下的 pending 意图相交仍会被拒绝（`SA_INTENT_CONFLICT`）。资源检查涵盖将释放和新增的成员，以及新编号分配。绕过治理的直接变更及影响范围未知的回调不能让旧提案重新生效。未知动作会在提案分配编号前被拒绝。
 
 **原子配置。** 核心入口 `applyConfigurationActions(accountId, actions)` 按原顺序执行 1 至 16 个动作：安装（1）、卸载（2）、配置（3）、内建授权（5）与必需验证器（7），载荷和提案相同。全部成功，账户配置 nonce 与控制修订号各推进一次；任一动作失败，整组不生效。内建操作授权已关闭时，不可单独卸载最后一个验证器；可以在同一组里重新打开授权。所有受治理动作都经账户的 governance 调用方进入该入口：标准 GovernanceModule 在成熟确认后提交；核心不保存延迟或意图。`createAccount` 只接受初始安装动作（动作码 1）。
+
+**治理路由边界。** 最终路由检查只检查操作路由：卸载最后一个 validator 时要求内建操作授权已打开，但不要求账户仍安装具备治理能力的 validator。因此，成熟的普通配置可以移除账户最后一个具备治理能力的 validator，例如在同一组中用 `setBuiltinAuthorization` 重新打开操作路由。此后账户仍可按内建路由支出，但无法再落地任何治理意图；只有恢复（其组合必须以具备治理能力且代码绑定的 validator 结尾）才能重新建立治理路由。GovernanceModule 不会拒绝这样的组；这是核心的一条已记录边界，而不是保证。
 
 | 用户关心的问题 | 核心实际保证什么 |
 |---|---|
@@ -488,6 +492,9 @@ SigningModule 拥有消息主体集合与阈值；ThresholdPolicyModule 拥有�
 全部模块实例与 nonce 记录、作废 pending、恢复内建授权。
 重置与已批准组合的落地属于同一笔交易：交易结束时必须留有具备 governance 能力、代码绑定有效的验证器，
 否则整笔交易以 `SA_UNAUTHORIZED` 失败，重置连同其余写入一并回滚。
+组合是一批仅安装动作，至多 16 条：恢复席位、具备治理能力的 validator、其余 validator、最后是 hook，按枚举顺序；
+每次重装都携带空 initData。实例数超过一批所能承载的账户会在重置写入任何内容之前以
+`SA_MODULE_LIMIT_ACTIONS` 整笔失败，因此任何模块（尤其是 hook）都不会被静默丢弃。
 
 ## 11. Gas 与实测成本
 
@@ -536,6 +543,8 @@ Datoshi = 1e-8 GAS；ExecFeeFactor 30，启用 `HF_Huyao`，默认 Policy。第�
 关闭 `HF_Huyao` 时各项略高：托管转账的执行引擎 13,051,820、witness 引擎 2,028,330、网络费 3,609,850、合计 16,661,670（约 0.167 GAS）。
 
 本文档早期版本对同样场景给出的 3.0 至 15.4 GAS 已过时。
+回执：[fee-scenarios-20261201](reports/sa-fee-scenarios-20261201/receipt.json) 记录上表每一行、关闭
+`HF_Huyao` 的变体与字节大小，以及测量所用测试名与核心 commit。
 
 ## 12. 模块能力声明 profile
 
@@ -617,10 +626,11 @@ profile 是对象键排序、无空白、**末尾无换行**的 UTF-8 JSON 文�
 | `DailyLimitHook`、`TokenRestrictedHook`、`WhitelistHook`、`NeoDIDCredentialHook` | false | false | false | 0 |
 | `MultiHook` | false | false | false | 1 |
 
-`thresholdMemberEligible` 仅是门限成员入册的必要条件。核心还要求每个成员的代码是被钉住的标准
-成员 validator（`MultiSigValidator`，按 NEF 与 manifest 摘要核对），并调用其成员公钥入口
-（manifest 方法名 getMemberKey(accountId, moduleId)）取得互不相同的 33 字节压缩公钥。当前只有
-`MultiSigValidator` 同时满足两条，因此矩阵中其他为 `true` 的行尚不能入册为政策成员。
+`thresholdMemberEligible` 仅是门限成员入册的必要条件。组合 validator 调用 `validateMember` 时，核心还要求：
+成员是同一账户下已安装的 validator 实例，合约与父级不同，`thresholdMemberEligible` 为真且
+`compositeLayer` 为 0，已验证成员少于 10 个，成员 id 不重复。`ThresholdPolicyModule.Configure` 在配置时
+通过 `ModuleSupport.ModuleDescriptor` 检查同一条叶子规则。核心不钉住任何成员代码：任何具备这些配置档
+标志的 validator 实例都可以做叶子，所以计划中的 `PQValidator` 无需改核心就能加入混合策略。
 
 `SigningModule` 是唯一公共消息入口；声称 `messageCapability` 却没有 `isValidSignature` 的
 profile 仍会在 §9.1 绑定失败。`Web3AuthValidator` 的 `isValidSignature` 是验证器内部能力，

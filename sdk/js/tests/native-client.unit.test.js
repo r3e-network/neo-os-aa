@@ -954,3 +954,107 @@ test("message verification runs the installed signing module, never the native c
   f.answer("isValidSignature", call, I(1), MODULE_CONTRACT);
   await assert.rejects(f.client.verifyMessage(input), /malformed message signature result/);
 });
+
+test("preflight answers for custody and unsigned operations on chain time, not the wall clock", async () => {
+  const { preflightUserOperation } = require("../src/simulation");
+  const CHAIN_TIME = 1700000000000;
+  const context = { networkMagic: NETWORK, coreContractHash: CORE, accountId: ACCOUNT };
+  /** A fixture whose account, nonce cursor and digest all agree with `operation`. */
+  const rigged = (operation, { chainTime = CHAIN_TIME, epoch = 7, configurationNonce = 11, generation = 4 } = {}) => {
+    const f = fixture();
+    f.state.time = chainTime;
+    f.setAccount({ epoch, configurationNonce });
+    // setModule resets the answer map, so the module is registered first.
+    if (generation !== undefined && BigInt(operation.validatorId) !== 0n)
+      f.setModule({ moduleId: Number(operation.validatorId), credentialGeneration: generation });
+    const routing = f.client.deriveNonceRouting(ACCOUNT, {
+      authorityEpoch: operation.authorityEpoch, validatorId: operation.validatorId,
+      credentialGeneration: operation.credentialGeneration, nonceSubkey: operation.nonceSubkey,
+    });
+    // The operation's nonce must be sequence 0 of the derived channel; the
+    // caller's nonce field is replaced so only the field under test varies.
+    operation = { ...operation, nonce: (BigInt(routing) << 64n).toString() };
+    f.answer("getNonceSequence", [ARG_HASH(ACCOUNT), I(routing)], I(0));
+    const unsigned = !operation.signature;
+    f.answer("getOperationDigest",
+      [ARG_HASH(ACCOUNT), c.operationValue(operation, unsigned)],
+      BYTES(c.operationDigest(context, operation)));
+    return { f, routing, operation };
+  };
+  const base = {
+    targetContract: CUSTODY, method: "transfer", args: [], nonce: "0", nonceSubkey: ZERO_SUBKEY,
+    deadline: String(CHAIN_TIME + 60_000), validatorId: "0", credentialGeneration: "1",
+    authorityEpoch: "7", configurationNonce: "11", signature: "", hookProofs: [],
+  };
+
+  // Built-in custody: validator 0 is not a module, so no module read is made and
+  // an unsigned operation is digested in its signature-free encoding.
+  const custody = rigged(base);
+  const custodyOp = { ...base, nonce: (BigInt(custody.routing) << 64n).toString() };
+  const result = await preflightUserOperation(custody.f.client, { accountId: ACCOUNT, operation: custodyOp });
+  assert.deepEqual(result, {
+    accountId: ACCOUNT, accountAddress: custody.f.client.proxyAddress(ACCOUNT),
+    operationDigest: c.operationDigest(context, custodyOp), channel: custody.routing, sequence: "0",
+    chainTime: String(CHAIN_TIME),
+  });
+  const scripts = custody.f.calls.filter((call) => call.method === "invokescript")
+    .map((call) => Buffer.from(call.params[0], "base64").toString("hex"));
+  assert.equal(scripts.includes(c.dynamicCall(CORE, "getModule", [ARG_HASH(ACCOUNT), I(0)], 5)), false);
+  assert.equal(scripts.includes(c.dynamicCall(CORE, "getOperationDigest",
+    [ARG_HASH(ACCOUNT), c.operationValue(custodyOp, true)], 5)), true);
+  // A custody operation is refused if it names any other generation: the
+  // routing check fires first because generation 2 derives a non-custody channel.
+  const offGeneration = rigged({ ...base, credentialGeneration: "2" });
+  await assert.rejects(
+    () => preflightUserOperation(offGeneration.f.client, { accountId: ACCOUNT, operation: offGeneration.operation }),
+    /Options object is required|nonce/);
+
+  // A client clock far ahead of the chain must not reject an operation the chain
+  // admits; the chain clock is the only one consulted.
+  const realNow = Date.now;
+  Date.now = () => CHAIN_TIME + 365 * 24 * 3600 * 1000;
+  try {
+    const skew = rigged(base);
+    await preflightUserOperation(skew.f.client, { accountId: ACCOUNT, operation: skew.operation });
+  } finally {
+    Date.now = realNow;
+  }
+  // Equality is admitted (chain time == deadline), exactly as the core does.
+  const exact = { ...base, deadline: String(CHAIN_TIME) };
+  const equal = rigged(exact);
+  assert.equal((await preflightUserOperation(equal.f.client, { accountId: ACCOUNT, operation: equal.operation })).chainTime,
+    String(CHAIN_TIME));
+  // One millisecond past is refused.
+  const late = rigged({ ...base, deadline: String(CHAIN_TIME - 1) },
+    // The nonce cursor must be read before the deadline is checked, so the
+    // deadline is the only field under test.
+    { chainTime: CHAIN_TIME });
+  await assert.rejects(
+    () => preflightUserOperation(late.f.client, { accountId: ACCOUNT, operation: late.operation }),
+    (error) => error.code === "VP_001" && error.details.hint === "deadline has passed");
+
+  // A signed operation is digested in its signed encoding, and a module route
+  // resolves the installed instance's generation.
+  const signed = { ...base, validatorId: "3", credentialGeneration: "4", signature: "01".repeat(64) };
+  const module = rigged(signed);
+  const signedResult = await preflightUserOperation(module.f.client, { accountId: ACCOUNT, operation: module.operation });
+  assert.equal(signedResult.operationDigest, c.operationDigest(context, module.operation));
+  assert.equal(module.f.calls.map((call) => call.method).includes("invokescript")
+    && module.f.calls.filter((call) => call.method === "invokescript")
+      .map((call) => Buffer.from(call.params[0], "base64").toString("hex"))
+      .includes(c.dynamicCall(CORE, "getModule", [ARG_HASH(ACCOUNT), I(3)], 5)), true);
+  // Stale instance generation and stale authority epoch are both refused.
+  const stale = rigged(signed, { generation: 5 });
+  await assert.rejects(
+    () => preflightUserOperation(stale.f.client, { accountId: ACCOUNT, operation: stale.operation }),
+    (error) => error.details?.hint === "credential generation is stale for this validator");
+  const redepoched = rigged(signed, { epoch: 8 });
+  await assert.rejects(
+    () => preflightUserOperation(redepoched.f.client, { accountId: ACCOUNT, operation: redepoched.operation }),
+    (error) => error.details?.hint === "authority epoch is not current");
+  // A nonce whose channel is not the derived namespace is refused.
+  const wrongChannel = { ...module.operation, nonce: ((BigInt(module.routing) + 1n) << 64n).toString() };
+  await assert.rejects(
+    () => preflightUserOperation(module.f.client, { accountId: ACCOUNT, operation: wrongChannel }),
+    (error) => error.details?.hint === "nonce channel is not the derived namespace");
+});

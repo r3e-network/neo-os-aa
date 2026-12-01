@@ -18,18 +18,21 @@ import sys
 import native_profile_ci as profile
 
 
-SCHEMA = "smartaccount-native-multisig-benchmark/v1"
-COMPARISON_SCHEMA = "smartaccount-native-multisig-benchmark-comparison/v1"
+SCHEMA = "smartaccount-native-validator-benchmark/v2"
+COMPARISON_SCHEMA = "smartaccount-native-validator-benchmark-comparison/v2"
+VALIDATION_SCHEMA = "smartaccount-native-validator-benchmark-validation/v2"
 MAX_SAFE_INTEGER = 2 ** 53 - 1
 STORAGE_FIELDS = ("keyCount", "keyBytes", "valueBytes", "totalBytes")
-SELECTORS = ("Roster", "Slots", "Maximum", "BadSignature", "Malformed")
-MEASUREMENTS = ("descriptionBytes", "amount", "dataLength", "methodBytes", "timestamp",
-                "priorSpent", "signatureBytes", "argumentDepth", "canonicalDomain")
+SELECTORS = ("route", "name", "maximum")
+# The same measured inputs scripts/native_profile_ci.py derives from the scenario identity.
+MEASUREMENTS = tuple(profile.expected_scenario("S", "ok", False)[0])
 CONDITIONS = {"mode": "fixed-snapshot-discard", "immutableOperationPerCase": True,
               "diagnosticsDuringTiming": False, "timingBoundary": "ApplicationEngine.Execute",
               "quantileMethod": "nearest-rank"}
-ALLOWED_ARTIFACTS = {"MultiSigVerifier.nef", "MultiSigVerifier.manifest.json"}
-TARGET = ("SSN", "110", True, False, False)
+# Any of the three routed validator artifacts may legitimately be rebuilt between two receipts.
+ALLOWED_ARTIFACTS = {name + suffix for name in profile.PROBE_MODULES for suffix in (".nef", ".manifest.json")}
+# The required-improvement target: the session validator's completion callback on a Maximum operation.
+TARGET, TARGET_PHASE = ("S", "ok", True), "onUserOpComplete"
 
 
 def require(condition, message):
@@ -74,26 +77,16 @@ def storage(value, label, signed=False):
 
 def identity(scenario):
     require(isinstance(scenario, dict), "scenario must be an object")
-    require(all(type(scenario.get(key)) is bool for key in SELECTORS[2:]), "Scenario selectors must be exact Booleans")
+    require(type(scenario.get("maximum")) is bool, "Scenario selectors must be exact Booleans")
     require(all(type(scenario.get(key)) is str for key in SELECTORS[:2]), "Scenario identity must be strings")
     return tuple(scenario[key] for key in SELECTORS)
 
 
-def expected_post_state(scenario, state):
-    selected, sessions = 0, []
-    for index, kind in enumerate(scenario["Roster"]):
-        approved = (state == "HALT" and scenario["Slots"][index] == "1"
-                    and not (scenario["BadSignature"] and index == 0) and selected < 2)
-        selected += int(approved)
-        if kind == "S":
-            spent = int(scenario["priorSpent"])
-            if approved and scenario["methodBytes"] == 8:
-                spent += int(scenario["amount"])
-            sessions.append({"childIndex": index, "spentAmount": str(spent),
-                             "lastUsedAt": scenario["timestamp"] if approved else "0",
-                             "immutableMetadataLastUsedAt": "0"})
-    return {"nonceChannel": str(2 ** 191 - 1) if scenario["Maximum"] else "0",
-            "nonce": "1" if state == "HALT" else "0", "sessions": sessions}
+def expected_post_state(scenario, state, account_id):
+    # The channel is derived from the account, validator and generation the scenario named;
+    # a completed operation advances its sequence cursor by exactly one.
+    channel = profile.derived_channel(account_id, scenario["validatorId"], scenario["credentialGeneration"])
+    return {"nonceChannel": str(channel), "nonce": str((channel << 64) | (1 if state == "HALT" else 0))}
 
 
 def validate_receipt(receipt):
@@ -114,6 +107,7 @@ def validate_receipt(receipt):
     for key in ("stopwatchIsHighResolution", "serverGC"):
         require(type(environment.get(key)) is bool, f"environment.{key} must be Boolean")
     require(same(receipt.get("pricing"), profile.PROBE_PRICING), "Benchmark pricing differs from the reviewed conditions")
+    require(receipt.get("coreHash") == profile.PROBE_CORE, "Benchmark ran against a different native SmartAccount core")
     hash_map(receipt.get("artifactHashes"), "artifactHashes",
              {name + suffix for name in profile.PROBE_MODULES for suffix in (".nef", ".manifest.json")})
     hash_map(receipt.get("runtimeAssemblyHashes"), "runtimeAssemblyHashes",
@@ -123,8 +117,8 @@ def validate_receipt(receipt):
     controls = receipt.get("semanticControls")
     # This reuses the existing finite input, authorization, rollback, and GAS
     # boundary without invoking the CI module's build or network entry point.
-    profile.validate_probe_cases({"pricing": receipt["pricing"], "cases": controls})
-    indexed_controls = {identity(control): control for control in controls if "label" not in control}
+    account_id = profile.validate_probe_cases({"pricing": receipt["pricing"], "cases": controls})
+    indexed_controls = {identity(control["scenario"]): control for control in controls if "label" not in control}
     cases = receipt.get("cases")
     require(isinstance(cases, list) and len(cases) == len(profile.PROBE_SCENARIOS), "Benchmark scenario matrix is incomplete or contains unknown cases")
     seen = set()
@@ -135,12 +129,12 @@ def validate_receipt(receipt):
         require(key in profile.PROBE_SCENARIOS and key not in seen, "Unknown or duplicate benchmark scenario")
         seen.add(key)
         control = indexed_controls[key]
-        expected_scenario = {field: control[field] for field in (*SELECTORS, *MEASUREMENTS)}
+        expected_scenario = {field: control["scenario"][field] for field in (*SELECTORS, *MEASUREMENTS)}
         require(same(scenario, expected_scenario), "Benchmark scenario measurements differ from semantic controls")
         state = control["result"]["state"]
         require(case.get("expectedState") == state, "Benchmark expectedState differs from semantic controls")
-        require(same(case.get("postExecutionState"), expected_post_state(scenario, state)),
-                "Benchmark postExecutionState differs from expected nonce, selected Session spending or timestamps")
+        require(same(case.get("postExecutionState"), expected_post_state(scenario, state, account_id)),
+                "Benchmark postExecutionState differs from the derived nonce channel and sequence")
         for field, control_field in (("executionResult", "result"), ("verification", "verification"), ("phaseGas", "phases")):
             require(same(case.get(field), control[control_field]), f"Benchmark {field} differs from semantic controls")
         start = storage(case.get("startingStorage"), "startingStorage")
@@ -191,8 +185,8 @@ def compare_receipts(baseline, candidate, allow_artifact_change=(), require_impr
     validate_receipt(baseline)
     validate_receipt(candidate)
     allowed = set(allow_artifact_change)
-    require(allowed <= ALLOWED_ARTIFACTS, "Artifact exceptions are limited to explicitly named MultiSigVerifier NEF or manifest")
-    for field in ("schema", "mode", "warmupCount", "samplesPerCase", "environment", "pricing",
+    require(allowed <= ALLOWED_ARTIFACTS, "Artifact exceptions are limited to explicitly named validator NEF or manifest files")
+    for field in ("schema", "coreHash", "mode", "warmupCount", "samplesPerCase", "environment", "pricing",
                   "runtimeAssemblyHashes", "probeSourceHashes", *CONDITIONS):
         require(same(baseline[field], candidate[field]), f"Comparison identity mismatch: {field}")
     before_hashes, after_hashes = baseline["artifactHashes"], candidate["artifactHashes"]
@@ -215,7 +209,7 @@ def compare_receipts(baseline, candidate, allow_artifact_change=(), require_impr
         phases = {left["phase"]: metric(int(left["consumedDatoshi"]), int(right["consumedDatoshi"]))
                   for left, right in zip(before["phaseGas"], after["phaseGas"])}
         if key == TARGET:
-            target_reduction = phases["postExecuteComposite"]["delta"] < 0
+            target_reduction = phases[TARGET_PHASE]["delta"] < 0
         frequency = baseline["environment"]["stopwatchFrequency"]
         comparisons.append({"scenario": copy.deepcopy(before["scenario"]), "expectedState": before["expectedState"],
                             "p50Ticks": metric(before["p50Ticks"], after["p50Ticks"]),
@@ -227,7 +221,7 @@ def compare_receipts(baseline, candidate, allow_artifact_change=(), require_impr
                             "phaseGasConsumedDatoshi": phases,
                             "startingStorage": {field: metric(before["startingStorage"][field], after["startingStorage"][field]) for field in STORAGE_FIELDS},
                             "storageDelta": copy.deepcopy(before["samples"][0]["storageDelta"])})
-    require(not require_improvement or target_reduction, "Required strict postExecuteComposite GAS improvement for SSN/110 Maximum=true was not measured")
+    require(not require_improvement or target_reduction, f"Required strict {TARGET_PHASE} GAS improvement for S/ok Maximum=true was not measured")
     return {"schema": COMPARISON_SCHEMA, "status": "PASS", "publicNetworksTouched": False,
             "scope": "Local ApplicationEngine.Execute only; logical storage bytes; no network throughput claim",
             "improvementRequired": require_improvement, "targetPostGasReduced": target_reduction,
@@ -264,7 +258,7 @@ def main(argv=None):
     compare.add_argument("--require-improvement", action="store_true")
     compare.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
-    report = {"schema": COMPARISON_SCHEMA if args.command == "compare" else "smartaccount-native-multisig-benchmark-validation/v1",
+    report = {"schema": COMPARISON_SCHEMA if args.command == "compare" else VALIDATION_SCHEMA,
               "status": "FAIL", "publicNetworksTouched": False, "inputs": {}}
     try:
         input_paths = [args.receipt] if args.command == "validate" else [args.baseline, args.candidate]
@@ -273,7 +267,7 @@ def main(argv=None):
             receipt, metadata = read_receipt(args.receipt)
             report["inputs"]["receipt"] = metadata
             validate_receipt(receipt)
-            report.update(status="PASS", cases=len(receipt["cases"]), samplesPerCase=receipt["samplesPerCase"])
+            report.update(status="PASS", coreHash=receipt["coreHash"], cases=len(receipt["cases"]), samplesPerCase=receipt["samplesPerCase"])
         else:
             baseline, metadata = read_receipt(args.baseline)
             report["inputs"]["baseline"] = metadata

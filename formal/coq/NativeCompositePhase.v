@@ -1,9 +1,12 @@
 (* Native ABI 2 composite receipt NECESSARY CONDITIONS, not a refinement proof.
-   Validation selects the first threshold exact-Boolean-true children in roster
-   order. Only a fresh Application operation may retain the receipt. Post uses
-   that selection without repeating cryptographic signature verification, and
-   checks all active pins plus the policy commitment before and after callbacks.
-   Native caps are 3 children / 2 threshold / 2 approved / 3 aggregate domains;
+   Validation records EVERY child whose reply is the exact Boolean true, in
+   roster order: the threshold is a floor on that set, not a cut after the first
+   threshold approvals, so an approval beyond the threshold is completed too.
+   Only a fresh Application operation may retain the receipt. Post completes
+   exactly that recorded set without repeating cryptographic signature
+   verification, and checks all active pins plus the policy commitment before
+   and after callbacks. Native caps are 3 children / 2 threshold / 3 aggregate
+   domains (so at most 3 approved children);
    these bounds are profile conditions, NOT a gas-feasibility theorem.
 
    IDs abstract Hash160s. Operation IDs abstract fresh ExecuteOne contexts, not
@@ -51,12 +54,12 @@ Definition config_valid (ids : list nat) (threshold domains : nat) : bool :=
   (0 <? length ids) && (length ids <=? 3) &&
   (0 <? threshold) && (threshold <=? 2) && (threshold <=? length ids) &&
   (domains <=? 3) && unique ids && forallb (fun id => negb (Nat.eqb id 0)) ids.
-Definition selection (ids : list nat) (threshold : nat) (reply : nat -> Reply) : list nat :=
-  firstn threshold (filter (fun id => reply_approved (reply id)) ids).
+Definition selection (ids : list nat) (reply : nat -> Reply) : list nat :=
+  filter (fun id => reply_approved (reply id)) ids.
 Definition validates (ids : list nat) (threshold domains count : nat)
     (reply : nat -> Reply) (phase : Phase) (grant : bool) : bool :=
   grant && validation_phase phase && config_valid ids threshold domains &&
-  Nat.eqb count (length ids) && Nat.eqb (length (selection ids threshold reply)) threshold.
+  Nat.eqb count (length ids) && (threshold <=? length (selection ids reply)).
 
 Record Receipt := ReceiptValue {
   receipt_shape : Shape; receipt_reply : Reply; commitment_shape : CommitmentShape;
@@ -68,7 +71,7 @@ Definition prepare_local (active : list nat) (threshold domains count : nat) (re
     (phase : Phase) (grant : bool) (op : nat) (trigger : Trigger) (current_policy : nat) : option Receipt :=
   if validates active threshold domains count reply phase grant
   then retained trigger (ReceiptValue Array3 TrueReply ByteString32
-    (selection active threshold reply) op trigger current_policy)
+    (selection active reply) op trigger current_policy)
   else None.
 Definition completed (_receipt : option Receipt) : option Receipt := None.
 Definition post_ready (r : Receipt) (active : list nat) (threshold domains op current_policy : nat)
@@ -77,7 +80,7 @@ Definition post_ready (r : Receipt) (active : list nat) (threshold domains op cu
   Nat.eqb (owner_operation r) op && exact_shape (receipt_shape r) &&
   reply_approved (receipt_reply r) && exact_commitment (commitment_shape r) &&
   config_valid active threshold domains &&
-  Nat.eqb (length (approved r)) threshold && (length (approved r) <=? 2) &&
+  (threshold <=? length (approved r)) && (length (approved r) <=? length active) &&
   unique (approved r) && ordered_subset (approved r) active &&
   all_active_pins && Nat.eqb (policy r) current_policy.
 Definition active_pin_check (active : list nat) (pin : nat -> bool) : bool :=
@@ -92,34 +95,37 @@ Definition good_receipt (ids : list nat) (op : nat) (trigger : Trigger) : Receip
   ReceiptValue Array3 TrueReply ByteString32 ids op trigger 7.
 Definition ready (r : Receipt) : bool := post_ready r [1; 2; 3] 2 3 10 7 PostPhase true true.
 
-Lemma firstn_membership : forall (ids : list nat) n id,
-  In id (firstn n ids) -> In id ids.
+Theorem selection_preserves_membership : forall ids reply id,
+  In id (selection ids reply) -> In id ids /\ reply id = TrueReply.
 Proof.
-  induction ids as [|a ids IH]; intros [|n] id H; simpl in *; try contradiction.
-  destruct H; [left; assumption|right; eapply IH; eassumption].
-Qed.
-Lemma firstn_unique : forall (ids : list nat) n,
-  NoDup ids -> NoDup (firstn n ids).
-Proof.
-  induction ids as [|a ids IH]; intros [|n] H; simpl; try solve [constructor].
-  inversion H; subst. constructor.
-  - intro Hin. apply H2. eapply firstn_membership; eassumption.
-  - apply IH; assumption.
-Qed.
-Theorem selection_preserves_membership : forall ids threshold reply id,
-  In id (selection ids threshold reply) -> In id ids /\ reply id = TrueReply.
-Proof.
-  intros ids threshold reply id H. apply firstn_membership in H.
+  intros ids reply id H. unfold selection in H.
   apply filter_In in H. destruct H as [Hin Hreply]. split; [assumption|].
   destruct (reply id); simpl in Hreply; try discriminate; reflexivity.
 Qed.
-Theorem selection_preserves_uniqueness : forall ids threshold reply,
-  NoDup ids -> NoDup (selection ids threshold reply).
-Proof. intros. apply firstn_unique, NoDup_filter; assumption. Qed.
-Theorem selection_has_exact_threshold : forall ids threshold reply,
-  threshold <= length (filter (fun id => reply_approved (reply id)) ids) ->
-  length (selection ids threshold reply) = threshold.
-Proof. intros. unfold selection. rewrite firstn_length. apply Nat.min_l; assumption. Qed.
+Theorem selection_preserves_uniqueness : forall ids reply,
+  NoDup ids -> NoDup (selection ids reply).
+Proof. intros. apply NoDup_filter; assumption. Qed.
+(* Nothing after the threshold is dropped: every approval is recorded. *)
+Theorem selection_records_every_approval : forall ids reply id,
+  In id ids -> reply id = TrueReply -> In id (selection ids reply).
+Proof.
+  intros ids reply id Hin Hreply. unfold selection. apply filter_In. split; [assumption|].
+  unfold reply_approved. rewrite Hreply. reflexivity.
+Qed.
+(* The recorded set is exactly the approval set: membership is an equivalence. *)
+Theorem selection_iff_approval : forall ids reply id,
+  In id (selection ids reply) <-> In id ids /\ reply id = TrueReply.
+Proof.
+  intros. split; [apply selection_preserves_membership|].
+  intros [Hin Hreply]. eapply selection_records_every_approval; eassumption.
+Qed.
+Theorem validation_requires_threshold_approvals : forall ids threshold domains count reply phase grant,
+  validates ids threshold domains count reply phase grant = true ->
+  threshold <= length (selection ids reply).
+Proof.
+  intros. unfold validates in H. repeat rewrite andb_true_iff in H.
+  apply Nat.leb_le. tauto.
+Qed.
 Theorem validation_requires_grant_and_phase : forall ids threshold domains count reply phase grant,
   validates ids threshold domains count reply phase grant = true ->
   grant = true /\ phase = ValidationPhase.
@@ -146,7 +152,7 @@ Theorem local_receipt_requires_fresh_application_validation :
   forall active threshold domains count reply phase grant op trigger current r,
   prepare_local active threshold domains count reply phase grant op trigger current = Some r ->
   trigger = Application /\ validates active threshold domains count reply phase grant = true /\
-  approved r = selection active threshold reply /\ owner_operation r = op /\ policy r = current.
+  approved r = selection active reply /\ owner_operation r = op /\ policy r = current.
 Proof.
   intros. unfold prepare_local in H.
   destruct (validates active threshold domains count reply phase grant) eqn:V; [|discriminate].
@@ -158,7 +164,7 @@ Theorem verification_preparation_cannot_retain_receipt :
 Proof. intros. unfold prepare_local. destruct (validates active threshold domains count reply phase grant); reflexivity. Qed.
 Example successful_application_prepares_selection :
   prepare_local [1; 2; 3] 2 3 3 (fun _ => TrueReply) ValidationPhase true 10 Application 7 =
-  Some (good_receipt [1; 2] 10 Application).
+  Some (good_receipt [1; 2; 3] 10 Application).
 Proof. reflexivity. Qed.
 Theorem post_requires_application_operation : forall r active threshold domains op current phase grant pins,
   post_ready r active threshold domains op current phase grant pins = true ->
@@ -174,12 +180,13 @@ Proof. intros. unfold post_ready in H. repeat rewrite andb_true_iff in H. apply 
 Theorem post_requires_all_active_pins : forall r active threshold domains op current phase grant pins,
   post_ready r active threshold domains op current phase grant pins = true -> pins = true.
 Proof. intros. unfold post_ready in H. repeat rewrite andb_true_iff in H. tauto. Qed.
-Theorem post_approved_count_is_threshold : forall r active threshold domains op current phase grant pins,
+(* Post runs the recorded set: it reaches the threshold and never exceeds the roster. *)
+Theorem post_approved_set_reaches_threshold : forall r active threshold domains op current phase grant pins,
   post_ready r active threshold domains op current phase grant pins = true ->
-  length (approved r) = threshold /\ length (approved r) <= 2.
+  threshold <= length (approved r) /\ length (approved r) <= length active.
 Proof.
   intros. unfold post_ready in H. repeat rewrite andb_true_iff in H.
-  split; [apply Nat.eqb_eq|apply Nat.leb_le]; tauto.
+  split; apply Nat.leb_le; tauto.
 Qed.
 Theorem post_plan_grants_only_approved : forall r active threshold domains op current phase grant pins id,
   In id (post_plan r active threshold domains op current phase grant pins) -> In id (approved r).
@@ -199,9 +206,14 @@ Example unapproved_child_pin_still_required :
   post_plan (good_receipt [1; 2] 10 Application) [1; 2; 3] 2 3 10 7 PostPhase true
     (fun id => negb (Nat.eqb id 3)) = [].
 Proof. reflexivity. Qed.
-Example valid_post_plan_grants_selected_subset :
+Example valid_post_plan_grants_every_approved_child :
   post_plan (good_receipt [1; 2] 10 Application) [1; 2; 3] 2 3 10 7 PostPhase true
     (fun _ => true) = [1; 2].
+Proof. reflexivity. Qed.
+(* The third approval is beyond the threshold and is still completed. *)
+Example extra_approval_is_kept :
+  post_plan (good_receipt [1; 2; 3] 10 Application) [1; 2; 3] 2 3 10 7 PostPhase true
+    (fun _ => true) = [1; 2; 3].
 Proof. reflexivity. Qed.
 Theorem completion_rechecks_policy : forall ok r after pins,
   post_complete ok r after pins = true -> ok = true /\ policy r = after /\ pins = true.
@@ -215,9 +227,9 @@ Theorem operation_completion_discards_receipt : forall r, completed r = None.
 Proof. reflexivity. Qed.
 Theorem application_retains_fresh_receipt : forall r, retained Application r = Some r.
 Proof. reflexivity. Qed.
-Example first_threshold_in_roster_order : selection [3; 1; 2] 2 (fun _ => TrueReply) = [3; 1].
+Example all_approving_children_in_roster_order : selection [3; 1; 2] (fun _ => TrueReply) = [3; 1; 2].
 Proof. reflexivity. Qed.
-Example non_boolean_child_does_not_vote : selection [1; 2] 1 (fun id => if Nat.eqb id 1 then NonBooleanReply else TrueReply) = [2].
+Example non_boolean_child_does_not_vote : selection [1; 2] (fun id => if Nat.eqb id 1 then NonBooleanReply else TrueReply) = [2].
 Proof. reflexivity. Qed.
 Example insufficient_support_rejects : validates [1; 2] 2 2 2 (fun _ => FalseReply) ValidationPhase true = false.
 Proof. reflexivity. Qed.
@@ -260,24 +272,24 @@ Proof. reflexivity. Qed.
 Example fourth_domain_rejects : config_valid [1; 2] 2 4 = false.
 Proof. reflexivity. Qed.
 
-Print Assumptions firstn_membership.
-Print Assumptions firstn_unique.
 Print Assumptions selection_preserves_membership.
 Print Assumptions selection_preserves_uniqueness.
-Print Assumptions selection_has_exact_threshold.
+Print Assumptions selection_records_every_approval.
+Print Assumptions selection_iff_approval.
+Print Assumptions validation_requires_threshold_approvals.
 Print Assumptions validation_requires_grant_and_phase.
 Print Assumptions validation_requires_signature_count.
 Print Assumptions native_config_caps.
 Print Assumptions post_requires_application_operation.
 Print Assumptions post_requires_current_policy.
 Print Assumptions post_requires_all_active_pins.
-Print Assumptions post_approved_count_is_threshold.
+Print Assumptions post_approved_set_reaches_threshold.
 Print Assumptions post_plan_grants_only_approved.
 Print Assumptions completion_rechecks_policy.
 Print Assumptions verification_receipt_is_discarded.
 Print Assumptions operation_completion_discards_receipt.
 Print Assumptions application_retains_fresh_receipt.
-Print Assumptions first_threshold_in_roster_order.
+Print Assumptions all_approving_children_in_roster_order.
 Print Assumptions non_boolean_child_does_not_vote.
 Print Assumptions insufficient_support_rejects.
 Print Assumptions valid_receipt_completes.
@@ -302,7 +314,8 @@ Print Assumptions fourth_domain_rejects.
 
 Print Assumptions post_plan_checks_even_unapproved_pins.
 Print Assumptions unapproved_child_pin_still_required.
-Print Assumptions valid_post_plan_grants_selected_subset.
+Print Assumptions valid_post_plan_grants_every_approved_child.
+Print Assumptions extra_approval_is_kept.
 
 Print Assumptions local_receipt_requires_fresh_application_validation.
 Print Assumptions verification_preparation_cannot_retain_receipt.

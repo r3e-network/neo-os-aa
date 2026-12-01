@@ -1,5 +1,7 @@
 # 原生组合验证器配置档
 
+> **状态（2026-11-30）：历史设计，仅作记录保留。** 此处描述的组合验证器合约（`validateCompositeSignature` 返回在最先达到 `threshold` 个批准时停止的回执）并不是 v4.1 的原生路径。当前核心通过 `validateMember` 进行组合（SA-MODULE-PROTOCOL §5）：它按名单顺序记录**每一个**批准子项并全部执行；阈值是该集合的下限，而非截断。当前路径的有界模型是 `formal/coq/NativeCompositePhase.v`。
+
 ## 目的与兼容性
 
 把异构 MultiSigVerifier 策略适配到 SmartAccount 原生合约，同时不削弱回调阶段隔离。这是模块配置档，不是对原生共识激活、回调预算或操作字节的更改。旧版工件保持独立。原生兼容性需要全新的模块部署与绑定；它不是就地升级旧版。当前原生配置档要求 ABI 2，以及 `SMARTACCOUNT-NATIVE-MODULE-PROFILES.md` 中规定的带标记权威代次存储命名空间。在恢复后重新存入同一模块或子级密钥，不会恢复旧策略状态或签名。

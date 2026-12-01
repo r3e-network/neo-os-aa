@@ -37,6 +37,7 @@ namespace SmartAccount.ModuleTests
         private static readonly byte[] Prefix_ModuleCount = new byte[] { 0x09 };
         private static readonly byte[] Prefix_Actions = new byte[] { 0x0A };
         private static readonly byte[] Prefix_Resets = new byte[] { 0x0B };
+        private static readonly byte[] Prefix_ResetFrame = new byte[] { 0x0C };
         private static readonly byte[] Prefix_Owner = new byte[] { 0xF0 };
 
         // Account record (getAccount): spec §7.2 indices.
@@ -346,7 +347,15 @@ namespace SmartAccount.ModuleTests
         /// <summary>Configuration landing: one nonce advance per landing (spec §9).</summary>
         public static void ApplyConfigurationActions(UInt160 accountId, object[] actions)
         {
-            RequireGovernanceCaller(accountId);
+            // Inside a reset frame the recovery seat lands the recovered composition itself: the
+            // reset already removed every instance, so there is no governance validator to vouch
+            // for the caller. The frame names the seat that was allowed to reset and covers one landing.
+            byte[] frame = Key(Prefix_ResetFrame, accountId);
+            ByteString? seat = Storage.Get(Storage.CurrentContext, frame);
+            if (seat != null && (UInt160)seat == Runtime.CallingScriptHash)
+                Storage.Delete(Storage.CurrentContext, frame);
+            else
+                RequireGovernanceCaller(accountId);
             ExecutionEngine.Assert(actions != null && actions.Length > 0, "SA_OPERATION_MALFORMED");
             object[] record = RequireAccount(accountId);
             record[FieldNonce] = (BigInteger)record[FieldNonce] + 1;
@@ -397,6 +406,7 @@ namespace SmartAccount.ModuleTests
         public static void ResetAccount(UInt160 accountId, UInt160 newCustody)
         {
             RequireRecoveryCaller(accountId);
+            Storage.Put(Storage.CurrentContext, Key(Prefix_ResetFrame, accountId), Runtime.CallingScriptHash);
             object[] record = RequireAccount(accountId);
             if (newCustody != UInt160.Zero) record[FieldCustody] = newCustody;
             record[FieldStatus] = ModuleStatusActive();

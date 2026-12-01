@@ -38,6 +38,12 @@ weight or quorum itself.
 * `[active]` — flip only the flag of the existing policy;
 * `[]` — a byte-for-byte no-op, so a generic configure call never faults.
 
+The `[active]` flip keeps the recorded roster, weights and generation and is
+admitted only while that generation still matches the credential generation of
+the installed composite instance. After `revokeModuleCredentials` the flip is
+refused with `SA_CREDENTIAL_STALE` until the policy is rewritten in full, which
+records the new generation.
+
 Every enrolment is validated leaf by leaf against the **native descriptor**,
 never against caller-supplied data: 1–10 distinct member ids
 (`SA_MODULE_LIMIT_MEMBERS`), each a validator-type instance that is

@@ -15,6 +15,13 @@ import subprocess
 import native_profile_ci as ci
 
 
+# The retained v4 benchmark receipt carries the probe's semantic controls: real VM rows, not
+# fabricated PASS data. Timing and storage values are never read here.
+RETAINED = Path(__file__).resolve().parents[1] / "docs/reports/sa-native-validator-benchmark-20261130.json"
+# Execution row order of the reviewed matrix; the three semantic controls follow.
+OK, OK_MAXIMUM, REJECTED, EXPIRED_DEADLINE, STALE_GENERATION, DOMAIN, ISOLATION = 0, 1, 2, 7, 8, 14, 16
+
+
 class NativeProfileCiTests(unittest.TestCase):
     def test_sdk_pin_is_exact_and_never_overwrites_an_existing_selector(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -67,63 +74,60 @@ class NativeProfileCiTests(unittest.TestCase):
         sources = {name: "3" * 64 for name in ci.PROBE_FILES}
         # Retained real VM trace supplies schema-valid cases, not fabricated PASS
         # rows. The current source/artifact identity guard is exercised separately.
-        receipt = json.loads((Path(__file__).resolve().parents[1] / "docs/reports/sa-native-ci-probe-consistency-20261009.json").read_text())
-        receipt.update(runtimeAssemblyHashes=copy.deepcopy(runtime), artifactHashes=copy.deepcopy(modules), probeSourceHashes=copy.deepcopy(sources))
-        del receipt["pricing"]["rootCallbackLimitDatoshi"]
-        # The historical trace supplies the scenario matrix and the execution rows. Its verification and
-        # callback rows predate admissibility-only verification and the removal of the per-callback budget,
-        # so they are projected here to the shape the current probe emits.
-        for case in receipt["cases"]:
-            if "result" not in case:
-                continue  # the two signer-alias controls carry no trigger rows
-            del case["result"]["minimum"]
-            case["verification"] = {**case["verification"], "state": "HALT", "authorized": True, "exception": None,
-                                    "resultCount": 1, "resultType": "Boolean", "booleanResult": True}
-            for phase in case["phases"]:
-                del phase["limitDatoshi"], phase["remainingDatoshi"]
+        retained = json.loads(RETAINED.read_text())
+        receipt = {key: copy.deepcopy(retained[key]) for key in ("status", "publicNetworksTouched", "coreHash", "pricing")}
+        receipt.update(schema=ci.PROBE_SCHEMA, cases=copy.deepcopy(retained["semanticControls"]), runtimeAssemblyHashes=copy.deepcopy(runtime),
+                       artifactHashes=copy.deepcopy(modules), probeSourceHashes=copy.deepcopy(sources))
+        # The fixture must be exactly the retained control set; nothing is projected.
+        self.assertEqual(ci.validate_probe_cases(receipt), ci.validate_probe_cases({"pricing": receipt["pricing"], "cases": retained["semanticControls"]}))
         return receipt, runtime, modules, sources
 
     def test_probe_requires_each_real_scenario_once_and_rejects_unknown_cases(self):
         for kind in ("empty", "missing", "duplicate", "unknown", "extra", "numeric-boolean", "alias-missing"):
             receipt, runtime, modules, sources = self.fixture()
-            if kind == "empty": receipt["cases"] = [{}] * 20
+            if kind == "empty": receipt["cases"] = [{}] * 17
             elif kind == "missing": receipt["cases"].pop(0)
             elif kind == "duplicate": receipt["cases"][1] = copy.deepcopy(receipt["cases"][0])
-            elif kind == "unknown": receipt["cases"][0]["Roster"] = "NN"
+            elif kind == "unknown": receipt["cases"][0]["scenario"]["route"] = "X"
             elif kind == "extra": receipt["cases"].append({"label": "unreviewed"})
-            elif kind == "numeric-boolean": receipt["cases"][0]["Maximum"] = 0
-            else: receipt["cases"][19] = copy.deepcopy(receipt["cases"][18])
+            elif kind == "numeric-boolean": receipt["cases"][0]["scenario"]["maximum"] = 0
+            else: receipt["cases"][15] = copy.deepcopy(receipt["cases"][14])
             with self.subTest(kind=kind), self.assertRaises(ValueError):
                 ci.validate_probe(receipt, runtime, modules, sources)
 
     def test_probe_checks_execution_verification_admissibility_and_rollback_outcomes(self):
         changes = (
-            (0, ("result", "state"), "FAULT"), (0, ("verification", "state"), "FAULT"),
-            (16, ("result", "state"), "HALT"), (16, ("verification", "state"), "FAULT"),
-            (16, ("result", "error"), "Insufficient GAS"),
-            (0, ("result", "notifications"), 0), (0, ("result", "gas"), 0),
-            (0, ("verification", "authorized"), False), (16, ("verification", "authorized"), False),
-            (17, ("verification", "authorized"), False),
-            (0, ("verification", "exception"), "SA_UNAUTHORIZED"),
-            (0, ("verification", "gasConsumedDatoshi"), 0),
-            (0, ("verification", "resultCount"), 0), (0, ("verification", "resultCount"), 2),
-            (0, ("verification", "resultType"), "Integer"), (0, ("verification", "booleanResult"), False),
-            (0, ("verification", "booleanResult"), 1),
-            (0, ("verification", "gasConsumedDatoshi"), 150000001),
-            (0, ("verification", "gasLimitDatoshi"), 150000001),
-            (0, ("phases", 0, "consumedDatoshi"), "01"),
-            (0, ("phases", 0, "consumedDatoshi"), "-1"),
-            (0, ("phases", 0, "consumedDatoshi"), True),
-            (0, ("phases",), []),
-            (0, ("phases", 1, "phase"), "validateCompositeSignature"),
-            (18, ("configurationRollback",), False), (19, ("invalidPointRollback",), False),
-            (19, ("revocationClearsDomainAndLastUse",), 1),
-            (19, ("domain",), "0" * 64), (19, ("initialLastUseHex",), "01"),
-            (1, ("descriptionBytes",), 0), (1, ("amount",), "1"), (1, ("dataLength",), 0),
-            (9, ("signatureBytes",), 1), (9, ("priorSpent",), "0"),
-            (9, ("amount",), str(2 ** 255 - 1)), (14, ("argumentDepth",), 1),
-            (15, ("methodBytes",), 8), (0, ("lastUsePostRollbackNegativeControls",), 0),
-            (0, ("canonicalDomain",), "0" * 64), (1, ("timestamp",), "1"),
+            (OK, ("result", "state"), "FAULT"), (OK, ("verification", "state"), "FAULT"),
+            (REJECTED, ("result", "state"), "HALT"), (REJECTED, ("verification", "state"), "FAULT"),
+            (REJECTED, ("result", "error"), "Insufficient GAS"), (REJECTED, ("result", "error"), "SA_CREDENTIAL_STALE"),
+            (OK, ("result", "notifications"), 0), (REJECTED, ("result", "notifications"), 2), (OK, ("result", "gas"), 0),
+            (OK, ("verification", "authorized"), False), (EXPIRED_DEADLINE, ("verification", "authorized"), True),
+            (EXPIRED_DEADLINE, ("verification", "state"), "HALT"), (STALE_GENERATION, ("verification", "authorized"), False),
+            (EXPIRED_DEADLINE, ("verification", "exception"), None), (EXPIRED_DEADLINE, ("verification", "resultCount"), 1),
+            (OK, ("verification", "exception"), "SA_UNAUTHORIZED"),
+            (OK, ("verification", "gasConsumedDatoshi"), 0),
+            (OK, ("verification", "resultCount"), 0), (OK, ("verification", "resultCount"), 2),
+            (OK, ("verification", "resultType"), "Integer"), (OK, ("verification", "booleanResult"), False),
+            (OK, ("verification", "booleanResult"), 1),
+            (OK, ("verification", "gasConsumedDatoshi"), 150000001),
+            (OK, ("verification", "gasLimitDatoshi"), 150000001),
+            (OK, ("phases", 0, "consumedDatoshi"), "01"),
+            (OK, ("phases", 0, "consumedDatoshi"), "-1"),
+            (OK, ("phases", 0, "consumedDatoshi"), True),
+            (OK, ("phases",), []), (REJECTED, ("phases",), []), (STALE_GENERATION, ("phases",), [{"phase": "validateUserOp", "consumedDatoshi": "1"}]),
+            (OK, ("phases", 1, "phase"), "validateUserOp"), (OK, ("phases", 0, "phase"), "postExecuteComposite"),
+            (DOMAIN + 1, ("uncompressed",), False), (DOMAIN, ("uncompressed",), "true"),
+            (DOMAIN, ("domain",), "0" * 64), (DOMAIN, ("memberDigest",), "0" * 64), (DOMAIN, ("sessionModuleId",), 2),
+            (ISOLATION, ("accountPersisted",), True), (ISOLATION, ("accountPersisted",), 0),
+            (ISOLATION, ("result", "error"), "SA_VALIDATION_REJECTED"), (ISOLATION, ("result", "state"), "HALT"),
+            (OK, ("scenario", "descriptionBytes"), 0), (OK_MAXIMUM, ("scenario", "amount"), "1"), (OK, ("scenario", "amount"), str(2 ** 255)),
+            (OK, ("scenario", "dataLength"), 1), (3, ("scenario", "signatureBytes"), 96), (3, ("scenario", "signatureBytes"), 64.0),
+            (OK, ("scenario", "methodBytes"), 7), (4, ("scenario", "methodBytes"), 8),
+            (5, ("scenario", "timestamp"), str(ci.PROBE_TIMESTAMP)), (OK, ("scenario", "timestamp"), "1"),
+            (STALE_GENERATION, ("scenario", "credentialGeneration"), "1"), (OK, ("scenario", "credentialGeneration"), 1),
+            (OK, ("scenario", "validatorId"), "2"), (OK, ("scenario", "argumentDepth"), 2),
+            (OK, ("scenario", "unreviewed"), 0),
+            (OK, ("accountId",), "0x" + "0" * 40), (REJECTED, ("accountId",), "0x" + "0" * 40),
         )
         for index, path, value in changes:
             receipt, runtime, modules, sources = self.fixture()
@@ -136,6 +140,19 @@ class NativeProfileCiTests(unittest.TestCase):
         receipt["pricing"]["executionFeeFactor"] = 1
         with self.assertRaises(ValueError): ci.validate_probe(receipt, runtime, modules, sources)
 
+    def test_nonce_channel_is_derived_from_core_account_validator_and_generation(self):
+        receipt, *_ = self.fixture()
+        account = ci.validate_probe_cases(receipt)
+        # Independent replay of §6: U1 ‖ core ‖ account ‖ U64BE(1) ‖ U64BE(validatorId) ‖ U64BE(1) ‖ subkey,
+        # bytes 8..31 big-endian with the top bit clear. A stale generation names a different channel.
+        core, custody = bytes.fromhex(ci.PROBE_CORE[2:])[::-1], bytes.fromhex(account[2:])[::-1]
+        epoch = (1).to_bytes(8, "big")
+        for validator in ("1", "2", "3"):
+            digest = hashlib.sha256(b"\x04" + core + custody + epoch + int(validator).to_bytes(8, "big") + epoch + bytes(32)).digest()
+            self.assertEqual(ci.derived_channel(account, validator, "1"), int.from_bytes(bytes([digest[8] & 0x7F]) + digest[9:], "big"))
+            self.assertNotEqual(ci.derived_channel(account, validator, "2"), ci.derived_channel(account, validator, "1"))
+        self.assertEqual(len({ci.derived_channel(account, validator, "1") for validator in ("1", "2", "3")}), 3)
+
     def test_workflow_triggers_on_policy_specification_and_evidence_guard_inputs(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/native-profile.yml").read_text()
         sections = re.findall(r"    paths:\n((?:      - [^\n]+\n)+)", workflow)
@@ -144,7 +161,7 @@ class NativeProfileCiTests(unittest.TestCase):
             patterns = re.findall(r"      - '([^']+)'", section)
             for changed in (".editorconfig", "global.json", "Directory.Build.props", "Directory.Build.targets", "nuget.config",
                     "docs/SA-MODULE-PROTOCOL.md", "docs/proposals/smartaccount-native-profile-parameters.json",
-                    "docs/proposals/validate-native-smartaccount-profile.py", "docs/reports/sa-native-ci-probe-consistency-20261009.json",
+                    "docs/proposals/validate-native-smartaccount-profile.py", "docs/reports/sa-native-validator-benchmark-20261130.json",
                     "contracts/native/profile.json", "shared/nativeSmartAccountClient.mjs",
                     "frontend/src/features/native/NativeAccountWorkspace.vue", "frontend/tests/fixtures/nativeRpcFixture.js",
                     "sdk/js/src/native.js", "sdk/js/tests/fixtures/native-signed-execution.json",
@@ -159,12 +176,13 @@ class NativeProfileCiTests(unittest.TestCase):
     def test_probe_rejects_binary_overlay_wrong_artifacts_and_incomplete_matrix(self):
         receipt, runtime, modules, sources = self.fixture()
         ci.validate_probe(receipt, runtime, modules, sources)
-        for field, key in (("runtimeAssemblyHashes", "Neo.dll"), ("artifactHashes", "MultiSigVerifier.nef"), ("probeSourceHashes", "Program.cs")):
+        for field, key in (("runtimeAssemblyHashes", "Neo.dll"), ("artifactHashes", "MultiSigValidator.nef"), ("probeSourceHashes", "Program.cs")):
             changed = copy.deepcopy(receipt)
             changed[field][key] = "f" * 64
             with self.subTest(field=field), self.assertRaises(ValueError):
                 ci.validate_probe(changed, runtime, modules, sources)
-        for change in ({"status": "FAIL"}, {"publicNetworksTouched": True}, {"cases": []}, {"runtimeAssemblyHashes": {}}):
+        for change in ({"status": "FAIL"}, {"publicNetworksTouched": True}, {"cases": []}, {"runtimeAssemblyHashes": {}},
+                       {"coreHash": "0x" + "0" * 40}, {"coreHash": None}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 ci.validate_probe({**receipt, **change}, runtime, modules, sources)
 

@@ -10,61 +10,42 @@ import tempfile
 import unittest
 
 import native_budget_benchmark as benchmark
+import native_profile_ci as ci
+
+
+RETAINED = Path(__file__).resolve().parents[1] / "docs/reports/sa-native-validator-benchmark-20261130.json"
+# Execution row order of the reviewed matrix.
+OK, OK_MAXIMUM, REJECTED, STALE_GENERATION, DIRECT_ROUTE = 0, 1, 2, 8, 13
 
 
 def fixture():
-    # Historical execution evidence supplies the finite scenario matrix only.
+    # Retained execution evidence supplies identities, outcomes and post-execution state.
     # Timing and storage values below are test data, not benchmark measurements.
-    root = Path(__file__).resolve().parents[1]
-    probe = json.loads((root / "docs/reports/sa-native-ci-probe-consistency-20261009.json").read_text())
-    receipt = {key: copy.deepcopy(probe[key]) for key in
-               ("status", "publicNetworksTouched", "pricing", "artifactHashes", "runtimeAssemblyHashes", "probeSourceHashes")}
-    del receipt["pricing"]["rootCallbackLimitDatoshi"]
-    # Execution rows keep the historical measurements. Verification and callback rows are projected to the
-    # shape of the current probe: admissibility-only verification, no per-callback limit, no minimum fee.
-    for case in probe["cases"]:
-        if "result" not in case:
-            continue  # the two signer-alias controls carry no trigger rows
-        del case["result"]["minimum"]
-        case["verification"] = {**case["verification"], "state": "HALT", "authorized": True, "exception": None,
-                                "resultCount": 1, "resultType": "Boolean", "booleanResult": True}
-        for phase in case["phases"]:
-            del phase["limitDatoshi"], phase["remainingDatoshi"]
-    receipt.update(schema="smartaccount-native-multisig-benchmark/v1", mode="fixed-snapshot-discard",
-                   warmupCount=2, samplesPerCase=4, immutableOperationPerCase=True,
+    retained = json.loads(RETAINED.read_text())
+    receipt = {key: copy.deepcopy(retained[key]) for key in
+               ("schema", "status", "publicNetworksTouched", "coreHash", "pricing", "artifactHashes",
+                "runtimeAssemblyHashes", "probeSourceHashes", "semanticControls")}
+    receipt.update(mode="fixed-snapshot-discard", warmupCount=2, samplesPerCase=4, immutableOperationPerCase=True,
                    diagnosticsDuringTiming=False, timingBoundary="ApplicationEngine.Execute",
-                   quantileMethod="nearest-rank", semanticControls=copy.deepcopy(probe["cases"]),
+                   quantileMethod="nearest-rank",
                    environment={"frameworkDescription": ".NET fixture", "osDescription": "test OS",
                                 "osArchitecture": "Arm64", "processArchitecture": "Arm64",
                                 "processorCount": 4, "stopwatchFrequency": 1000,
                                 "stopwatchIsHighResolution": True, "machineName": "test-machine",
                                 "runtimeVersion": "10.0.fixture", "serverGC": False,
                                 "gcLatencyMode": "Interactive"}, cases=[])
-    for source in probe["cases"][:18]:
-        scenario = {key: value for key, value in source.items()
-                    if key not in ("result", "verification", "phases", "lastUsePostRollbackNegativeControls")}
-        state = source["result"]["state"]
+    for source in retained["cases"]:
+        state = source["expectedState"]
         start = {"keyCount": 10, "keyBytes": 40, "valueBytes": 100, "totalBytes": 140}
         delta = {"keyCount": 1, "keyBytes": 4, "valueBytes": 8, "totalBytes": 12} if state == "HALT" else dict.fromkeys(start, 0)
         logical = {key: start[key] + delta[key] for key in start}
         samples = [{"elapsedTicks": ticks, "state": state,
-                    "feeConsumedDatoshi": source["result"]["gas"],
+                    "feeConsumedDatoshi": source["executionResult"]["gas"],
                     "logicalStorage": copy.deepcopy(logical), "storageDelta": copy.deepcopy(delta),
                     "committedStorageUnchanged": True} for ticks in (40, 10, 30, 20)]
-        selected, sessions = 0, []
-        for index, kind in enumerate(scenario["Roster"]):
-            approved = state == "HALT" and scenario["Slots"][index] == "1" and not (scenario["BadSignature"] and index == 0) and selected < 2
-            selected += int(approved)
-            if kind == "S":
-                spent = int(scenario["priorSpent"]) + (int(scenario["amount"]) if approved and scenario["methodBytes"] == 8 else 0)
-                sessions.append({"childIndex": index, "spentAmount": str(spent),
-                                 "lastUsedAt": scenario["timestamp"] if approved else "0", "immutableMetadataLastUsedAt": "0"})
-        receipt["cases"].append({"scenario": scenario, "expectedState": state,
-                                 "startingStorage": start, "phaseGas": source["phases"],
-                                 "executionResult": source["result"], "verification": source["verification"],
-                                 "samples": samples, "p50Ticks": 20, "p95Ticks": 40,
-                                 "postExecutionState": {"nonceChannel": str(2 ** 191 - 1) if scenario["Maximum"] else "0",
-                                                        "nonce": "1" if state == "HALT" else "0", "sessions": sessions}})
+        receipt["cases"].append({**copy.deepcopy({key: source[key] for key in
+                                  ("scenario", "expectedState", "executionResult", "verification", "phaseGas", "postExecutionState")}),
+                                 "startingStorage": start, "samples": samples, "p50Ticks": 20, "p95Ticks": 40})
     return receipt
 
 
@@ -105,7 +86,7 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 benchmark.validate_receipt(receipt)
         receipt = fixture()
-        case = receipt["cases"][16]
+        case = receipt["cases"][DIRECT_ROUTE]
         for sample in case["samples"]:
             sample["logicalStorage"].update(valueBytes=101, totalBytes=141)
             sample["storageDelta"].update(valueBytes=1, totalBytes=1)
@@ -115,8 +96,8 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
     def test_rejects_missing_duplicate_unknown_or_aliased_scenarios(self):
         for change in (lambda rows: rows.pop(), lambda rows: rows.append(copy.deepcopy(rows[0])),
                        lambda rows: rows.__setitem__(1, copy.deepcopy(rows[0])),
-                       lambda rows: rows[0]["scenario"].update(Maximum=0),
-                       lambda rows: rows[0]["scenario"].update(Roster="NN"),
+                       lambda rows: rows[0]["scenario"].update(maximum=0),
+                       lambda rows: rows[0]["scenario"].update(route="X"),
                        lambda rows: rows[1]["scenario"].update(amount="1"),
                        lambda rows: rows[0].update(expectedState="FAULT")):
             receipt = fixture()
@@ -126,6 +107,7 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
 
     def test_rejects_incomplete_identity_and_timing_conditions(self):
         changes = [("schema", "other/v1"), ("status", "FAIL"), ("publicNetworksTouched", 0),
+                   ("coreHash", "0x" + "0" * 40), ("coreHash", None),
                    ("mode", "commit"), ("warmupCount", True), ("warmupCount", -1),
                    ("samplesPerCase", 0), ("samplesPerCase", 10001),
                    ("immutableOperationPerCase", False), ("diagnosticsDuringTiming", True),
@@ -151,8 +133,8 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
                      (0, "phaseGas", lambda value: value.pop()),
                      (0, "verification", lambda value: value.update(booleanResult=False)),
                      (0, "executionResult", lambda value: value.update(notifications=0)),
-                     (16, "executionResult", lambda value: value.update(error="Out of gas")),
-                     (17, "verification", lambda value: value.update(exception="Out of gas"))]
+                     (REJECTED, "executionResult", lambda value: value.update(error="Out of gas")),
+                     (7, "verification", lambda value: value.update(exception=None))]
         for index, field, change in mutations:
             receipt = fixture()
             change(receipt["cases"][index][field])
@@ -162,7 +144,7 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
     def test_requires_full_semantic_controls_consistent_with_measured_cases(self):
         for change in (lambda receipt: receipt.pop("semanticControls"),
                        lambda receipt: receipt["semanticControls"].pop(),
-                       lambda receipt: receipt["semanticControls"][18].update(configurationRollback=False),
+                       lambda receipt: receipt["semanticControls"][15].update(uncompressed=False),
                        lambda receipt: receipt["semanticControls"][0]["result"].update(gas=1)):
             receipt = fixture()
             change(receipt)
@@ -170,16 +152,25 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
                 benchmark.validate_receipt(receipt)
 
     def test_rejects_missing_or_incorrect_post_execution_value_semantics(self):
-        for change in (lambda case: case.pop("postExecutionState"),
-                       lambda case: case["postExecutionState"].update(nonce="0"),
-                       lambda case: case["postExecutionState"].update(nonceChannel="1"),
-                       lambda case: case["postExecutionState"]["sessions"].pop(),
-                       lambda case: case["postExecutionState"]["sessions"][0].update(spentAmount="0"),
-                       lambda case: case["postExecutionState"]["sessions"][0].update(lastUsedAt="0"),
-                       lambda case: case["postExecutionState"]["sessions"][0].update(immutableMetadataLastUsedAt="1")):
+        first = fixture()
+        account = ci.validate_probe_cases({"pricing": first["pricing"], "cases": first["semanticControls"]})
+        session = ci.derived_channel(account, "1", "1")
+        stale = ci.derived_channel(account, "1", "2")
+        self.assertNotEqual(session, stale)
+        for index, change in (
+                (OK, lambda case: case.pop("postExecutionState")),
+                (OK, lambda case: case["postExecutionState"].update(nonce="0")),
+                (OK, lambda case: case["postExecutionState"].update(nonce=str(session << 64))),
+                (OK, lambda case: case["postExecutionState"].update(nonceChannel="1")),
+                (OK, lambda case: case["postExecutionState"].update(nonceChannel=str(stale), nonce=str((stale << 64) | 1))),
+                (REJECTED, lambda case: case["postExecutionState"].update(nonce="1")),
+                (REJECTED, lambda case: case["postExecutionState"].update(nonceChannel=str(stale))),
+                (STALE_GENERATION, lambda case: case["postExecutionState"].update(nonceChannel=str(session))),
+                (STALE_GENERATION, lambda case: case["postExecutionState"].update(nonce=str((stale << 64) | 1))),
+                (DIRECT_ROUTE, lambda case: case["postExecutionState"].update(nonceChannel=str(ci.derived_channel(account, "2", "1"))))):
             receipt = fixture()
-            change(receipt["cases"][0])
-            with self.subTest(change=change), self.assertRaises(ValueError):
+            change(receipt["cases"][index])
+            with self.subTest(index=index, change=change), self.assertRaises(ValueError):
                 benchmark.validate_receipt(receipt)
 
     def test_comparison_rejects_runtime_pricing_source_environment_or_settings_mismatch(self):
@@ -191,6 +182,11 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
             candidate = fixture()
             candidate[field][key] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
+                benchmark.compare_receipts(baseline, candidate)
+        for value in ("0x" + "0" * 40, None):
+            candidate = fixture()
+            candidate["coreHash"] = value
+            with self.subTest(field="coreHash", value=value), self.assertRaises(ValueError):
                 benchmark.compare_receipts(baseline, candidate)
         candidate = fixture()
         candidate["warmupCount"] += 1
@@ -204,31 +200,40 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
     def test_artifact_changes_require_explicit_narrow_allowlist(self):
         baseline = fixture()
         candidate = fixture()
-        candidate["artifactHashes"]["MultiSigVerifier.nef"] = "f" * 64
+        candidate["artifactHashes"]["MultiSigValidator.nef"] = "f" * 64
         with self.assertRaises(ValueError):
             benchmark.compare_receipts(baseline, candidate)
-        report = benchmark.compare_receipts(baseline, candidate, ["MultiSigVerifier.nef"])
+        report = benchmark.compare_receipts(baseline, candidate, ["MultiSigValidator.nef"])
         self.assertEqual(report["status"], "PASS")
-        for name in ("SessionKeyVerifier.nef", "missing.nef", "../MultiSigVerifier.nef"):
+        for name in ("SessionKeyValidator.nef", "missing.nef", "../MultiSigValidator.nef", "NeoWitnessVerifier.nef"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 benchmark.compare_receipts(baseline, candidate, [name])
-        candidate["artifactHashes"]["MultiSigVerifier.manifest.json"] = "e" * 64
+        candidate["artifactHashes"]["MultiSigValidator.manifest.json"] = "e" * 64
         with self.assertRaises(ValueError):
-            benchmark.compare_receipts(baseline, candidate, ["MultiSigVerifier.nef"])
-        benchmark.compare_receipts(baseline, candidate, ["MultiSigVerifier.nef", "MultiSigVerifier.manifest.json"])
+            benchmark.compare_receipts(baseline, candidate, ["MultiSigValidator.nef"])
+        benchmark.compare_receipts(baseline, candidate, ["MultiSigValidator.nef", "MultiSigValidator.manifest.json"])
 
     def test_require_improvement_rejects_identical_and_requires_target_case(self):
         baseline = fixture()
-        with self.assertRaisesRegex(ValueError, "strict.*improvement"):
+        with self.assertRaisesRegex(ValueError, "strict onUserOpComplete GAS improvement for S/ok Maximum=true"):
             benchmark.compare_receipts(baseline, fixture(), require_improvement=True)
-        candidate = fixture()
-        phase = next(case for case in candidate["cases"] if
-                     case["scenario"]["Roster"] == "SSN" and case["scenario"]["Slots"] == "110"
-                     and case["scenario"]["Maximum"])["phaseGas"][1]
-        phase["consumedDatoshi"] = str(int(phase["consumedDatoshi"]) - 1)
-        candidate["semanticControls"][10]["phases"][1] = copy.deepcopy(phase)
-        report = benchmark.compare_receipts(baseline, candidate, require_improvement=True)
-        self.assertTrue(report["improvementRequired"])
+        # The SessionKeyValidator completion callback of the Maximum session operation is the target;
+        # reducing any other phase of any other case must not satisfy the requirement.
+        for index in range(len(baseline["cases"])):
+            if not baseline["cases"][index]["phaseGas"]:
+                continue  # an admission rejection never reaches a callback
+            candidate = fixture()
+            phases = candidate["cases"][index]["phaseGas"]
+            position = 1 if index == OK_MAXIMUM else 0
+            phases[position]["consumedDatoshi"] = str(int(phases[position]["consumedDatoshi"]) - 1)
+            candidate["semanticControls"][index]["phases"][position] = copy.deepcopy(phases[position])
+            if index == OK_MAXIMUM:
+                report = benchmark.compare_receipts(baseline, candidate, require_improvement=True)
+                self.assertTrue(report["improvementRequired"])
+                self.assertTrue(report["targetPostGasReduced"])
+            else:
+                with self.subTest(index=index), self.assertRaisesRegex(ValueError, "improvement"):
+                    benchmark.compare_receipts(baseline, candidate, require_improvement=True)
 
     def test_comparison_preserves_raw_receipts_and_matches_cases_by_identity(self):
         baseline, candidate = fixture(), fixture()
@@ -236,7 +241,7 @@ class NativeBudgetBenchmarkTests(unittest.TestCase):
         report = benchmark.compare_receipts(baseline, candidate)
         self.assertEqual(report["baselineReceipt"], baseline)
         self.assertEqual(report["candidateReceipt"], candidate)
-        self.assertEqual(len(report["cases"]), 18)
+        self.assertEqual(len(report["cases"]), 14)
         candidate["cases"][0]["samples"][0]["elapsedTicks"] = 999
         self.assertNotEqual(report["candidateReceipt"], candidate)
 

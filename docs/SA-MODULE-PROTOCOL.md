@@ -82,7 +82,7 @@ rejected" alone is not acceptance.
 
 **Hook ordering.** Hook order is HookOrchestratorModule state, not a native record. It changes only through a governance-delayed `configureModule` callback to that module; the core stores no order and exposes no setter. During execution the core calls the account's single `hookPlanner` instance (`planHooks`), validates the reply as a permutation of the installed hook ids, freezes it in engine-local invocation state and consumes it exactly once for that operation: `preCheck` runs in the planned order (forward), `postCheck` runs over the same frozen set in reverse. A re-entrant configuration change during execution does not alter the in-flight sequence. Signatures bind the hook-proof digest (§5), so a signer cannot be shown a different hook set than the one that will run.
 
-**Recovery is module state.** The recovery policy setter, governance action 8, the recovery authority, the recovery delay and the recovery begin/cancel/execute/status entries belong to RecoveryModule. The native core stores no recovery policy, guardian roster or timelock and exposes no recovery setter. The only native recovery landing is `resetAccount`, which accepts only the account's currently installed, code-bound recovery module after that module has matured its own record; the core checks binding and landing only. `ownerOnlyRecovery` is a reserved field in 0x51 and carries no authorization meaning; clients must not present it as an authority feature.
+**Recovery is module state.** The recovery policy setter, the recovery authority, the recovery delay and the recovery begin/cancel/execute/status entries belong to RecoveryModule. The native core stores no recovery policy, guardian roster or timelock and exposes no recovery setter. The only native recovery landing is `resetAccount`, which accepts only the account's currently installed, code-bound recovery module after that module has matured its own record; the core checks binding and landing only. `ownerOnlyRecovery` is a reserved field in 0x51 and carries no authorization meaning; clients must not present it as an authority feature.
 
 ## 4. Operation — canonical encoding
 
@@ -178,6 +178,7 @@ the binding requirements are auditable against this list):
 | TeeKeyValidator | 96 bytes: 32-byte key id (`SHA256(compressedPublicKey)`, must equal the configured key's id) ‖ 64-byte P-256 `r‖s` over the member/operation digest; no attestation quote is verified on chain |
 | Web3AuthValidator | EIP-712-style typed payload per `docs/SDK.md` (domain name `"Neo Smart Account"`), signature 64-byte compact |
 | P256Validator | raw P-256 `r‖s` (64 bytes) against the instance's configured key |
+| PQValidator (planned; does not exist in any build yet, see `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`) | fixed byte layout `schemeId(1) ‖ keyIndex(4, big-endian) ‖ signature` (3309 or 7856 bytes) against the key stored under `keyIndex` |
 | DelegatedIdentityValidator | configured P-256 signer signature + identity commitment |
 | built-in (validatorId = 0) | one canonical P-256 custody script and its signature over the operation digest |
 
@@ -567,8 +568,11 @@ unchanged, is refused before maturity (`SA_INTENT_IMMATURE`) and after expiry
 (`SA_INTENT_EXPIRED`), and deletes the record before the actions run. A proposal
 whose action digest or resource set (action-derived keys plus the declared read
 set) intersects a pending intent is refused at submission
-(`SA_INTENT_CONFLICT`), never queued or merged. After a commit only the stale or
-conflicting intents are invalidated, not every pending one. Expired records are
+(`SA_INTENT_CONFLICT`), never queued or merged. Because every landed
+configuration advances the nonce, a landing makes every other pending intent
+stale and all of them are invalidated (`ConfigurationInvalidated`, reason 1),
+whether or not their resources overlap; a refused landing leaves them pending.
+Expired records are
 cleaned by the explicit cancel entry or by the next proposal. Proposing,
 confirming and cancelling an unexpired intent each require the custody
 witness; an installed validator that calls these entries is not an
@@ -582,14 +586,19 @@ native query. A governance proposal that changes them is a module proposal
 submitted to the corresponding module; the native core receives only the generic
 configuration callbacks described in §9.
 
-Separate proposals containing only the governed module actions may confirm in
-either order when their resources are disjoint. The checkpoint covers one
-observed commit, including a batch, and preserves the original receipt and
-deadline. Threshold resources include the policy, members being released or
-acquired, and the shared allocation dependency for new or unknown IDs. Changes
-outside governance and callbacks with unknown effects cannot renew a stale
-approval. Unknown actions are rejected
-before an intent id is allocated.
+Every intent binds the configuration nonce observed at proposal (§10), and a
+confirmation must observe the same nonce. Any landed configuration — a sibling
+batch, an unfreeze, an out-of-band `revokeModuleCredentials` or a recovery —
+advances that nonce, so it retires every other pending intent; disjoint
+resources do not exempt one. There is no resource-disjoint confirmation path
+and no checkpoint renewal: a change that should follow another is proposed
+again after that one lands, under the new nonce and a fresh 24-hour window.
+At proposal time a read set intersecting a pending intent under the same nonce
+is still refused (`SA_INTENT_CONFLICT`). Threshold resources include the policy,
+members being released or acquired, and the shared allocation dependency for
+new or unknown IDs. Changes outside governance and callbacks with unknown
+effects cannot renew a stale approval. Unknown actions are rejected before an
+intent id is allocated.
 
 **Atomic configuration.** The core method
 `applyConfigurationActions(accountId, actions)` accepts 1–16 ordered actions:
@@ -620,6 +629,17 @@ and thaw advance the authority epoch.
 Removing the last validator requires built-in operation authorization to be enabled by the
 end of the same configuration group; existing hooks remain. No fallback is enabled implicitly.
 
+**Governance-route boundary.** The final route check is an operation-route check:
+it requires built-in operation authorization when the last validator is removed,
+but it does not require a governance-capable validator to remain installed. A
+matured ordinary configuration may therefore remove the account's last
+governance-capable validator, for instance together with `setBuiltinAuthorization` reopening
+the operation route. The account then keeps spending under the built-in route
+but can no longer land governance intents, and only recovery — whose composition
+must end with a governance-capable, code-bound validator — can restore the
+governance route. GovernanceModule does not refuse such a group; this is a
+documented boundary of the core, not a guarantee.
+
 The standard recovery seat accepts a request from custody or the configured recovery
 authority. Only the installed, code-bound seat can call the core reset. The
 per-account timelock is 7–90 days; recovery requests are never overwritten or
@@ -630,6 +650,11 @@ invalidates pending governance intents and restores built-in authorization.
 The reset and the landing of the approved composition are one transaction: the transaction
 has to end with a governance-capable, code-bound validator, otherwise it faults as a whole
 (`SA_UNAUTHORIZED`) and the reset is rolled back with everything else in it.
+The composition is one install-only batch of at most 16 actions — the recovery seat, the
+governance-capable validators, the other validators and then the hooks, in enumeration order —
+and every reinstall carries empty initData. An account holding more instances than the batch
+can carry faults the whole recovery with `SA_MODULE_LIMIT_ACTIONS` before the reset writes
+anything, so no module (and no hook in particular) is ever dropped silently.
 
 ## 11. Gas and measured cost
 
@@ -701,6 +726,9 @@ figure is slightly higher (custodial transfer: 13,051,820 execution engine,
 
 Earlier revisions of this document quoted 3.0 to 15.4 GAS for the same
 scenarios; those figures are obsolete.
+Receipt: [fee-scenarios-20261201](reports/sa-fee-scenarios-20261201/receipt.json) records every row
+above, the `HF_Huyao`-off variant and the byte sizes, with the measuring test names and the core
+commit they were measured on.
 
 ## 12. Module capability declaration profile
 
@@ -797,12 +825,14 @@ The capability matrix shipped with this repository:
 | `MultiHook` | false | false | false | 1 |
 
 `thresholdMemberEligible` is only a necessary condition for threshold enrollment.
-Enrollment in the core also requires each member's code to be the pinned standard
-member validator (`MultiSigValidator`, checked by NEF and manifest digest) and
-calls its member-key entry (the module method whose manifest name is
-getMemberKey(accountId, moduleId)) for a distinct 33-byte
-compressed key. Only `MultiSigValidator` satisfies both, so the other
-`true` rows cannot be enrolled as policy members.
+When a composite validator calls `validateMember`, the core also requires the member
+to be an installed validator instance of the same account with a different contract
+than the parent, `thresholdMemberEligible` set and `compositeLayer` clear, fewer
+than 10 validated members and no duplicate member id. `ThresholdPolicyModule.Configure`
+checks the same leaf rule at configuration time through `ModuleSupport.ModuleDescriptor`.
+The core pins no member code: any validator instance with those profile flags can be
+a leaf, which is what lets a planned `PQValidator` join a hybrid policy without a
+core change.
 
 `Web3AuthValidator` is the only shipped validator that implements
 `isValidSignature`; a profile claiming `messageCapability` without that method

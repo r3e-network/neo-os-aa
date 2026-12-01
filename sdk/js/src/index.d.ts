@@ -18,7 +18,6 @@ export * from "./native";
 import type {
   ExecutionInput,
   ExecutionPlan,
-  ModuleBinding,
   NativePlan,
   ProtocolCodec,
   SignerDescriptor,
@@ -68,7 +67,7 @@ export declare class UserOperationBuilder {
   setNonce(nonce: VMInteger): this;
   setNonceSequence(input: { channel: VMInteger; sequence: VMInteger }): this;
   setDeadline(deadline: VMInteger): this;
-  autoDeadline(bufferMs?: number): this;
+  autoDeadline(bufferMs?: number, now?: number): this;
   setSignature(signature: string): this;
   setHookProofs(hookProofs?: UserOperation["hookProofs"]): this;
   nonceChannel(): string;
@@ -229,13 +228,15 @@ export interface PreflightResult {
   readonly operationDigest: string;
   readonly channel: string;
   readonly sequence: string;
-  readonly validator: ModuleBinding;
+  /** The chain time (ms) the deadline was checked against. */
+  readonly chainTime: string;
 }
 
 /**
- * Checks the account state, digest, channel nonce, deadline and validator
- * instance against one unsigned operation; throws the `SA_*`-shaped SDK error
- * the chain would otherwise raise after the signature was produced.
+ * Checks the account state, digest, channel nonce, chain-time deadline and
+ * validator instance against one signed or unsigned operation; throws the
+ * `SA_*`-shaped SDK error the chain would otherwise raise after the signature
+ * was produced. Validator 0 is the built-in custody route.
  */
 export declare function preflightUserOperation(
   client: SmartAccountKernel,

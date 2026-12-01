@@ -14,16 +14,14 @@ Definition recover (s : status) (seat configured mature current_epoch : bool) : 
   end.
 Definition hook_trace (hooks : list nat) := hooks ++ rev hooks.
 
-(* Pending governance approval after one observed core write. The two policy
-   flags model resource-tracked core policy groups, excluding arbitrary callbacks.
-   An epoch or resource conflict deletes the record; an untracked transition
-   leaves the old checkpoint in place and therefore cannot renew it. *)
-Definition governance_checkpoint (same_epoch disjoint pending_policy committed_policy : bool)
-    (checkpoint before after : nat) : option nat :=
-  if same_epoch && disjoint then
-    if pending_policy && committed_policy && Nat.eqb checkpoint before && Nat.eqb after (S before)
-    then Some after else Some checkpoint
-  else None.
+(* Pending governance intents are bound to the configuration counter a confirmation
+   must observe (the core's configuration nonce) and to the authority epoch. Every
+   landed configuration advances that counter by one, so a sibling landing — with
+   disjoint resources or not — an unfreeze or an out-of-band revocation retires every
+   other pending intent; nothing renews a stale one. *)
+Definition governance_intent_current (same_epoch disjoint : bool) (reviewed current : nat) : bool :=
+  same_epoch && Nat.eqb reviewed current.
+
 
 (* Observations expected from the reviewed caller and intent. This is an
    admission model, not a proof that a particular NEF implements the caller. *)
@@ -107,32 +105,45 @@ Print Assumptions frozen_recovery_needs_all_conditions.
 Print Assumptions invalid_status_never_recovers.
 Print Assumptions nested_hooks_bracket_target.
 
-Theorem independent_policy_step_preserves_confirmability : forall n,
-  governance_checkpoint true true true true n n (S n) = Some (S n).
-Proof. intros n. unfold governance_checkpoint. now rewrite !Nat.eqb_refl. Qed.
 
-Theorem changed_checkpoint_requires_reviewed_step : forall e d p c k b a,
-  a <> k -> governance_checkpoint e d p c k b a = Some a ->
-  e = true /\ d = true /\ p = true /\ c = true /\ k = b /\ a = S b.
+Theorem intent_bound_to_current_counter_is_confirmable : forall d n,
+  governance_intent_current true d n n = true.
+Proof. intros d n. unfold governance_intent_current. rewrite Nat.eqb_refl. reflexivity. Qed.
+
+Theorem confirmable_iff_same_epoch_and_counter : forall e d k n,
+  governance_intent_current e d k n = true <-> e = true /\ k = n.
 Proof.
-  intros e d p c k b a Hneq H.
-  unfold governance_checkpoint in H.
-  destruct (e && d) eqn:E; [|discriminate].
-  destruct (p && c && Nat.eqb k b && Nat.eqb a (S b)) eqn:G; [|congruence].
-  apply Bool.andb_true_iff in E as [He Hd].
-  apply Bool.andb_true_iff in G as [G Ga].
-  apply Bool.andb_true_iff in G as [G Gk].
-  apply Bool.andb_true_iff in G as [Hp Hc].
-  apply Nat.eqb_eq in Ga. apply Nat.eqb_eq in Gk. tauto.
+  intros. unfold governance_intent_current. rewrite andb_true_iff, Nat.eqb_eq. tauto.
 Qed.
 
-Theorem conflicting_or_changed_epoch_invalidates : forall e d p c k b a,
-  e = false \/ d = false -> governance_checkpoint e d p c k b a = None.
-Proof. intros [] [] p c k b a; simpl; intuition discriminate. Qed.
+Theorem sibling_landing_retires_every_pending_intent : forall d n,
+  governance_intent_current true d n (S n) = false.
+Proof.
+  intros d n. unfold governance_intent_current. simpl.
+  destruct (Nat.eqb n (S n)) eqn:E; [|reflexivity].
+  apply Nat.eqb_eq in E. exfalso. exact (Nat.neq_succ_diag_l n (eq_sym E)).
+Qed.
 
-Print Assumptions independent_policy_step_preserves_confirmability.
-Print Assumptions changed_checkpoint_requires_reviewed_step.
-Print Assumptions conflicting_or_changed_epoch_invalidates.
+Theorem changed_epoch_retires_even_a_matching_counter : forall d n,
+  governance_intent_current false d n n = false.
+Proof. intros d n. reflexivity. Qed.
+
+(* A refused batch moves no counter, so an intent bound to the unchanged counter
+   stays confirmable: retirement follows a landing, not an attempt. *)
+Theorem refused_batch_keeps_pending_intent_confirmable : forall step route n s actions d k,
+  commit_actions step route n s actions = (n, s) -> k = n ->
+  governance_intent_current true d k (fst (commit_actions step route n s actions)) = true.
+Proof.
+  intros step route n s actions d k H ->. rewrite H. unfold governance_intent_current.
+  rewrite Nat.eqb_refl. reflexivity.
+Qed.
+
+Print Assumptions intent_bound_to_current_counter_is_confirmable.
+Print Assumptions confirmable_iff_same_epoch_and_counter.
+Print Assumptions sibling_landing_retires_every_pending_intent.
+Print Assumptions changed_epoch_retires_even_a_matching_counter.
+Print Assumptions refused_batch_keeps_pending_intent_confirmable.
+
 
 Theorem successful_core_batch_advances_once : forall step route n s actions final,
   (1 <=? length actions) && (length actions <=? 16) = true ->

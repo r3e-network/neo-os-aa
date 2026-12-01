@@ -15,6 +15,8 @@ function run(command, args, cwd) {
   delete env.NODE_OPTIONS;
   const result = spawnSync(command, args, {
     cwd, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
+    // Windows resolves npm as npm.cmd, which CreateProcess cannot launch directly.
+    shell: process.platform === 'win32' && /\.cmd$/i.test(command),
   });
   assert.ifError(result.error);
   assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
@@ -24,7 +26,7 @@ function run(command, args, cwd) {
 function npm(args, cwd) {
   return process.env.npm_execpath
     ? run(process.execPath, [process.env.npm_execpath, ...args], cwd)
-    : run('npm', args, cwd);
+    : run(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, cwd);
 }
 
 async function filesBelow(directory) {

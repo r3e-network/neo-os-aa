@@ -80,9 +80,9 @@ namespace SmartAccount.Modules
         // instance, so the same transaction reinstalls the reviewed contracts under fresh module ids, credential
         // generations and the advanced authority epoch. Native state (account id, proxy, allocator) is untouched and
         // module-private policy rows stay unreachable under the retired instance ids. The landing is one
-        // applyConfigurationActions call, so the composition is bounded by the core's per-batch action limit; when a
-        // pathological account holds more instances than that, the recovery seat and the governance-capable validators
-        // are restored first so the account stays recoverable and governable.
+        // applyConfigurationActions call, so the composition is bounded by the core's per-batch action limit: an
+        // account holding more instances than that faults the whole recovery before anything is reset, so no
+        // module (and no hook in particular) is ever dropped silently.
         private const int ActionInstallModule = 1;
         private const int CompositionPageLimit = 32;    // core MaxEnumerationLimit
         private const int CompositionActionLimit = 16;  // core MaxConfigurationActions
@@ -234,52 +234,55 @@ namespace SmartAccount.Modules
             OnRecoveryExecuted(accountId, nonce, newCustody);
         }
 
-        /// <summary>Rebuilds the account's installed module set as install-only core actions.</summary>
+        /// <summary>Rebuilds the account's installed module set as install-only core actions: the recovery seat,
+        /// the governance-capable validators, the other validators and then the hooks. A set the core's per-batch
+        /// limit cannot carry in one landing faults here, before the reset has written anything.</summary>
         private static object[] ComposeResetActions(UInt160 accountId)
         {
-            object[] actions = new object[CompositionActionLimit];
-            int at = AppendInstallActions(accountId, "recovery", actions, 0, -1);
-            at = AppendInstallActions(accountId, "validator", actions, at, 1);
-            at = AppendInstallActions(accountId, "validator", actions, at, 0);
-            at = AppendInstallActions(accountId, "hook", actions, at, -1);
-            object[] composed = new object[at];
-            for (int i = 0; i < at; i++) composed[i] = actions[i];
+            List<object> actions = new();
+            AppendInstallActions(accountId, "recovery", actions, -1);
+            AppendInstallActions(accountId, "validator", actions, 1);
+            AppendInstallActions(accountId, "validator", actions, 0);
+            AppendInstallActions(accountId, "hook", actions, -1);
+            ExecutionEngine.Assert(actions.Count >= 1 && actions.Count <= CompositionActionLimit,
+                ModuleProtocol.ErrModuleLimitActions);
+            object[] composed = new object[actions.Count];
+            for (int i = 0; i < composed.Length; i++) composed[i] = actions[i];
             return composed;
         }
 
         /// <summary>Appends install actions for one module kind, advancing the getModules cursor so more instances
         /// than one page still reach the composition. <paramref name="governanceFilter"/> selects every instance
         /// (-1), governance-capable validators only (1) or plain validators only (0).</summary>
-        private static int AppendInstallActions(UInt160 accountId, string moduleType, object[] actions, int at,
+        private static void AppendInstallActions(UInt160 accountId, string moduleType, List<object> actions,
             int governanceFilter)
         {
             BigInteger cursor = BigInteger.Zero;
-            while (at < CompositionActionLimit)
+            while (true)
             {
                 object[] page = ModuleSupport.InstalledModulePage(accountId, moduleType, cursor,
                     CompositionPageLimit);
                 object[] ids = (object[])page[0];
-                if (ids.Length == 0) return at;
-                for (int i = 0; i < ids.Length && at < CompositionActionLimit; i++)
+                if (ids.Length == 0) return;
+                for (int i = 0; i < ids.Length; i++)
                 {
                     object[] descriptor = ModuleSupport.ModuleDescriptor(accountId, (BigInteger)ids[i]);
                     if (governanceFilter >= 0
                         && (bool)descriptor[ModuleSupport.FieldModuleGovernance] != (governanceFilter == 1))
                         continue;
-                    actions[at++] = new object[]
+                    actions.Add(new object[]
                     {
                         ActionInstallModule,
                         (BigInteger)descriptor[ModuleSupport.FieldModuleType],
                         (UInt160)descriptor[ModuleSupport.FieldModuleContractHash],
                         (ByteString)descriptor[ModuleSupport.FieldModuleProfileHash],
                         new object[0],
-                    };
+                    });
                 }
                 BigInteger next = (BigInteger)page[1];
-                if (next == 0) return at;
+                if (next == 0) return;
                 cursor = next;
             }
-            return at;
         }
 
         // ---- reads ----

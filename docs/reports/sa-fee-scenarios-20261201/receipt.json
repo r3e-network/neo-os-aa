@@ -1,0 +1,133 @@
+{
+  "schema": "sa-fee-scenario-receipt/v1",
+  "date": "2026-12-01",
+  "protocol": "docs/SA-MODULE-PROTOCOL.md section 11.2 (Measured cost)",
+  "units": "datoshi; 1 GAS = 100000000 datoshi",
+  "engine": {
+    "execFeeFactor": 30,
+    "hardfork": "HF_Huyao enabled for every row unless the row sets huyao=false",
+    "feePerByte": 1000,
+    "signatureWitnessPrice": 983520,
+    "signatureWitnessPriceNote": "30 * SignatureContractCost() = 30 * 32784; the node charges this platform price for a single-signature witness, not its measured consumption"
+  },
+  "core": {
+    "repository": "neo-native-core (user fork)",
+    "branch": "native-account-core",
+    "commit": "305fc97b04a2b3f2a0a9792028ac442e22925960",
+    "workingTree": "the commit plus uncommitted comment-only regenerated SmartAccount headers (8 files, scripts/sync_native_smartaccount.py) and the UT_SmartAccountKernel.cs fee tests; no executable core change",
+    "neoAssemblySha256": "4125cec25b3baf11d9250513c47eb97100af8a2426b03addd875a7c8bbeca54d",
+    "neoAssembly": "tests/Neo.UnitTests/bin/Debug/net10.0/Neo.dll of the measuring run"
+  },
+  "measurement": {
+    "command": "dotnet test tests/Neo.UnitTests/Neo.UnitTests.csproj --filter \"FullyQualifiedName~AnOrdinaryNeoTransferIsTheFeeTableBaseline|FullyQualifiedName~ACustodialTransferIsChargedItsConsumedGasWithNoBudgetMargin|FullyQualifiedName~AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes\"",
+    "result": "9 passed, 0 failed (1 ordinary + 2 custodial DataRow + 6 module-routed DataRow)",
+    "testFile": "tests/Neo.UnitTests/SmartContract/Native/UT_SmartAccountKernel.cs"
+  },
+  "scenarios": [
+    {
+      "scenario": "Ordinary NEO transfer",
+      "test": "AnOrdinaryNeoTransferIsTheFeeTableBaseline",
+      "huyao": true,
+      "executionEngine": 9915830,
+      "proxyWitnessEngine": null,
+      "networkFee": 1227520,
+      "sizeBytes": 244,
+      "total": 11143350,
+      "evidence": "ordinary transfer: envelope 9915830 datoshi, witness 983142 datoshi, network fee 1227520, size 244 bytes"
+    },
+    {
+      "scenario": "Custodial single key, transfer",
+      "test": "ACustodialTransferIsChargedItsConsumedGasWithNoBudgetMargin(True)",
+      "huyao": true,
+      "executionEngine": 12866237,
+      "proxyWitnessEngine": 1966546,
+      "networkFee": 3548066,
+      "sizeBytes": 598,
+      "total": 16414303,
+      "evidence": "huyao=True custodial transfer: envelope 12866237 datoshi, proxy witness 1966546 datoshi, network fee 3548066, size 598 bytes"
+    },
+    {
+      "scenario": "Module-routed 1-of-1",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(1, 1, True)",
+      "huyao": true,
+      "executionEngine": 18274253,
+      "proxyWitnessEngine": 1966546,
+      "networkFee": 3425066,
+      "sizeBytes": 475,
+      "total": 21699319,
+      "evidence": "huyao=True 1-of-1: envelope 18274253 datoshi, proxy witness 1966546 datoshi, network fee 3425066, size 475 bytes"
+    },
+    {
+      "scenario": "Threshold 2-of-3",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(3, 2, True)",
+      "huyao": true,
+      "executionEngine": 26631930,
+      "proxyWitnessEngine": 1966546,
+      "networkFee": 3425066,
+      "sizeBytes": 475,
+      "total": 30056996,
+      "evidence": "huyao=True 2-of-3: envelope 26631930 datoshi, proxy witness 1966546 datoshi, network fee 3425066, size 475 bytes"
+    },
+    {
+      "scenario": "Threshold 10-of-10",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(10, 10, True)",
+      "huyao": true,
+      "executionEngine": 55883801,
+      "proxyWitnessEngine": 1966546,
+      "networkFee": 3425066,
+      "sizeBytes": 475,
+      "total": 59308867,
+      "evidence": "huyao=True 10-of-10: envelope 55883801 datoshi, proxy witness 1966546 datoshi, network fee 3425066, size 475 bytes"
+    },
+    {
+      "scenario": "Custodial single key, transfer (HF_Huyao off)",
+      "test": "ACustodialTransferIsChargedItsConsumedGasWithNoBudgetMargin(False)",
+      "huyao": false,
+      "executionEngine": 13051820,
+      "proxyWitnessEngine": 2028330,
+      "networkFee": 3609850,
+      "sizeBytes": 598,
+      "total": 16661670,
+      "evidence": "huyao=False custodial transfer: envelope 13051820 datoshi, proxy witness 2028330 datoshi, network fee 3609850, size 598 bytes"
+    },
+    {
+      "scenario": "Module-routed 1-of-1 (HF_Huyao off)",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(1, 1, False)",
+      "huyao": false,
+      "executionEngine": 18529010,
+      "proxyWitnessEngine": 2028330,
+      "networkFee": 3486850,
+      "sizeBytes": 475,
+      "total": 22015860,
+      "evidence": "huyao=False 1-of-1: envelope 18529010 datoshi, proxy witness 2028330 datoshi, network fee 3486850, size 475 bytes"
+    },
+    {
+      "scenario": "Threshold 2-of-3 (HF_Huyao off)",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(3, 2, False)",
+      "huyao": false,
+      "executionEngine": 27017510,
+      "proxyWitnessEngine": 2028330,
+      "networkFee": 3486850,
+      "sizeBytes": 475,
+      "total": 30504360,
+      "evidence": "huyao=False 2-of-3: envelope 27017510 datoshi, proxy witness 2028330 datoshi, network fee 3486850, size 475 bytes"
+    },
+    {
+      "scenario": "Threshold 10-of-10 (HF_Huyao off)",
+      "test": "AModuleRoutedAccountPassesTheProxyWitnessUnderThePlatformCapAndExecutes(10, 10, False)",
+      "huyao": false,
+      "executionEngine": 56727260,
+      "proxyWitnessEngine": 2028330,
+      "networkFee": 3486850,
+      "sizeBytes": 475,
+      "total": 60214110,
+      "evidence": "huyao=False 10-of-10: envelope 56727260 datoshi, proxy witness 2028330 datoshi, network fee 3486850, size 475 bytes"
+    }
+  ],
+  "notes": [
+    "total = executionEngine + networkFee: the wallet declares the consumed execution GAS as the system fee and pays the quoted network fee on top.",
+    "networkFee = signatureWitnessPrice + proxyWitnessEngine + sizeBytes * feePerByte for a SmartAccount envelope; the ordinary transfer has no proxy witness, so its network fee is signatureWitnessPrice + sizeBytes * feePerByte.",
+    "The ordinary signature witness consumed 983142 datoshi when executed; the node charges the platform price 983520, which covers it.",
+    "Each evidence line is the measuring test's own console output, captured verbatim from the TRX of the run named in measurement."
+  ]
+}

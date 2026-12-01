@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the neo-native-core SmartAccount copies from the SA true source.
 
-`contracts/native/SmartAccount/` in neo-os-sa is the only editable
+`contracts/native/SmartAccount/` in neo-os-aa is the only editable
 home of the SmartAccount native contract. The neo-native-core checkout needs
 its own copies of those eight files to build the node standalone, so it carries
 generated ones: this script rewrites them, byte-deterministically, from the
@@ -42,7 +42,7 @@ SYNCED_FILES = [
 
 # Header of the generated copies in neo-native-core (exactly one occurrence).
 GENERATED_MARKER = (
-    "// GENERATED from neo-os-sa implementations/native/core/SmartAccount/ "
+    "// GENERATED from neo-os-aa contracts/native/SmartAccount/ "
     "\u2014 do not edit here; regenerate via scripts/sync_native_smartaccount.py\n"
 )
 
@@ -240,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         "--source",
         metavar="PATH",
         default=None,
-        help="neo-os-sa checkout (defaults to the one this script lives in)",
+        help="neo-os-aa checkout (defaults to the one this script lives in)",
     )
     parser.add_argument(
         "--core",

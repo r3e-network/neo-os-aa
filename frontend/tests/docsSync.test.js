@@ -16,25 +16,37 @@ const mappingFile = fs.readFileSync(syncScript, "utf8");
 
 test("the frontend help pages declare their generation sources in the sync mapping", () => {
   assert.ok(mappingFile.includes("const MAPPING = ["), "the sync script lost its mapping table");
+  // Every help page the registry loads is generated here: the English slices of
+  // the GUIDE, ARCHITECTURE, SA-MODULE-PROTOCOL and SDK books, and their Chinese
+  // counterparts. The retired EVM-integration and mixed-multisig pages and the
+  // Morpheus private-actions pages left the mapping with the custom track.
   for (const target of [
     "repo-readme.md",
     "guide.md",
     "workflow.md",
+    "workspace.md",
     "data-flow.md",
     "architecture.md",
     "sdk-usage.md",
-    "evm-integration.md",
-    "mixed-multisig.md",
     "module-guide.md",
-    "MORPHEUS_PRIVATE_ACTIONS.md",
     "overview.zh.md",
     "guide.zh.md",
     "workflow.zh.md",
+    "workspace.zh.md",
     "data-flow.zh.md",
     "architecture.zh.md",
-    "MORPHEUS_PRIVATE_ACTIONS.zh-CN.md",
+    "sdk-usage.zh.md",
   ]) {
     assert.ok(mappingFile.includes(`target: '${target}'`), `the sync mapping no longer generates ${target}`);
+  }
+  for (const target of [
+    "evm-integration.md",
+    "mixed-multisig.md",
+    "MORPHEUS_PRIVATE_ACTIONS.md",
+    "MORPHEUS_PRIVATE_ACTIONS.zh-CN.md",
+  ]) {
+    assert.ok(!mappingFile.includes(`target: '${target}'`), `the sync mapping regenerates the retired ${target}`);
+    assert.ok(!fs.existsSync(path.join(frontendRoot, "src", "assets", "docs", target)), `the retired ${target} must not come back`);
   }
 });
 

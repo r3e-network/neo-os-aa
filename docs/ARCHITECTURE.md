@@ -76,7 +76,11 @@ are GovernanceModule intents: custody proposes, the module enforces the 24-hour
 delay and 7-day window, and the matured intent commits through `configureModule`
 or `applyConfigurationActions`. The native core holds no intent record and has no
 cancellation entry; cancellation is GovernanceModule state. Module replacement still
-checks code pins and old-module cleanup. The SDK's policy cancellation builds a
+checks code pins and old-module cleanup. The final route check of a configuration
+group is an operation-route check only: a matured group may remove the account's
+last governance-capable validator while keeping the operation route open. Such an
+account keeps spending under the built-in route but can no longer land governance
+intents; only recovery can restore the governance route (SA-MODULE-PROTOCOL §10). The SDK's policy cancellation builds a
 complete transaction script that reads and serializes the selected pending call,
 asserts equality with reviewed bytes, and only then invokes the module cancellation
 entry. It faults on changed or missing content without cancelling a replacement.
@@ -139,15 +143,14 @@ does not authorize arbitrary transaction fees.
 | DailyLimitHook | Bounded spending with measured token-balance changes |
 | TokenRestrictedHook | Restricted token movement and policy checks |
 
-Composite validation selects the first threshold of approving children in the
-roster order held by ThresholdPolicyModule. The core lands each leaf approval
-when the active composite instance calls `validateMember` and keeps that state
-engine-local; it never reads the roster, the weights or the quorum. Only the
-selected children receive post-execution authority and consume their policy
-allowances. Supplying an additional valid signature does not select that child
-once the quorum has been reached. The core checks the active code pins and
-discards the operation state on completion or failure. Validation state never
-carries into Application.
+Composite validation records every approving child in the roster order held by
+ThresholdPolicyModule: the threshold is a floor on that set, not a cut. The core
+lands each leaf approval when the active composite instance calls
+`validateMember` and keeps that state engine-local; it never reads the roster,
+the weights or the quorum. Every approved child receives post-execution authority
+and consumes its own policy allowance, so an approval beyond the threshold is
+completed too. The core checks the active code pins and discards the operation
+state on completion or failure. Validation state never carries into Application.
 
 The composite instance compares its threshold, ordered roster and signer domains
 before and after the selected children's post checks. Those children recheck

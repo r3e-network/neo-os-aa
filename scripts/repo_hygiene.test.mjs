@@ -202,7 +202,7 @@ const MUST_NOT_BE_IGNORED = [
   "scripts/verify_repo.sh",
   ".github/workflows/ci.yml",
   "docs/reports/sa-formal-gate-20261031.json",
-  "docs/reports/sa-native-ci-probe-consistency-20261009.json",
+  "docs/reports/sa-native-validator-benchmark-20261130.json",
 ];
 
 // A developer's global excludes file must not decide the outcome: only the

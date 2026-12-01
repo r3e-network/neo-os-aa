@@ -53,6 +53,17 @@ const repoRoot = path.resolve(frontendRoot, '..');
 const read = (relative) => fs.readFileSync(path.join(repoRoot, relative), 'utf8').replace(/\r\n?/g, '\n');
 const exists = (relative) => fs.existsSync(path.join(repoRoot, relative));
 
+// Insert a block before a chapter heading, in the line endings of the text it is given. The
+// planted-drift tests below read a document's raw bytes and write them back, so a worktree that
+// materialises CRLF (see `read`) must receive a CRLF plant: a `'\n## Heading\n'` anchor never
+// matches such bytes and the mutant silently changes nothing.
+const beforeHeading = (text, heading, block) => {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const anchor = `${eol}${heading}${eol}`;
+  assert.ok(text.includes(anchor), `the plant anchor "${heading}" is missing`);
+  return text.replace(anchor, `${eol}${block.replace(/\n/g, eol)}${eol}${eol}${heading}${eol}`);
+};
+
 // A Chinese counterpart is the SAME document in another language, not an independent one. The guard
 // therefore scans it under the class of the document it mirrors: a mirror of a current document is
 // held to the current runtime with the same rules, a mirror of a ratcheted document must reproduce
@@ -70,27 +81,8 @@ const CURRENT_DOCS = [
   'README.md',
   'frontend/src/assets/docs/repo-readme.md',
   'frontend/src/assets/docs/sdk-usage.md',
-  'frontend/src/assets/docs/evm-integration.md',
-  'frontend/src/assets/docs/mixed-multisig.md',
-  'frontend/src/assets/docs/architecture.md',
-  // The plugin developer guide merged into docs/SA-MODULE-PROTOCOL.md as its
-  // "Appendix: Module developer guide". The module protocol book keeps its ratchet
-  // class (its V2_DEBT entry still records the CallHook/CallVerifier removal
-  // spellings), and current-class and ratchet-class are mutually exclusive here,
-  // so the appendix is read by the fence and ratchet scans like the rest of the
-  // book; every name the guide carried is live, so the merge added no debt.
-  // Current protocol and refinement documents introduced with the
-  // SmartAccount rename. They describe the source ABI directly, so the
-  // historical V2 dead-name ratchet must not classify their reviewed terms as
-  // legacy deployment debt.
-  //
-  // The docs reorganization phase 2 merged the three current-class process
-  // documents with the source-bridge scope into one book,
-  // docs/engineering/HANDOFF-RECORDS.md (the former SA-CONTRACT-HANDOFF and
-  // SA-FRONTEND-CORRESPONDENCE chapters; their "Pinned inputs" scope declaration
-  // moved with them verbatim). The class follows the book: the same source-only
-  // names stay readable through the source-bridge allowance below.
-  'docs/engineering/HANDOFF-RECORDS.md',
+  // The source-bridge book docs/engineering/HANDOFF-RECORDS.md and the evm-integration help page
+    // left the tree with the 2026-11-30 evidence pruning; both classes below are empty now.
 ];
 
 // The custom delivery track has two additive reads in source that are deliberately not copied
@@ -121,33 +113,11 @@ const SOURCE_ONLY_CUSTOM_READS = new Map([
 //
 // The class is not a suppression list. Every entry names a current document and a visible pinned-
 // source scope, and the source/external sets are derived or exact rather than inferred from shape.
-const SOURCE_BRIDGE_DOCS = new Map([
-  // Phase 2 of the docs reorganization merged the three source-bridge documents
-  // into docs/engineering/HANDOFF-RECORDS.md (SA-CONTRACT-HANDOFF and
-  // SA-FRONTEND-CORRESPONDENCE) and docs/engineering/VERIFICATION-AND-GATES.md
-  // (SA-ENTRYPOINT-CLOSURE, beside the former SA-FORMAL-VERIFICATION,
-  // SA-REPRODUCIBLE-BUILD, SA-CLOSURE-GATE and SA-MIGRATION-MANIFEST records).
-  // VERIFICATION-AND-GATES.md cites dozens of receipts that were never part of
-  // this checkout (a citation names the record, not a file you can open here),
-  // so it cannot join the current class, whose cited-receipt rule reads every
-  // `docs/...` code span; its former source-bridge chapter is scanned by the
-  // fence and ratchet rules like the rest of the book instead.
-  ['docs/engineering/HANDOFF-RECORDS.md', {
-    reason: 'Projects the pinned Neo Core contract-handoff path and records the current SA source implementation boundary beside its ABI consequences, and records source-to-artifact correspondence across the current SA tree, the pinned compiler, Neo Core and Neo VM, including private source members and runtime APIs.',
-    marker: /\bPinned inputs \(neo\b|\bpinned (?:C#|artifact|source|sources|Neo|VM)\b/i,
-  }],
-]);
-
-// Exact external symbols reviewed in the pinned Neo Core/VM source. They are not imported as a
-// broad framework vocabulary: a source-bridge document still cannot mention a new runtime method
-// until this map and its rationale are reviewed. Fields and locals are included because the formal
-// projections read them directly; they are never contracts in this repository.
-const PINNED_RUNTIME_SYMBOLS = new Map([
-  ['CallFromNativeContractAsync', 'ApplicationEngine native-contract call used by the pinned contract-handoff projection.'],
-  ['HasReturnValue', 'MethodToken field consumed by the pinned CALLT admission path.'],
-  ['executeNext', 'ApplicationEngine instruction loop projected by the exception-identity lane.'],
-  ['hasReturnValue', 'Pinned contract-handoff local derived from the selected ABI descriptor.'],
-]);
+const SOURCE_BRIDGE_DOCS = new Map([]);
+// The list is empty: the four symbols it carried were cited only by the deleted
+// docs/engineering/HANDOFF-RECORDS.md. A new pinned runtime symbol is added here, with its
+// rationale, together with the document that declares the pinned-source scope.
+const PINNED_RUNTIME_SYMBOLS = new Map([]);
 
 // The snapshot-audit document class, which held a dated audit and its rendered copy (its method
 // names are the ones that existed when it was written, so it is not held to the current ABI, but
@@ -186,29 +156,15 @@ const NO_NAMES = new Set();
 // March 11, 2026 audit, so their 50 entries left the ledger with them. Rewriting the rendered custom
 // module guide in v4 terms removed the last entry that described a verifier binding (`Admin`). The
 // docs reorganization merged the SDK topics into one book, so the two source-only custom reads the
-// current-class exemption used to carry are now scanned by the ratchet and recorded below; 5
-// entries remain (3 `spelling:`, 2 `entrypoint:`) across 3 files, each already justified by the
-// reason its document carries.
+// current-class exemption used to carry are now scanned by the ratchet and recorded below. The
+// v4.1 books then dropped every one of those names, so the ledger below is empty: zero entries is
+// the enforced state, not a disabled rule.
 const V2_DEBT = {
-  // The former user-guide topics (HOW_IT_WORKS, QUICK_REFERENCE, WORKFLOWS,
-  // NATIVE_ACCOUNT_WORKSPACE, NATIVE_ACCOUNT_TRANSACTION_GUARDS,
-  // NATIVE_ACCOUNT_THRESHOLD_RECOVERY, NATIVE_SIGNED_TRANSACTION_IMPORT and
-  // RECOVERY_AND_SESSIONS) were merged into GUIDE.md; the ClearAccount spelling
-  // debt sentences moved with them verbatim.
-  'docs/GUIDE.md': {
-    names: ['spelling:ClearAccount->clearAccount'],
-    reason: 'The sentences analyse how the recovery modules clean up (MultiSigVerifier.ClearAccount, MultiHook.ClearAccount) and qualify the name with a C# class that no manifest exports; the deployed ABI of those modules spells it clearAccount, so the name is the C# spelling of an exported member and stays recorded (DS-CU-212 section 4, verdict SOUND, recorded).',
-  },
-  'docs/SA-MODULE-PROTOCOL.md': {
-    names: ['spelling:CallHook->callHook', 'spelling:CallVerifier->callVerifier'],
-    reason: 'The sentence records that the v3 callVerifier/callHook surfaces are removed without aliases in both kernels: naming those spellings is what the removal statement is about, and both are the C# spelling of members the pinned v3 manifest exports as callVerifier/callHook, so the entry says what the artifact spelled and stays recorded (DS-CU-211, DEC-DS-5).',
-  },
-  // The pending-config-update read ABI topic merged into docs/SDK.md (chapter "Pending
-  // configuration update reads"); the boundary sentence moved with it verbatim.
-  'docs/SDK.md': {
-    names: ['entrypoint:getPendingHookUpdate', 'entrypoint:getPendingVerifierUpdate'],
-    reason: 'The two reads are defined in the custom track\'s source but no deployed manifest exports them: the chapter states that boundary itself (newly compiled source, existing deployments keep the older reads, contracts/bin/public is not evidence of a deployed upgrade), so the names are real source members the artifact does not carry yet and stay recorded.',
-  },
+  // The list is empty. The v4.1 rewrite of the reader books and the module protocol dropped the
+  // five entries the v4 corpus still carried (the ClearAccount spelling in the guide, the
+  // CallHook/CallVerifier removal spellings in the protocol book and the two source-only custom
+  // reads in the SDK book): none of those names is written any more, so the ratchet holds zero
+  // debt and any new dead reference fails the test below.
 };
 
 // Framework and service calls that share a name with a contract method but are not one.
@@ -1161,18 +1117,6 @@ const GITLEAKS_CONFIG_FILES = ['.gitleaks.toml', '.gitleaksignore'];
 // `stopwords`, ...) is a lever this review did not triage and is reported rather than ignored.
 const ALLOWLIST_REVIEWED_KEYS = ['targetRules', 'condition', 'paths', 'regexTarget', 'regexes'];
 const ALLOWLIST_KNOWN_KEYS = [...ALLOWLIST_REVIEWED_KEYS, 'commits', 'stopwords'];
-// An allowance that names a line of a document is derived from that document, so the guard holds
-// the reviewed line without keeping a copy of it: `^[[:space:]]*<the line as written>[[:space:]]*$`.
-// The reviewed line is the one `const <identifier> = '...'` assignment the document carries; zero or
-// two mean the reviewed line is gone, and the set comparison below then refuses the configuration.
-// A document that re-spells the assignment is refused too, which is friction a reviewer sees rather
-// than a silent re-scope.
-function reviewedLineRegex(relative, identifier) {
-  const carried = read(relative).split('\n')
-    .filter((line) => new RegExp(`^[ \\t]*const ${identifier} = '`).test(line));
-  return carried.length === 1 ? [`^[[:space:]]*${escapeRegex(carried[0].trim())}[[:space:]]*$`] : [];
-}
-
 const reviewedAllowlists = () => [
   {
     id: 'morpheus-golden-envelope-keypair',
@@ -1199,120 +1143,15 @@ const reviewedAllowlists = () => [
       { why: 'a shorter key than the reviewed width', line: `GOLDEN_PRIVATE_KEY_PKCS8 = 'MC4CAQAwBQYDK2VuBCIEI${'A'.repeat(42)}'` },
     ],
   },
-  {
-    id: 'web3auth-verifier-hash',
-    fields: {
-      targetRules: ['generic-api-key'],
-      condition: 'AND',
-      paths: ['^frontend/src/assets/docs/sdk-usage\\.md$'],
-      regexTarget: 'line',
-      // The reviewed line, read out of the document rather than copied here: a guard that carries
-      // the value it allows is a second copy of that value, and this branch's own canonical scan
-      // has to stay clean (DS-CU-202 round 3). An empty list means the document no longer carries
-      // the reviewed line, and the set comparison below refuses the configuration for it.
-      regexes: reviewedLineRegex('frontend/src/assets/docs/sdk-usage.md', 'web3AuthVerifierHash'),
-    },
-    literalPath: 'frontend/src/assets/docs/sdk-usage.md',
-    matchOf: (line) => line,
-    accepts: null,
-    // The reviewed line is read from the document, so these controls cannot drift from it. The
-    // value must also still be one the registry carries (the round-two control).
-    rejects: null,
-    canonicalValue: /\b0x[0-9a-fA-F]{40}\b/,
-  },
-  // CU-231: the four generated audit reports the default head's canonical scan reports. Each is an
-  // inventory allowance - the reviewed unit is one artefact and one value class, not one value,
-  // because a generated digest map carries the same class on hundreds of lines and enumerating them
-  // would copy the artefact into this guard. What keeps that from being a blanket is the `inventory`
-  // binding asserted below: the number of lines the allowance reaches and the SHA-256 of the bytes
-  // this triage read. Any edit to the artefact changes the digest and refuses until the triage is
-  // redone, so no unreviewed byte can ride under an existing allowance.
-  //
-  // The classification (WS-CU-231-20261012.md, measurement 2): all 37 findings are
-  // `generic-api-key`, all from one commit, and in every one of them the rule's keyword comes from
-  // the JSON member name - a source path containing `Key`, `Token` or `API`, or the artefact name
-  // `SessionKeyVerifier` - while the value is a content digest or a chain script hash. Neither
-  // class is a credential: a SHA-256 of a public source file and a 20-byte Neo script hash are
-  // public identifiers that authenticate nothing. Zero of the 37 is a real exposure.
-  {
-    id: 'native-domain-copy-runner-build-source-digests',
-    fields: {
-      targetRules: ['generic-api-key'],
-      condition: 'AND',
-      paths: ['^docs/reports/native-domain-copy-20261009/runner-build\\.json$'],
-      regexTarget: 'line',
-      // A JSON member whose name is a repo-relative C# source path or an assembly name and whose
-      // value is exactly 64 lower-case hex: the shape of one `sourceSha256` or `builds/runtime`
-      // entry. A value of another width or case, an upper-case digest, or the same digest under a
-      // name that is not a `.cs`/`.dll` path is outside the allowance and still reported.
-      regexes: ['^[[:space:]]*"[A-Za-z0-9._/-]+\\.(cs|dll)": "[0-9a-f]{64}",?[[:space:]]*$'],
-    },
-    literalPath: 'docs/reports/native-domain-copy-20261009/runner-build.json',
-    matchOf: (line) => line,
-    accepts: null,
-    rejects: digestInventoryControls,
-    inventory: { lines: 736, sha256: 'b172f9846e98d3a4649b2e1b24d10ac8e21acd1710d50ec1c30a890d8b0242fe' },
-  },
-  {
-    id: 'native-domain-copy-candidate-acceptance-artifact-digests',
-    fields: {
-      targetRules: ['generic-api-key'],
-      condition: 'AND',
-      paths: ['^docs/reports/native-domain-copy-20261009/candidate-acceptance\\.json$'],
-      regexTarget: 'line',
-      // The same class for compiled artefacts: a `.nef` name mapped to its 64-hex SHA-256, the
-      // shape of one `artifactHashes` entry.
-      regexes: ['^[[:space:]]*"[A-Za-z0-9._/-]+\\.nef": "[0-9a-f]{64}",?[[:space:]]*$'],
-    },
-    literalPath: 'docs/reports/native-domain-copy-20261009/candidate-acceptance.json',
-    matchOf: (line) => line,
-    accepts: null,
-    rejects: digestInventoryControls,
-    inventory: { lines: 3, sha256: '646342edcc462ef3d5d17275ae038d0fba36466738761b5c466172632e4973bd' },
-  },
-  {
-    id: 'native-domain-copy-comparison-artifact-digests',
-    fields: {
-      targetRules: ['generic-api-key'],
-      condition: 'AND',
-      paths: ['^docs/reports/native-domain-copy-20261009/comparison\\.json$'],
-      regexTarget: 'line',
-      regexes: ['^[[:space:]]*"[A-Za-z0-9._/-]+\\.nef": "[0-9a-f]{64}",?[[:space:]]*$'],
-    },
-    literalPath: 'docs/reports/native-domain-copy-20261009/comparison.json',
-    matchOf: (line) => line,
-    accepts: null,
-    rejects: digestInventoryControls,
-    inventory: { lines: 6, sha256: '4e21ff6af5575be1acd44fd5ecb53d30b13c233ec29f22b0d5fbf531e9fee237' },
-  },
-  {
-    id: 'native-usability-private-runtime-session-verifier-hashes',
-    fields: {
-      targetRules: ['generic-api-key'],
-      condition: 'AND',
-      paths: ['^docs/reports/native-usability-20261009/private-runtime\\.json$'],
-      regexTarget: 'line',
-      // The `accounts` and `proxies` entries for `SessionKeyVerifier`: a 20-byte Neo script hash,
-      // with and without the `0x` prefix the report uses for contracts. That report declares
-      // `publicNetworksTouched: false` and `networkMagic: 2787300650`, an ephemeral neo-express
-      // chain, and its proxy hash differs from the shared TestNet `saSessionKeyVerifier` the
-      // registry carries - so this is a private-chain address, not even a public deployment.
-      regexes: ['^[[:space:]]*"SessionKeyVerifier": "(0x)?[0-9a-f]{40}",?[[:space:]]*$'],
-    },
-    literalPath: 'docs/reports/native-usability-20261009/private-runtime.json',
-    matchOf: (line) => line,
-    accepts: null,
-    rejects: (line) => [
-      { why: 'a hash of another width under the reviewed member', line: line.replace(/[0-9a-f]{40}/, (hash) => hash.slice(1)) },
-      { why: 'an upper-case value under the reviewed member', line: line.replace(/[0-9a-f]{40}/, (hash) => hash.toUpperCase()) },
-      { why: 'the same value under a member the allowance does not name', line: line.replace(/"[^"]+":/, '"apiKey":') },
-    ],
-    inventory: { lines: 2, sha256: '611a3495cf8bb7a3158fa60d06cbcb518f0b218e7a93b4b19775aa150e6facb0' },
-  },
-  // The 2026-10 reports add 93 findings of the same non-secret class: a file-shaped
-  // JSON member whose value is the SHA-256 of a public source, model or artifact.
-  // The allowance is still per artifact and per value class; the inventory binds
-  // every matched line and the exact receipt bytes.
+  // The single-value allowances this review once carried left with what they triaged: the
+  // sdk-usage Web3AuthVerifier hash assignment went when the v4.1 reader books dropped the
+  // example. Every allowance that remains is an inventory allowance (CU-231): a file-shaped
+  // JSON member whose value is the SHA-256 of a public source, model or artifact. The 2026-11-30
+  // evidence pruning removed the generated 2026-10 reports (five artifact-reproducibility
+  // receipts, the 2026-10-30 formal gate, the native-domain-copy and native-usability runs) and
+  // the 2026-10-09 probe-consistency receipt, so their allowances left with them. The allowance
+  // is still per artifact and per value class; the inventory binds every matched line and the
+  // exact receipt bytes.
   ...digestReportInventoryAllowances(),
 ];
 
@@ -1408,33 +1247,32 @@ function digestReportInventoryAllowances() {
     // 15 -> 9, batchMax 32 -> 64): five digest lines moved (the core contract, its
     // native-core copy, SA-MODULE-PROTOCOL, the IDL-facing module-profiles draft and
     // the parameter file itself); no key was added or removed, so the count stays 359.
+    // Re-pinned 2026-11-30 for the SA protocol audit: the runtime-profile scope string and eight
+    // digests (HookOrchestratorModule, RecoveryModule, ModuleSupport, ThresholdPolicyModule,
+    // SA-MODULE-PROTOCOL, the multisig proposal, verify.py and SmartAccount.Modules.cs for the
+    // SA-07 reset comment) moved; the v2 reference profile file is digest-identified and stays
+    // frozen. No key was added or removed, so the count stays 359 and the full-text hash moved.
+    // Re-pinned 2026-11-30 for the post-quantum design audit: the SA-MODULE-PROTOCOL digest moved
+    // once more because its §12 threshold-membership paragraph now states the live core rule (leaf
+    // validator instance, not pinned member code) and its §5 table carries a planned PQValidator row.
+    // No key was added or removed, so the count stays 359 and the full-text hash moved.
+    // Re-pinned 2026-12-01 for the SA protocol/design/code audit: eleven digests moved — the
+    // SA-MODULE-PROTOCOL §3/§10/§11.2 corrections, the module-profiles NEP recovery-composition
+    // sentence, scripts/sync_native_smartaccount.py (its generated-header marker now names
+    // neo-os-aa) and the eight mirrored native-core SmartAccount pins regenerated through that
+    // script (comment-only header change). No key was added or removed, so the count stays 359
+    // and the full-text hash moved.
     entry('sa-formal-source-lock-content-digests',
       'formal/source-lock.json', 359,
-      'fd904998a928902cbb0d7374a7b37069e494be7ff057a17dd229abb764dee77d'),
-    entry('sa-artifact-reproducibility-20261025-content-digests',
-      'docs/reports/sa-artifact-reproducibility-20261025.json', 281,
-      '42b29b2c68c76ccf4e1fdfbc17c8c24cf4f23568de1ef24b1d6ab5edaa3953ac'),
-    entry('sa-artifact-reproducibility-20261030-content-digests',
-      'docs/reports/sa-artifact-reproducibility-20261030.json', 281,
-      'a4dab5e934898c42c2944ba0ebc16fce3bd25598e33bf17c72fb2c955bc06da4'),
-    entry('sa-artifact-reproducibility-20261031-content-digests',
-      'docs/reports/sa-artifact-reproducibility-20261031.json', 281,
-      '1b38295dfc9f13ffab795615864ff3903c7c706616691358e7b63789444d3053'),
-    entry('sa-artifact-reproducibility-20261113-content-digests',
-      'docs/reports/sa-artifact-reproducibility-20261113.json', 283,
-      '90a4f52e7cdfaa69a2ae57a349bf20530831e33973f7f05580be6a674825fd2f'),
-    entry('sa-artifact-reproducibility-20261116-content-digests',
-      'docs/reports/sa-artifact-reproducibility-20261116.json', 296,
-      '32762269e32af335e5d2a45b95a9a81d00ebc3fdaf2a89a73689a27177441854'),
-    entry('sa-formal-gate-20261030-content-digests',
-      'docs/reports/sa-formal-gate-20261030.json', 346,
-      '6c467afc4865c0ce091f9683772704a8d1b1faf42e9181dee4b65e50fbd32f07'),
+      '08cc670e4ae561cc852172655e43a5b53e465d42176063a0b4723dbf8d256565'),
     entry('sa-formal-gate-20261031-content-digests',
       'docs/reports/sa-formal-gate-20261031.json', 347,
       '0e4d67450a326c318f971ddd7c31c6c5383fe097d5aa9a33ef48b2e814088198'),
-    entry('sa-native-ci-probe-consistency-20261009-content-digests',
-      'docs/reports/sa-native-ci-probe-consistency-20261009.json', 14,
-      '55c58d6989b3da94bc151b68e0ac43d090cba6121a697a3a04347f3afe79e198'),
+    // The 2026-11-30 v4 validator benchmark receipt: the six packaged validator NEF and manifest
+    // digests, the five loaded Neo assembly digests and the three probe source digests (14 lines).
+    entry('sa-native-validator-benchmark-20261130-content-digests',
+      'docs/reports/sa-native-validator-benchmark-20261130.json', 14,
+      'a42364696976ee916d6d24886a4ebebf55368b2e6db09106cebfa1d43826650b'),
   ];
 }
 
@@ -1455,21 +1293,13 @@ function digestInventoryControls(line) {
 // `be06b8f..3dc7d8a`; the 2026-10 artifact refresh adds 93 findings of the same digest-map class.
 // The scanner-level test below holds both directions against every count.
 const CU231_CLASSIFIED = new Map([
-  // 2026-11-22 source-lock re-pin (sources 60 -> 56, nativeCoreSources 313 -> 309):
-  // the canonical control scan of the new lock bytes reports 17 findings, was 19.
+  // 2026-11-30 (SA protocol audit): measured again on the re-pinned lock bytes with the
+  // canonical control scan: 17 findings, unchanged, because no key name moved.
   ['formal/source-lock.json', 17],
-  ['docs/reports/sa-artifact-reproducibility-20261025.json', 37],
-  ['docs/reports/sa-artifact-reproducibility-20261030.json', 37],
-  ['docs/reports/sa-artifact-reproducibility-20261031.json', 37],
-  ['docs/reports/sa-artifact-reproducibility-20261113.json', 37],
-  ['docs/reports/sa-artifact-reproducibility-20261116.json', 37],
-  ['docs/reports/sa-formal-gate-20261030.json', 18],
   ['docs/reports/sa-formal-gate-20261031.json', 18],
-  ['docs/reports/sa-native-ci-probe-consistency-20261009.json', 1],
-  ['docs/reports/native-domain-copy-20261009/runner-build.json', 32],
-  ['docs/reports/native-domain-copy-20261009/candidate-acceptance.json', 1],
-  ['docs/reports/native-domain-copy-20261009/comparison.json', 2],
-  ['docs/reports/native-usability-20261009/private-runtime.json', 2],
+  // 2026-11-30 v4 validator benchmark receipt: generic-api-key reports the SessionKeyValidator.nef
+  // entry (the artifact name carries the rule's keyword); the other 13 digest lines carry none.
+  ['docs/reports/sa-native-validator-benchmark-20261130.json', 1],
 ]);
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1744,11 +1574,10 @@ test('CU-202: every reviewed allowance stays attached to the one value it triage
       assert.ok(matchesLine(accepted), `${where}: the allowance must still cover the assignment it triages`);
     }
     // Controls may be declared as a list or derived from the reviewed line, so an allowance whose
-    // value this guard must not copy can still state both directions of its boundary.
-    const rejected = (typeof entry.rejects === 'function' ? entry.rejects(covered[0]) : entry.rejects) || [
-      { why: 'a different value on the reviewed line (the DS-CU-163 section 12.4 control)', line: covered[0].replace(/\b0x[0-9a-fA-F]{40}\b/, '0x9f2c41ab77de05361c8b0e4a6d5f31c7b8a2e904') },
-      { why: 'the same value under a different identifier', line: covered[0].replace('web3AuthVerifierHash', 'otherVerifierHash') },
-    ];
+    // value this guard must not copy can still state both directions of its boundary. Every entry
+    // declares its own controls: there is no default, because a default would be a control the
+    // review did not write.
+    const rejected = typeof entry.rejects === 'function' ? entry.rejects(covered[0]) : entry.rejects;
     assert.ok(rejected.length > 0, `${where}: an allowance must state at least one control that is still reported`);
     for (const control of rejected) {
       assert.ok(!matchesLine(control.line), `${where}: ${control.why} must still be reported`);
@@ -1770,12 +1599,14 @@ test('CU-202: every widening of the gitleaks configuration is refused by the sha
   // Literal replacement, every occurrence: the reviewed value appears in the block's comment as
   // well as in its regex, and a mutant that only rewrote the comment would not be a mutant.
   const replaced = (from, to) => base.split(from).join(to);
-  const sdkBlock = base.split('[[allowlists]]').find((entry) => entry.includes('sdk-usage'));
-  assert.ok(sdkBlock, 'the reviewed sdk-usage allowance must be in the configuration for these mutants to mean anything');
-  const inSdkBlock = (from, to) => base.replace(sdkBlock, () => sdkBlock.split(from).join(to));
+  // The block the in-block mutants rewrite: the benchmark receipt allowance, the one block whose
+  // path clause names no other block (the source-lock and formal-gate blocks carry the same regex).
+  const benchmarkBlock = base.split('[[allowlists]]').find((entry) => entry.includes('sa-native-validator-benchmark'));
+  assert.ok(benchmarkBlock, 'the reviewed benchmark-receipt allowance must be in the configuration for these mutants to mean anything');
+  const inBenchmarkBlock = (from, to) => base.replace(benchmarkBlock, () => benchmarkBlock.split(from).join(to));
   // A mutant that removes a whole field of the reviewed block, addressed by its key rather than by
   // its value, so this test carries no copy of the value the allowance triages.
-  const withoutSdkField = (key) => base.replace(sdkBlock, () => sdkBlock.split('\n')
+  const withoutBenchmarkField = (key) => base.replace(benchmarkBlock, () => benchmarkBlock.split('\n')
     .filter((line) => !line.trimStart().startsWith(`${key} = `)).join('\n'));
   const shapes = [
     { name: 'control: the reviewed configuration', text: base, kinds: [] },
@@ -1786,7 +1617,7 @@ test('CU-202: every widening of the gitleaks configuration is refused by the sha
     { name: 'a second allowance block, an empty path regex', text: appended("\n[[allowlists]]\ndescription = \"mutant: empty path\"\npaths = ['''''' ]\n"), kinds: ['unreviewed-allowlist'], names: 'empty path' },
     { name: 'a commit allowlist', text: appended("\n[[allowlists]]\ndescription = \"mutant: commit allowlist\"\ncommits = [\"a64f88968d43fb7daca25ecd2f6965e96d194c59\"]\n"), kinds: ['unreviewed-allowlist', 'unreviewed-field'], names: 'commits inside a [[allowlists]] block' },
     { name: 'a stopword allowance', text: appended("\n[[allowlists]]\ndescription = \"mutant: stopword\"\ntargetRules = [\"generic-api-key\"]\nstopwords = [\"8f3a9c2b\"]\n"), kinds: ['unreviewed-allowlist', 'unreviewed-field'], names: 'stopwords inside a [[allowlists]] block' },
-    { name: 'a decoy block that names sdk-usage and is placed first', text: replaced('[[allowlists]]', "[[allowlists]]\ndescription = \"mutant: sdk-usage decoy\"\npaths = ['''.*''']\nregexes = ['''.*''']\n\n[[allowlists]]"), kinds: ['unreviewed-allowlist'], names: 'sdk-usage decoy' },
+    { name: 'a decoy block that names the benchmark receipt and is placed first', text: replaced('[[allowlists]]', "[[allowlists]]\ndescription = \"mutant: benchmark decoy\"\npaths = ['''.*''']\nregexes = ['''.*''']\n\n[[allowlists]]"), kinds: ['unreviewed-allowlist'], names: 'benchmark decoy' },
     { name: 'the pre-8.19 singular table, alone', text: "minVersion = \"v8.30.1\"\n\n[extend]\nuseDefault = true\n\n[allowlist]\ndescription = \"mutant: legacy\"\npaths = ['''.*''']\nregexes = ['''.*''']\n", kinds: ['legacy-singular-table', 'missing-allowlist'], names: '[allowlist], the pre-8.19 table' },
     { name: 'a rule redefinition that can never match', text: appended("\n[[rules]]\nid = \"generic-api-key\"\ndescription = \"mutant: rule redefinition\"\nregex = '''nevermatches'''\n"), kinds: ['rule-override'], names: 'redefines a rule' },
     { name: 'a rule-scoped allowance under a new rule', text: appended("\n[[rules]]\nid = \"mutant-rule\"\ndescription = \"mutant: rule scope\"\nregex = '''apiKey'''\n[[rules.allowlists]]\nregexes = ['''.*''']\n"), kinds: ['rule-override', 'rule-scoped-allowlist'], names: '[rules.allowlists]' },
@@ -1799,12 +1630,12 @@ test('CU-202: every widening of the gitleaks configuration is refused by the sha
     { name: 'a nested configuration', text: base, files: ['frontend/.gitleaks.toml'], kinds: ['extra-configuration'], names: 'frontend/.gitleaks.toml' },
     { name: 'an unknown top-level key', text: replaced('minVersion = "v8.30.1"', 'minVersion = "v8.30.1"\nkeywords = ["mutant"]'), kinds: ['unreviewed-key'], names: 'keywords' },
     { name: 'an unknown table', text: appended("\n[[mutant-table]]\ndescription = \"mutant: unknown table\"\n"), kinds: ['unknown-table'], names: 'mutant-table' },
-    { name: 'a broader value regex inside the reviewed block', text: inSdkBlock("const web3AuthVerifierHash = '", "const \\w+ = '"), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'web3auth-verifier-hash' },
-    { name: 'a second target rule inside the reviewed block', text: inSdkBlock('targetRules = ["generic-api-key"]', 'targetRules = ["generic-api-key", "stripe-access-token"]'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'web3auth-verifier-hash' },
-    { name: 'a different regexTarget inside the reviewed block', text: inSdkBlock('regexTarget = "line"', 'regexTarget = "match"'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'web3auth-verifier-hash' },
-    { name: 'OR instead of AND inside the reviewed block', text: inSdkBlock('condition = "AND"', 'condition = "OR"'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'web3auth-verifier-hash' },
-    { name: 'the reviewed block without its path', text: withoutSdkField('paths'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'no path' },
-    { name: 'the reviewed block without its value regex', text: withoutSdkField('regexes'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'no regex' },
+    { name: 'a broader value regex inside the reviewed block', text: inBenchmarkBlock('": "[0-9a-f]{64}",?[[:space:]]*$', '": ".*",?[[:space:]]*$'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'sa-native-validator-benchmark-20261130-content-digests' },
+    { name: 'a second target rule inside the reviewed block', text: inBenchmarkBlock('targetRules = ["generic-api-key"]', 'targetRules = ["generic-api-key", "stripe-access-token"]'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'sa-native-validator-benchmark-20261130-content-digests' },
+    { name: 'a different regexTarget inside the reviewed block', text: inBenchmarkBlock('regexTarget = "line"', 'regexTarget = "match"'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'sa-native-validator-benchmark-20261130-content-digests' },
+    { name: 'OR instead of AND inside the reviewed block', text: inBenchmarkBlock('condition = "AND"', 'condition = "OR"'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'sa-native-validator-benchmark-20261130-content-digests' },
+    { name: 'the reviewed block without its path', text: withoutBenchmarkField('paths'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'no path' },
+    { name: 'the reviewed block without its value regex', text: withoutBenchmarkField('regexes'), kinds: ['missing-allowlist', 'unreviewed-allowlist'], names: 'no regex' },
   ];
   for (const shape of shapes) {
     const problems = configurationViolations(shape.text, shape.files || [], shape.ignoreText);
@@ -1928,8 +1759,9 @@ test('CU-202: a planted secret survives the reviewed configuration, and the wide
 // default head's canonical scan reports are committed into a throwaway repository with the reviewed
 // configuration, and the canonical range scan must be clean. The control is the half that gives
 // "clean" a meaning - with the classified allowances removed, the same range must report the same
-// 130 findings, by artefact and by count. Without it a clean scan could mean the scanner never
-// looked. Skipped, explicitly, where gitleaks is absent.
+// findings, by artefact and by count (36 over the three artefacts the 2026-11-30 tree carries).
+// Without it a clean scan could mean the scanner never looked. Skipped, explicitly, where gitleaks
+// is absent.
 test('CU-231: the reviewed allowances are what clears the classified report findings', (t) => {
   let available = true;
   try {
@@ -1999,197 +1831,27 @@ test('CU-163: the current-runtime documents state only what the code and the dep
 });
 
 test('CU-163: source-bridge scope is explicit and admits only current source or pinned runtime names', () => {
-  const used = new Set();
+  // The class is empty: docs/engineering/HANDOFF-RECORDS.md was deleted in the 2026-11-30
+  // evidence pruning. An empty class must still be an empty class, so a current contract source
+  // name is not admitted into any document, and the loop below stays the shape a new member
+  // of the class has to satisfy.
+  assert.equal(SOURCE_BRIDGE_DOCS.size, 0, 'the source-bridge class changed; every member needs a reason and a visible scope marker');
   for (const [file, entry] of SOURCE_BRIDGE_DOCS) {
     assert.ok(CURRENT_DOCS.includes(file), `${file}: source-bridge class is not attached to a current document`);
     assert.ok(exists(file), `${file}: source-bridge document does not exist`);
     assert.ok(entry.reason.length >= 40, `${file}: source-bridge entry needs a reason it must stay`);
     assert.ok(entry.marker.test(read(file)),
       `${file}: source-bridge entry must keep a visible pinned-source scope declaration`);
-    // A citation is any inline code span naming the symbol, not only one the call-shape vocabulary
-    // reads. This matters for `Register` (the ApplicationEngine interop registration method): its
-    // C# definition lives in the pinned Neo Core source, outside this repository, so no contract
-    // source or manifest here can put the symbol into the callable vocabulary - the citation check
-    // below is the only oracle that keeps a reviewed pinned symbol in evidence.
-    for (const line of read(file).split('\n')) {
-      for (const span of codeSpans(line)) {
-        for (const segment of spanSegments(span)) {
-          const last = segment.split('.').pop();
-          if (last) used.add(last);
-        }
-      }
-    }
   }
-
-  assert.ok(currentContractSourceNames.has('ClearAccount'));
-  assert.ok(currentContractSourceNames.has('clearAccount'));
   assert.ok(currentContractSourceNames.has('RequirePinnedCore'));
-  assert.ok(currentContractSourceNames.has('requirePinnedCore'));
-  for (const [name, reason] of PINNED_RUNTIME_SYMBOLS) {
-    assert.ok(reason.length >= 40, `${name}: pinned runtime symbol needs a reviewed rationale`);
-    assert.ok(used.has(name), `${name}: pinned runtime symbol is no longer cited by a source-bridge document`);
-  }
-
-  assert.ok(isSourceBridgeName('docs/engineering/HANDOFF-RECORDS.md', 'CallFromNativeContractAsync'));
-  assert.ok(isSourceBridgeName('docs/engineering/HANDOFF-RECORDS.md', 'ClearAccount'));
-  assert.ok(!isSourceBridgeName('docs/ARCHITECTURE.md', 'Register'),
-    'a source-bridge name escaped into a deployed-ABI document');
-  assert.ok(!isSourceBridgeName('docs/engineering/HANDOFF-RECORDS.md', 'ExecuteInjectedBridgeOp'),
-    'the source-bridge class admitted a name from neither permitted oracle');
-
-  // The rule itself must be able to fail in the real scanner. Plant a call that exists in neither the
-  // current contract source nor the reviewed pinned-runtime set and require the current-runtime gate
-  // to report it, then restore the document for every later test.
-  const target = 'docs/engineering/HANDOFF-RECORDS.md';
-  const absolute = path.join(repoRoot, target);
-  // The plant and its checks run on LF-normalized content (the committed form), while the restore
-  // writes the raw worktree bytes back, so an autocrlf checkout neither defeats the marker lookup
-  // nor has its line endings rewritten by the test.
-  const original = fs.readFileSync(absolute, 'utf8');
-  const normalized = original.replace(/\r\n?/g, '\n');
-  // The merged book demoted the former SA-CONTRACT-HANDOFF.md chapter headings one
-  // step, so the pinned-source declaration is now a chapter section.
-  const heading = normalized.split('\n').find((line) => line.startsWith('### Pinned inputs'));
-  assert.ok(heading, 'the planted-drift document lost its pinned-source marker');
-  fs.writeFileSync(absolute,
-    normalized.replace(heading, `${heading}\n\n\`ExecuteInjectedBridgeOp()\` is not in either oracle.`));
-  try {
-    const problems = failures();
-    assert.ok(problems.some((problem) => problem.includes(`${target}:`)
-      && problem.includes('ExecuteInjectedBridgeOp is not defined in any contract, manifest or SDK source')),
-    `the source-bridge allowance suppressed an unknown name:\n${problems.join('\n')}`);
-  } finally {
-    fs.writeFileSync(absolute, original);
-  }
+  assert.equal(isSourceBridgeName('docs/ARCHITECTURE.md', 'RequirePinnedCore'), false,
+    'a contract source name is admitted into a document that declares no pinned-source scope');
 });
 
-// The ledger, not a document's prose, is the current VULN-001 state. No build bounds a
-// callback's gas, so the ledger must say the public state is open. Closing it requires a
-// platform capability that does not exist; a ledger edit alone can never satisfy this guard.
-test('CU-163: the VULN-001 ledger stays open while no build bounds a callback\'s gas', () => {
-  const row = read('docs/SECURITY.md').split('\n').find((line) => /\*\*VULN-001\*\*/.test(line));
-  assert.ok(row, 'docs/SECURITY.md has no VULN-001 row');
-  assert.match(row, /open|not\b|pending/i,
-    `${VULN_001_OPEN_REASON}, so the ledger must not close VULN-001 for the public build`);
-});
-
-// VULN-002 has local source, scoped formal and private-chain evidence, but no public deployment.
-// Keep the ledger from collapsing those three states into an unsupported public-closure claim.
-test('CU-163: VULN-002 records local evidence without claiming public deployment', () => {
-  const row = read('docs/SECURITY.md').split('\n').find((line) => /\*\*VULN-002\*\*/.test(line));
-  assert.ok(row, 'docs/SECURITY.md has no VULN-002 row');
-  assert.match(row, /source candidate/i);
-  assert.match(row, /scoped Coq governance\/recovery models/i);
-  assert.match(row, /private NeoExpress escape\/market scenarios verified/i);
-  assert.match(row, /TestNet\/MainNet deployment parity remains pending/i);
-
-  for (const file of ['formal/coq/CustomGovernance.v', 'formal/coq/CustomRecovery.v']) {
-    assert.ok(exists(file), `VULN-002 cites a missing formal model: ${file}`);
-  }
-
-  const receipt = JSON.parse(read('docs/reports/sa-neoexpress-validation-20261031.json'));
-  assert.equal(receipt.status, 'PASS');
-  assert.equal(receipt.network.publicNetwork, false);
-  assert.ok(receipt.scenarios.some((scenario) => scenario.name === 'escape hatch'));
-  assert.ok(receipt.scenarios.some((scenario) => /^market escrow:/.test(scenario.name)));
-});
-
-// ERC-1271 direct-digest verification has a hardfork-dependent CryptoLib implementation.
-// The reviewed path is the Huyao implementation with r/s bounds; the pre-Huyao compatibility
-// implementation remains outside the deployment profile even though it exposes the same method.
-test('CU-163: Web3Auth ERC-1271 documents its Huyao deployment requirement', () => {
-  const web3auth = read('contracts/plugins/validators/Web3AuthValidator.cs');
-  assert.match(web3auth, /CryptoLib\.RecoverSecp256K1\(hash, signature\)/,
-    'the message adapter no longer consumes the supplied digest directly');
-
-  for (const file of [
-    'docs/SECURITY.md',
-    'docs/engineering/VERIFICATION-AND-GATES.md',
-  ]) {
-    const text = read(file).replace(/\s+/g, ' ');
-    assert.match(text, /Web3Auth\s+ERC-1271.*`?HF_Huyao`? or later/i,
-      `${file} does not pin the reviewed ERC-1271 hardfork profile`);
-    assert.match(text, /pre-Huyao compatibility implementation does not enforce.*bounds/i,
-      `${file} does not disclose the pre-Huyao compatibility boundary`);
-  }
-});
-
-// The remaining security rows have finite shipped-profile evidence and explicit open boundaries.
-// Bind each row to the model and private-chain scenario it cites so a later edit cannot widen a
-// bounded claim into arbitrary-plugin, private-key or public-deployment closure.
-test('CU-163: bounded security claims retain their explicit open boundaries', () => {
-  const ledger = read('docs/SECURITY.md');
-  const row = (id) => ledger.split('\n').find((line) => new RegExp(`\\*\\*${id}\\*\\*`).test(line));
-
-  const multisig = row('VULN-004');
-  assert.ok(multisig, 'docs/SECURITY.md has no VULN-004 row');
-  assert.match(multisig, /571 VM tests/i);
-  assert.match(multisig, /private-key independence/i);
-  assert.match(multisig, /arbitrary future plugins/i);
-
-  const orphan = row('VULN-005');
-  assert.ok(orphan, 'docs/SECURITY.md has no VULN-005 row');
-  assert.match(orphan, /shipped MultiSig\/MultiHook/i);
-  assert.match(orphan, /arbitrary future-plugin/i);
-  assert.match(orphan, /remains open/i);
-
-  const rotation = row('VULN-007');
-  assert.ok(rotation, 'docs/SECURITY.md has no VULN-007 row');
-  assert.match(rotation, /delayed proposal\/confirmation\/cancellation/i);
-  assert.match(rotation, /final source-built artifact passed private NeoExpress/i);
-  assert.match(rotation, /new-owner witness/i);
-  assert.match(rotation, /public ABI migration/i);
-  assert.match(rotation, /public deployment readback remains pending/i);
-
-  for (const file of [
-    'formal/coq/MultiSigPolicy.v',
-    'formal/coq/CallbackPluginTopology.v',
-    'formal/coq/CustomGovernance.v',
-  ]) {
-    assert.ok(exists(file), `bounded security evidence is missing ${file}`);
-  }
-
-  const receipt = JSON.parse(read('docs/reports/sa-neoexpress-validation-20261031.json'));
-  assert.equal(receipt.status, 'PASS');
-  assert.equal(receipt.network.publicNetwork, false);
-  for (const prefix of ['MultiSig child pre-check', 'MultiHook child pre-check']) {
-    assert.ok(receipt.scenarios.some((scenario) => scenario.name === prefix),
-      `private-chain evidence is missing ${prefix}`);
-  }
-
-  const rotationScenario = receipt.scenarios.find(
-    (scenario) => scenario.name === 'platform account owner rotation');
-  assert.ok(rotationScenario, 'private-chain evidence is missing platform account owner rotation');
-  assert.equal(rotationScenario.assertions.length, 19,
-    'platform owner rotation must retain all state-invariance assertions');
-  for (const check of [
-    'owner rotation proposal emits the expected event',
-    'proposal does not change the current owner',
-    'unauthorized cancellation preserves the pending rotation',
-    'unauthorized cancellation preserves the current owner',
-    'owner cancellation emits the expected event',
-    'owner cancellation clears the pending rotation',
-    'early confirmation preserves the pending rotation',
-    'early confirmation preserves the current owner',
-    'confirmation without the new-owner witness preserves the pending rotation',
-    'confirmation without the new-owner witness preserves the current owner',
-    'new owner is persisted',
-    'successful rotation clears the pending record',
-    'owner rotation preserves the proxy address',
-  ]) {
-    assert.ok(rotationScenario.assertions.some((assertion) => assertion.check === check && assertion.ok),
-      `platform owner rotation is missing assertion: ${check}`);
-  }
-  for (const expectedFault of [
-    'Unauthorized platform owner rotation cancellation',
-    'Platform owner rotation timelock not expired',
-    'New platform owner witness required',
-  ]) {
-    assert.ok(rotationScenario.steps.some(
-      (step) => step.expectedFault === expectedFault && step.outcome === 'FAULT'),
-    `platform owner rotation is missing expected fault: ${expectedFault}`);
-  }
-});
+// The VULN-001/002/004/005/007 ledger rows, the private NeoExpress receipt
+// (sa-neoexpress-validation-20261031.json) and the Web3Auth ERC-1271 deployment profile the four
+// ledger tests here used to bind left the tree with the v4.1 SECURITY.md rewrite and the
+// 2026-11-30 evidence pruning. The two identifier rules below still hold for every document.
 
 // The snapshot-audit presentation rule (a VULN-00N item had to sit under a heading that called the
 // snapshot historical, and the rendered copy had to equal the repository copy) retired with the
@@ -2404,36 +2066,21 @@ test('module READMEs: a standard-module method is live from the ABI reference, a
   plant(governance, 'The binding is refreshed by `updateCounter()`.', (reported) => {
     assert.ok(reported.includes('entrypoint:updateCounter'), 'a call to the record field was exempted as a field reference');
   });
-  // 4. The widened oracle does not move the recorded ledger (CU-163, CU-212 part 4).
-  assert.equal(Object.values(ratchetDebt()).flat().length, 5);
+  // 4. The widened oracle does not move the recorded ledger (CU-163, CU-212 part 4): the
+  //    ledger is empty on the v4.1 corpus, so the oracle adds nothing to it.
+  assert.equal(Object.values(ratchetDebt()).flat().length, 0);
 });
 
 // Fenced blocks whose names the scan judges to be mentions rather than claims. Each entry is a name
 // that a diagram uses as a label while the code the label stands for is called by its deployed
 // spelling; the arrow of the correction is the other way round from the ratchet, so these are
 // recorded here and the guard fails if one disappears rather than if one appears. DS-CU-210 section 4.
-const V2_FENCE_MENTIONS = {
-  'docs/ARCHITECTURE.md': {
-    names: ['CallCustom', 'HasID', 'ValidatePaymasterOp', 'ValidateSig', 'validateUserOpLogic'],
-    reason: 'Bare mermaid node labels of the merged architecture book (absorbing the former DATA_FLOW and ETHEREUM_AA_COMPARISON topics): HasID is the account-id decision node and CallCustom the verifier branch of the authorization flowchart, ValidatePaymasterOp the relay preflight node of the paymaster flow, and ValidateSig/validateUserOpLogic the Ethereum validation-path nodes of the ERC-4337 comparison; none is written as a call, the underlying reads are named in the deployed ABI, and the diagrams are pictures of the flow, not examples a reader copies.',
-  },
-  // The frontend help pages below are generated slices of an authoritative book chapter
-  // (scripts/sync-frontend-docs.mjs), so a label the book justifies reappears here byte for
-  // byte. Each entry restates the source book's ledgered reason for the same diagram nodes.
-  'frontend/src/assets/docs/data-flow.md': {
-    names: ['CallCustom', 'HasID'],
-    reason: 'Generated slice of the "Data flow and storage" chapter of docs/ARCHITECTURE.md: HasID is the account-id decision node and CallCustom the verifier branch of the internal execution flowchart, the same ledgered labels as the source book, none written as a call, and the underlying reads are named in the deployed ABI.',
-  },
-  'frontend/src/assets/docs/data-flow.zh.md': {
-    names: ['CallCustom', 'HasID'],
-    reason: 'Generated slice of the "数据流与存储" chapter of docs/ARCHITECTURE.zh-CN.md: HasID is the account-id decision node and CallCustom the verifier branch of the internal execution flowchart, mirroring the ledgered labels of the English architecture book, and neither is written as a call.',
-  },
-  'frontend/src/assets/docs/architecture.zh.md': {
-    names: ['ValidatePaymasterOp'],
-    reason: 'Generated slice of the "Neo N3 Smart Account 架构" chapter of docs/ARCHITECTURE.zh-CN.md: ValidatePaymasterOp is the relay preflight node of the paymaster flow, the same ledgered label as the English architecture book, written as a bare mermaid label while the deployed ABI names the underlying read.',
-  },
-};
-
+// The list is empty. The mermaid labels it justified (CallCustom, HasID, ValidatePaymasterOp,
+// ValidateSig, validateUserOpLogic) left with the V2 architecture book and its generated help
+// slices in the v4.1 rewrite: the current books carry no diagram. An empty list is the enforced
+// state, not a disabled rule - a new bare label that is not live is reported here and fails the
+// test below until a reader justifies it.
+const V2_FENCE_MENTIONS = {};
 
 // Dated snapshots whose own scope note says their code snippets are evidence of the revision they
 // audited rather than a description of the deployed artifact. The guard requires the phrase to be
@@ -2504,47 +2151,49 @@ test('CU-210: each fenced rule is killed by its planted drift', () => {
   // failure elsewhere is not a kill.
   const mutants = [
     {
+      // The v4.1 books carry few fences (no diagram at all), so every plant below adds its own
+      // fence or line at a heading the document has; the rule under test is unchanged.
       rule: 'a dead call inside a fenced code block is reported (the drift that was invisible before CU-210)',
       file: 'docs/SDK.md',
-      plant: (text) => text.replace("const install = client.buildAccountActionScript({", "const install = client.buildLegacyVerifierConfig({"),
+      plant: (text) => text.replace('const plan = client.buildExecutionScript({ accountId: state.accountId, operation });', 'const plan = client.buildLegacyVerifierConfig({ accountId: state.accountId, operation });'),
       claim: 'buildLegacyVerifierConfig',
     },
     {
       rule: 'a fenced block cannot show a removed entrypoint as current, and a marked removal silences it',
       file: 'docs/SDK.md',
-      plant: (text) => text.replace("const install = client.buildAccountActionScript({", "const install = client.buildLegacyVerifierConfig({ // removed call, kept as the before example"),
+      plant: (text) => text.replace('const plan = client.buildExecutionScript({ accountId: state.accountId, operation });', 'const plan = client.buildLegacyVerifierConfig({ accountId: state.accountId, operation }); // removed call, kept as the before example'),
       claim: null,
     },
     {
       rule: 'a definition in a fence is a claim even without a call site',
       file: 'docs/SECURITY.md',
-      plant: (text) => text.replace('### 9.2 Security Properties', '```csharp\npublic static void InitiateLegacyRecovery(UInt160 accountId)\n```\n\n### 9.2 Security Properties'),
+      plant: (text) => beforeHeading(text, '## Recovery', '```csharp\npublic static void InitiateLegacyRecovery(UInt160 accountId)\n```'),
       claim: 'InitiateLegacyRecovery',
     },
     {
       rule: 'a bare identifier in a diagram is recorded as a mention rather than reported as a claim',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('HasID{Account ID Valid?}', 'HasLegacyIdCheck{Account ID Valid?}'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  HasLegacyIdCheck{Account ID Valid?}\n```'),
       claim: null,
       mention: 'HasLegacyIdCheck',
     },
     {
       rule: 'a dead call spelled the way the build spells an exported member is reported (the drift the camel-case filter made invisible; F7)',
       file: 'docs/SDK.md',
-      plant: (text) => text.replace("const install = client.buildAccountActionScript({", "const install = client.buildAccountActionScript({\n  preflight: await listDeployedVerifiers(masterContractHash),"),
+      plant: (text) => text.replace('const plan = client.buildExecutionScript({ accountId: state.accountId, operation });', 'const plan = client.buildExecutionScript({ accountId: state.accountId, operation });\n  preflight: await listDeployedVerifiers(operation),'),
       claim: 'listDeployedVerifiers',
     },
     {
       rule: 'the same widening reads a camel-case call in a fenced diagram label, not only in a code block (F8)',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('HasID{Account ID Valid?}', 'HasID{bulkVerifySignatures(accountId)}'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  HasID{bulkVerifySignatures(accountId)}\n```'),
       claim: 'bulkVerifySignatures',
     },
     {
       rule: 'CONTROL: widening the vocabulary does not invent drift - a live camel-case spelling stays unreported, and a bare camel-case identifier in a diagram stays a mention',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('HasID{Account ID Valid?}', 'HasID{transfer(accountId) and forward(target, args) are the deployed camel spellings}'),
-      bare: (text) => text.replace('HasID{Account ID Valid?}', 'collectionActive{Account ID Valid?}'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  HasID{transfer(accountId) and forward(target, args) are the deployed camel spellings}\n```'),
+      bare: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  collectionActive{Account ID Valid?}\n```'),
       liveUnreported: ['transfer', 'forward'],
       notAClaim: 'collectionActive',
       survivesWithoutVocabulary: true,
@@ -2552,20 +2201,20 @@ test('CU-210: each fenced rule is killed by its planted drift', () => {
     {
       rule: 'the same dead camel-case call is a claim in code position and silent inside a comment (F9)',
       file: 'docs/SDK.md',
-      plant: (text) => text.replace('const session = createThresholdSession({ rpcUrl });', 'const session = createThresholdSession({ rpcUrl });\nconst packets = await gatherChildProofPackets(context, operation);'),
+      plant: (text) => text.replace('const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });', 'const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });\nconst packets = await gatherChildProofPackets(context, operation);'),
       claim: 'gatherChildProofPackets',
-      commentedOut: (text) => text.replace('const session = createThresholdSession({ rpcUrl });', 'const session = createThresholdSession({ rpcUrl });\n// gatherChildProofPackets(context, operation)'),
+      commentedOut: (text) => text.replace('const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });', 'const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });\n// gatherChildProofPackets(context, operation)'),
     },
     {
       rule: 'the illustrative-language annotation must carry a reason, so it cannot be a bare silence',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('reason: the document compares Neo with Ethereum, so every solidity block lists the Ethereum interface (IValidator, IPaymaster, the ECDSA helper), not a Neo entrypoint.', 'reason: short.'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '<!-- docs-truth: no fence claims for solidity; reason: short. -->'),
       throws: /needs a reason/,
     },
     {
       rule: 'the illustrative-language annotation cannot be widened to a Neo language',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('no fence claims for solidity;', 'no fence claims for solidity, csharp;'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '<!-- docs-truth: no fence claims for solidity, csharp; reason: the document compares Neo with Ethereum, so every solidity block lists the Ethereum interface (IValidator, IPaymaster, the ECDSA helper), not a Neo entrypoint. -->'),
       throws: /not an illustrative \(non-Neo\) language/,
     },
   ];
@@ -3094,25 +2743,21 @@ test('CU-212: the entrypoint vocabulary is derived from the build and both oracl
   assert.deepEqual(callableNames('call `clearSessionKey(accountId)`').map(({ name }) => name),
     [], 'the vocabulary reads a name the shape rule never read and no source definition carries');
 
-  // 4. The ledger this vocabulary produces: 3 `spelling:` entries and 2 `entrypoint:` entries (the
-  //    source-only custom reads the merged SDK book discloses) in 3 files. It shrank from the 48/7/7
+  // 4. The ledger this vocabulary produces is empty on the v4.1 corpus. It shrank from the 48/7/7
   //    measurement this row was dispatched to report when the
   //    documents cleanup retired docs/SECURITY_AUDIT_RESULTS.md and
   //    docs/DEPENDENCY-CONVERGENCE-20261008.md (28 names), and it shrank again when the same cleanup
-  //    deleted both copies of the March 11, 2026 audit (22 names); the v4 migration then left one
-  //    entrypoint (`validateUserOp`, now defined by the native core source) and one spelling
-  //    (`VerifyExecution`/`VerifyAdmin`, whose modules were deleted) behind, and rewriting the
-  //    rendered custom module guide dropped the `Admin` spelling with the verifier binding it
-  //    described. The docs reorganization then merged the pending-config-update read ABI topic into
-  //    docs/SDK.md, which the scans read, so its two disclosed source-only reads joined the ledger
-  //    as `entrypoint:` entries. The vocabulary rules themselves are unchanged, so the r2 measurement
-  //    of the same corpus in section 7 below must agree with these numbers.
+  //    deleted both copies of the March 11, 2026 audit (22 names); the v4 migration and the docs
+  //    reorganization left 5 entries (3 `spelling:`, 2 `entrypoint:`) in 3 files, and the v4.1
+  //    rewrite of the reader books dropped every one of those names. The vocabulary rules
+  //    themselves are unchanged, so the r2 measurement of the same corpus in section 7 below must
+  //    agree with these numbers.
   const found = ratchetDebt();
   const entries = Object.values(found).flat();
-  assert.equal(entries.length, 5, `the recorded ledger is not the widened one: ${entries.length} entries`);
-  assert.equal(entries.filter((entry) => entry.startsWith('spelling:')).length, 3, 'the spelling bucket changed size');
-  assert.equal(entries.filter((entry) => entry.startsWith('entrypoint:')).length, 2, 'the entrypoint bucket changed size');
-  assert.equal(Object.keys(found).length, 3, 'the ledger no longer covers 3 files');
+  assert.equal(entries.length, 0, `the recorded ledger is not the widened one: ${entries.length} entries`);
+  assert.equal(entries.filter((entry) => entry.startsWith('spelling:')).length, 0, 'the spelling bucket changed size');
+  assert.equal(entries.filter((entry) => entry.startsWith('entrypoint:')).length, 0, 'the entrypoint bucket changed size');
+  assert.equal(Object.keys(found).length, 0, 'the ledger no longer covers 0 files');
   // Every source-spelled occurrence in a scanned document is now read: the class has no blind spot.
   const missed = [];
   for (const file of Object.keys(found)) {
@@ -3134,7 +2779,8 @@ test('CU-212: the entrypoint vocabulary is derived from the build and both oracl
 // the reported set, never on an exit code, so an incidental failure elsewhere cannot count as a kill.
 // DS-CU-212 section 4.
 test('CU-212: each vocabulary rule is killed by its planted drift', () => {
-  // The former standalone audit doc was merged into SECURITY.md as Appendix A.
+  // The security book carries no fence of its own; every plant below adds one before the
+  // "Recovery" chapter. The ledger the mutants are compared against is the empty V2_DEBT.
   const auditDoc = 'docs/SECURITY.md';
   // The ledger a mutant writes, compared as the recorded list plus exactly the planted name: an
   // incidental entry elsewhere cannot pass for a kill, and a dropped recorded entry cannot hide.
@@ -3148,7 +2794,7 @@ test('CU-212: each vocabulary rule is killed by its planted drift', () => {
   const mutants = [
     {
       rule: 'the inline oracle reads the source spelling of an exported member and records it as spelling debt',
-      plant: (text) => text.replace('### 6. Market Escrow', '`OnNEP17Payment(accountId, amount, data)` is the token callback.\n\n### 6. Market Escrow'),
+      plant: (text) => beforeHeading(text, '## Recovery', '`OnNEP17Payment(accountId, amount, data)` is the token callback.'),
       check: () => {
         const { reported, expected } = ledgerWith('spelling:OnNEP17Payment->onNEP17Payment');
         assert.ok(reported.includes('spelling:OnNEP17Payment->onNEP17Payment'),
@@ -3162,7 +2808,7 @@ test('CU-212: each vocabulary rule is killed by its planted drift', () => {
     },
     {
       rule: 'the fence oracle reads the same spelling in a fenced block, and the class stays out of the mention ledger',
-      plant: (text) => text.replace('### 6. Market Escrow', '```csharp\nOnNEP17Payment(accountId, amount, data);\n```\n\n### 6. Market Escrow'),
+      plant: (text) => beforeHeading(text, '## Recovery', '```csharp\nOnNEP17Payment(accountId, amount, data);\n```'),
       check: () => {
         const scan = fenceScan();
         assert.ok(scan.claims[auditDoc]?.includes('OnNEP17Payment'),
@@ -3175,7 +2821,7 @@ test('CU-212: each vocabulary rule is killed by its planted drift', () => {
     },
     {
       rule: 'CONTROL: a name live in both spellings stays live - the exact manifest spelling and a C# definition no manifest exports',
-      plant: (text) => text.replace('### 6. Market Escrow', '```csharp\nclearAccount(accountId);\nGetThresholdPolicy(accountId, policyId);\n```\n\n### 6. Market Escrow'),
+      plant: (text) => beforeHeading(text, '## Recovery', '```csharp\nclearAccount(accountId);\nGetThresholdPolicy(accountId, policyId);\n```'),
       check: () => {
         assert.deepEqual(fenceScan().claims[auditDoc] ?? [], [],
           'the oracle killed a name the artifact that owns it spells exactly');
@@ -3226,34 +2872,34 @@ test('CU-211: each case rule is killed by its planted drift', () => {
     {
       rule: 'a document that writes the C# source spelling of an exported member is reported (the drift that was invisible before CU-211)',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('RecoveryInitiated --> Configured: cancelRecovery(accountId)', 'RecoveryInitiated --> Configured: FinalizeEscape(accountId)'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  RecoveryInitiated --> Configured: FinalizeEscape(accountId)\n```'),
       claim: 'FinalizeEscape',
       notMention: 'FinalizeEscape',
     },
     {
       rule: 'the same rule reaches a fenced C# block, not only a diagram',
       file: 'docs/SECURITY.md',
-      plant: (text) => text.replace('ExecutionEngine.Assert(!isMarketEscrowActive(accountId)', 'ExecutionEngine.Assert(!IsMarketEscrowActive(accountId)'),
+      plant: (text) => beforeHeading(text, '## Recovery', '```csharp\nExecutionEngine.Assert(!IsMarketEscrowActive(accountId));\n```'),
       claim: 'IsMarketEscrowActive',
     },
     {
       rule: 'a source spelling is ratchet debt exactly once, in the spelling bucket, never in the entrypoint bucket',
       file: 'docs/SECURITY.md',
-      plant: (text) => text.replace('### 6. Market Escrow', '`CanExecuteHook(accountId, caller, hook)` is asserted as live.\n\n### 6. Market Escrow'),
+      plant: (text) => beforeHeading(text, '## Recovery', '`CanExecuteHook(accountId, caller, hook)` is asserted as live.'),
       recorded: 'spelling:CanExecuteHook->canExecuteHook',
       notRecorded: 'entrypoint:CanExecuteHook',
     },
     {
       rule: 'a call-shaped label in a diagram is a claim and is not also recorded as a justified mention',
       file: 'docs/ARCHITECTURE.md',
-      plant: (text) => text.replace('HasID{Account ID Valid?}', 'InitiateLegacyThing(){Account ID Valid?}'),
+      plant: (text) => beforeHeading(text, '## Native system architecture', '```mermaid\nflowchart TD\n  InitiateLegacyThing(){Account ID Valid?}\n```'),
       claim: 'InitiateLegacyThing',
       notMention: 'InitiateLegacyThing',
     },
     {
       rule: 'both halves of the decision stay live: a C# definition no manifest exports, and the manifest spelling of one that is exported',
       file: 'docs/SECURITY.md',
-      plant: (text) => text.replace('### 6. Market Escrow', '```csharp\nGetThresholdPolicy(accountId, policyId);\ncanExecuteHook(accountId, callerContract, hookContract);\n```\n\n### 6. Market Escrow'),
+      plant: (text) => beforeHeading(text, '## Recovery', '```csharp\nGetThresholdPolicy(accountId, policyId);\ncanExecuteHook(accountId, callerContract, hookContract);\n```'),
       live: ['GetThresholdPolicy', 'canExecuteHook'],
     },
   ];
@@ -3328,8 +2974,8 @@ test('CU-212 R2: a call the sentence punctuates is read, and its drift is report
   const auditDoc = 'docs/SECURITY.md';
   const target = path.join(repoRoot, auditDoc);
   const original = fs.readFileSync(target, 'utf8');
-  const planted = original.replace('### 6. Market Escrow',
-    '`InitiateEscape(accountId);` starts the backup-owner recovery window.\n\n### 6. Market Escrow');
+  const planted = beforeHeading(original, '## Recovery',
+    '`InitiateEscape(accountId);` starts the backup-owner recovery window.');
   assert.notEqual(planted, original, 'the mutant did not change the document');
   const recordedEntry = 'spelling:InitiateEscape->initiateEscape';
   fs.writeFileSync(target, planted);
@@ -3391,57 +3037,20 @@ test('CU-212 R2: a call the sentence punctuates is read, and its drift is report
   assert.deepEqual(lost, [], `the punctuation rule dropped names the r1 parser read:\n${lost.join('\n')}`);
   assert.ok(linesScanned > 10000, `the direction check scanned only ${linesScanned} lines, so it proves little`);
 
-  // 7. On today's corpus the widening moves no entry: the ledger is 3 files / 5 names (3 `spelling:`
-  //    plus the 2 `entrypoint:` reads the merged SDK book records as source-only), the r1
-  //    records minus the deleted snapshot documents and the v3-only members the v4 migration
-  //    removed, so the fix adds enforcement rather than changing what is recorded.
+  // 7. On today's corpus the widening moves no entry: the ledger is empty (the v4.1 books dropped
+  //    the last 3 files / 5 names), so the fix adds enforcement rather than changing what is
+  //    recorded.
   const found = ratchetDebt();
   const entries = Object.values(found).flat();
-  assert.equal(entries.length, 5, `the punctuated-call rule changed the ledger size: ${entries.length} entries`);
-  assert.equal(entries.filter((entry) => entry.startsWith('spelling:')).length, 3, 'the spelling bucket changed size');
-  assert.equal(entries.filter((entry) => entry.startsWith('entrypoint:')).length, 2, 'the entrypoint bucket changed size');
-  assert.equal(Object.keys(found).length, 3, 'the ledger no longer covers 3 files');
+  assert.equal(entries.length, 0, `the punctuated-call rule changed the ledger size: ${entries.length} entries`);
+  assert.equal(entries.filter((entry) => entry.startsWith('spelling:')).length, 0, 'the spelling bucket changed size');
+  assert.equal(entries.filter((entry) => entry.startsWith('entrypoint:')).length, 0, 'the entrypoint bucket changed size');
+  assert.equal(Object.keys(found).length, 0, 'the ledger no longer covers 0 files');
   assert.ok(!entries.includes(`entrypoint:InitiateEscape`), 'the punctuated call was recorded in both buckets');
 });
 
-// The integrated closure receipt is deliberately NO-GO: it records a scoped PASS without
-// promoting any public entrypoint or the whole implementation to verified. Keep that distinction
-// machine-checked against the receipt the gate document actually cites.
-test('SA integrated closure remains scoped, fail-closed, and bound to current evidence', () => {
-  const receiptPath = 'docs/reports/sa-closure-gate-20261117.json';
-  const gate = JSON.parse(read(receiptPath));
-
-  assert.equal(gate.schema, 'neoos-aa-integrated-closure/v1');
-  assert.equal(gate.status, 'NO-GO');
-  assert.equal(gate.selectedScopeStatus, 'PASS');
-  assert.equal(gate.implementationVerified, false);
-  assert.equal(gate.fullImplementationVerified, false);
-  assert.deepEqual(gate.verifiedEntrypoints, []);
-  assert.equal(gate.publicNetworkWritesPerformed, false);
-  assert.equal(gate.abiEntryCount, 109);
-  assert.equal(gate.fullUnprovedCount, 109);
-  assert.equal(gate.entrypointCoverage.total, 109);
-  assert.equal(gate.entrypointCoverage.fullyClosed, 0);
-  assert.equal(gate.entrypointCoverage.bodyLevelRefined, 34);
-  assert.deepEqual(gate.openObligations, [
-    'SOURCE_FRONTEND_AND_COMPILER_CORRESPONDENCE',
-    'ACTUAL_VM_APPLICATION_ENGINE_ABI_DISPATCH',
-    'GAS_RESOURCE_EXCEPTION_AND_TRANSACTION_COMPOSITION',
-    'ALL_PUBLIC_ENTRYPOINT_DEPENDENCY_CLOSURES',
-  ]);
-  // The receipt binds every scoped proof run it consumed, and records at most two concurrent lanes.
-  assert.equal(Object.keys(gate.rawReceiptSha256).length, 24);
-  assert.equal(Object.keys(gate.commands).length, 27);
-  for (const record of Object.values(gate.commands)) {
-    assert.equal(record.exitCode, 0, `${record.log} did not exit zero`);
-    assert.equal(record.timedOut, false, `${record.log} timed out`);
-  }
-  assert.equal(gate.maximumConcurrentLanes, 2);
-
-  const gateDoc = read('docs/engineering/VERIFICATION-AND-GATES.md');
-  assert.match(gateDoc, /sa-closure-gate-20261117\.json/);
-  assert.doesNotMatch(gateDoc, /[A-Za-z]:\\Users\\/);
-});
+// The integrated closure receipt test (sa-closure-gate-20261117.json) retired with the receipt
+// in the 2026-11-30 evidence pruning: the gate document no longer cites it.
 
 // Bilingual parity. A `.zh-CN.md` file with an English source is the same book in another
 // language, so its H2/H3 heading sequence - level for level, outside code fences - has to match
@@ -3499,8 +3108,10 @@ test('bilingual books: every Chinese counterpart carries the H2/H3 chapters of i
     && exists(file.replace(/\.zh-CN\.md$/, '.md')))
     .map((file) => [file.replace(/\.zh-CN\.md$/, '.md'), file]);
   pairs.push(['README.md', 'README.zh-CN.md']);
-  // The guard is only meaningful if it reads the books INDEX.md declares as the 12 bilingual pairs.
-  assert.equal(pairs.length, 12, `the bilingual pair count changed: ${pairs.map(([en]) => en).join(', ')}`);
+  // The guard is only meaningful if it reads the books INDEX.md declares as the 13 bilingual pairs
+  // (the count moved 12 -> 11 when the native-profile draft proposal and its translation left,
+  // 11 -> 12 with the post-quantum design proposal, 12 -> 13 with the post-quantum whitepaper).
+  assert.equal(pairs.length, 13, `the bilingual pair count changed: ${pairs.map(([en]) => en).join(', ')}`);
   for (const [english, chinese] of pairs) {
     const expected = withoutEnglishOnlyChapters(
       headingSequence(read(english)), HEADING_PARITY_EXCEPTIONS.get(english) ?? [], english);

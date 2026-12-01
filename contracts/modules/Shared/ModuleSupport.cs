@@ -54,6 +54,10 @@ namespace SmartAccount.Modules
         internal const string ErrProofInvalid = "SA_PROOF_INVALID";
         internal const string ErrModuleLimitMembers = "SA_MODULE_LIMIT_MEMBERS";
         internal const string ErrConfigurationNonceStale = "SA_CONFIGURATION_NONCE_STALE";
+        // A threshold policy pinned to a superseded credential generation (the
+        // active-only toggle of ThresholdPolicyModule); the code is the core's
+        // (SmartAccountModuleProtocol.ErrorCredentialStale).
+        internal const string ErrCredentialStale = "SA_CREDENTIAL_STALE";
 
         // Core error symbols (spec §17) reused for module-side cases the
         // module rows do not cover — nearest existing symbol per the C-25

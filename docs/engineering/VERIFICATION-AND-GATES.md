@@ -235,7 +235,7 @@ models under `verified/` for its own `verify.sh`.
 
 | Artifact | Scope |
 |---|---|
-| `formal/coq/NativeCompositePhase.v` | **Native only:** first-threshold selection, one-operation receipt ownership and discard, approved-child grants, all-active pins, and pre/post policy equality under bounds 3/2/2/3; no byte-copy, hash, crypto or gas-feasibility refinement |
+| `formal/coq/NativeCompositePhase.v` | **Native only:** all-approved selection (threshold as a floor, every approval recorded and completed), one-operation receipt ownership and discard, approved-child grants, all-active pins, and pre/post policy equality under bounds 3/2/3/3; no byte-copy, hash, crypto or gas-feasibility refinement |
 | `formal/coq/ProxyWitnessScript.v` | Byte-level model of the proxy-witness transaction-script parser (`ScriptIsSingleExecuteCall`, `ScriptPrefixIsDataPushes`, `DataPushInstructionSize`): an accepted script is a data-push walk landing exactly on the expected direct `executeUserOp`/`executeUserOps` call with its two-argument pack, every instruction start in that walk is a data-push opcode (so no SYSCALL/CALL/JMP/TRY precedes the core call), acceptance binds account id and core hash, and the canonical shapes are reachable while a leading non-push opcode, a foreign account id, an out-of-range CallFlags push and a trailing instruction are rejected |
 | `formal/coq/CallbackPluginTopology.v` | Closed abstract correspondence model for the six-field hook callback tuple, configured-vs-absent callback phases, success/callback ordering, CalledByEntry/Custom target binding, and fail-closed plugin cleanup/rotation; it is not a proof of NeoVM dispatch or arbitrary plugin storage. The tuple it fixes is the one `BuildHookOperationParams(UserOperation, object[])` produced, and that constructor does not exist in v4: a v4 hook is a module callback reached through `CallHookPreCheck` / `CallHookPostCheck`, which no Coq artefact models |
 | `formal/coq/AuthorizationEvidence.v` | Closed protocol-level binding and replay model for cryptographic, native-witness, attestation and proof evidence; primitive validity is an explicit oracle, so this is not a proof of ECDSA, witness-rule evaluation, attestation or ZK soundness |
@@ -458,35 +458,24 @@ checkout (`NEOOS_NATIVE_CORE_SOURCE`).
 #### CI core checkout
 
 **Gate A and mirror sync on CI need the fork commit to be reachable** (state of
-2026-11-26). Both workflows check the core out with `repository: neo-project/neo`
-at `NATIVE_CORE_COMMIT: e7fcc132…`, the head of the upstream `native-account-core`
-branch. That commit predates the regenerated native SmartAccount source. On a
-clean checkout of it the mirror sync gate fails with 19 problems and the core-tree
-pin gate fails with 35 differences outside the allowlist, 17 stale allowlist
-entries and drift of both pristine VM files.
+2026-11-30). Both workflows check the core out with `repository: neo-project/neo`
+at `NATIVE_CORE_COMMIT: 305fc97b…`, the head of the local `native-account-core`
+branch. That is the commit the v4.1 native source was audited against: it passes
+the mirror sync gate and the core-tree pin gate on a clean checkout, and its
+tracked working tree is clean. That upstream repository is not an SA source: the
+SA core is backed up only on the fork's `native-account-core` branch, and the
+workflows' checkout source is left as it is.
 
-The core tree that passes both gates is the local `neo-native-core` checkout:
-branch `native-account-core` at `a8ad4a2c…`, which no remote carries
-(`neo-project/neo`, `r3e-network/neo` and `Jim8y/neo` all reject the SHA) and
-which still holds 49 uncommitted paths on top of that commit (35 modified, 6
-deleted, 8 untracked), among them the eight generated SmartAccount copies and the
-two pristine VM files restored to upstream. Until those core changes are
-committed and pushed, both workflows fail at their first core gate with the
-current pin, and a pin to `a8ad4a2c` fails earlier still because
-`actions/checkout` cannot resolve it. Update `NATIVE_CORE_COMMIT` in both
-workflows and `CORE` in `formal/refinement/native_overlay_build.py` together,
-then only to the pushed commit that passes the mirror sync and core-tree pin gates
-on a clean checkout.
+The fork does not carry the branch yet, so both workflows fail at `actions/checkout`
+until `305fc97b…` (or its successor) is pushed there. Update `NATIVE_CORE_COMMIT`
+in both workflows and `CORE` in `formal/refinement/native_overlay_build.py`
+together, and only to a pushed commit that passes the mirror sync and core-tree
+pin gates on a clean checkout.
 
-`formal/refinement/native_overlay_build.py` keeps the same pin. It refuses the
-local core tree with `base core must match the reviewed commit` (its `HEAD` is
-`a8ad4a2c`), and against a clean `e7fcc132` checkout the overlay does not compile:
-that core still calls `SmartAccountInvocationContext.Reset()` from `ApplicationEngine.cs`
-and its `CallFromNativeContractRawAsync` still takes the `requireInheritedBudget`
-argument, while the current native source defines neither. Both are gone only in the
-uncommitted core working tree (the committed `a8ad4a2c` still calls `Reset`).
-The clean-directory `Neo.dll` reproducibility proof therefore has no result for
-the current source.
+`formal/refinement/native_overlay_build.py` keeps the same pin. It refuses any
+base whose `HEAD` differs (`base core must match the reviewed commit`), so the
+clean-directory `Neo.dll` reproducibility proof is bound to the same core the CI
+builds.
 
 ### Reproduce
 

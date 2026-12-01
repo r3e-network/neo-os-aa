@@ -26,28 +26,52 @@ VM_SHA256 = "84bd08d291362cfaf85697f0fb14666719d3443f2f71c39c8de1b9184c20820e"
 VM_URL = f"https://www.myget.org/F/neo/api/v3/flatcontainer/neo.vm/{VM_VERSION}/neo.vm.{VM_VERSION}.nupkg"
 CORE_PROJECTS = ("Neo", "Neo.Extensions", "Neo.IO", "Neo.Json")
 PROBE_FILES = ("Program.cs", "NativeMultiSigProbe.csproj", "packages.lock.json")
-PROBE_MODULES = ("SessionKeyVerifier", "NeoNativeVerifier", "MultiSigVerifier")
-# Schema v1 is a reviewed finite matrix, not a count threshold. Adding a case
-# requires changing the producer and this evidence boundary together.
+PROBE_MODULES = ("SessionKeyValidator", "NeoWitnessValidator", "MultiSigValidator")
+PROBE_SCHEMA = "smartaccount-native-validator-probe/v2"
+# Schema v2 is the reviewed v4 route matrix, not a count threshold. Adding a case
+# requires changing the producer and this evidence boundary together. Each case is
+# (route S/N/M, name, maximum): S routes through SessionKeyValidator, N through
+# NeoWitnessValidator and M names MultiSigValidator directly, which must be refused.
 PROBE_SCENARIOS = {
-    ("SN", "11", False, False, False), ("SN", "11", True, False, False),
-    ("SS", "11", False, False, False), ("SS", "11", True, False, False),
-    ("SSN", "110", False, False, False), ("SSN", "101", False, False, False),
-    ("SSN", "011", False, False, False), ("SSN", "111", False, False, False),
-    ("SSN", "111", False, True, False), ("SSN", "111", True, False, False),
-    ("SSN", "110", True, False, False), ("SSN", "101", True, False, False),
-    ("SSN", "011", True, False, False), ("SSS", "111", True, True, False),
-    ("SSS", "111", True, False, False), ("SSS", "110", True, False, False),
-    ("SSN", "100", False, False, False), ("SSN", "111", False, False, True),
+    ("S", "ok", False), ("S", "ok", True), ("S", "badSignature", False), ("S", "malformed", False),
+    ("S", "wrongMethod", False), ("S", "expired", False), ("S", "overCap", False),
+    ("S", "expiredDeadline", False), ("S", "staleGeneration", False),
+    ("N", "ok", False), ("N", "ok", True), ("N", "quorumMissing", False), ("N", "unconfigured", False),
+    ("M", "directRoute", False),
 }
+PROBE_VALIDATOR_IDS = {"S": "1", "N": "2", "M": "3"}
+# One rejected operation per admission boundary; everything else is refused by the validator callback.
+PROBE_REJECTIONS = {"expiredDeadline": "SA_DEADLINE_EXPIRED", "staleGeneration": "SA_CREDENTIAL_STALE"}
+PROBE_TIMESTAMP = 1468595302000
+PROBE_DAY = 86400000
 PROBE_PRICING = {"executionFeeFactor": 30, "storagePriceDatoshi": 100000,
                  "globalVerificationLimitDatoshi": 150000000,
                  "internalFeeScale": "10000000"}
-PROBE_DOMAIN = "95f9b24ea3b055e8bd3bce0bf24c6ec31b68689ad320de2adef18b0719f6f528"
+# SHA-256 of the SignerDomain prefix ‖ 0x02 over the compressed P-256 generator point.
+PROBE_DOMAIN = "63eb71f76d80b691777492f0c001c6609b7b14759885981d2ff81c358e8989e8"
+PROBE_CONTROLS = {"same-key-domain-commitment": {False, True}, "instance-isolation-required": {None}}
+# NativeContract.SmartAccount.Hash of the pinned core; the nonce namespace digest binds it.
+PROBE_CORE = "0x398dc3f0227d7efac5533ed5ce9937390c158084"
 
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def u64be(value):
+    return int(value).to_bytes(8, "big")
+
+
+def derived_channel(account_id, validator_id, generation):
+    """The §6 nonce channel: bytes 8..31 of the namespace digest with the top bit clear."""
+    account = bytes.fromhex(account_id[2:])[::-1]
+    core = bytes.fromhex(PROBE_CORE[2:])[::-1]
+    digest = hashlib.sha256(b"\x04" + core + account + u64be(1) + u64be(validator_id) + u64be(generation) + bytes(32)).digest()
+    return int.from_bytes(bytes([digest[8] & 0x7F]) + digest[9:], "big")
 
 
 def require(condition, message):
@@ -174,89 +198,122 @@ def parse_probe_output(output):
             value, _ = decoder.raw_decode(output[match.start():])
         except json.JSONDecodeError:
             continue
-        if isinstance(value, dict) and value.get("schema") == "smartaccount-native-multisig-probe/v1":
+        if isinstance(value, dict) and value.get("schema") == PROBE_SCHEMA:
             candidates.append(value)
     require(len(candidates) == 1, "Probe must return exactly one structured receipt")
     return candidates[0]
+
+
+def expected_scenario(route, name, maximum):
+    """Measured inputs and the v4 outcome of one scenario, derived from its identity alone."""
+    approved = name == "ok"
+    rejection = None if approved else PROBE_REJECTIONS.get(name, "SA_VALIDATION_REJECTED")
+    if approved:
+        phases = ["validateUserOp", "onUserOpComplete"]
+    elif rejection == "SA_VALIDATION_REJECTED":
+        phases = ["validateUserOp"]
+    else:
+        phases = []
+    session_signature = 64 if name == "malformed" else 96
+    return {
+        "validatorId": PROBE_VALIDATOR_IDS[route],
+        "credentialGeneration": "2" if name == "staleGeneration" else "1",
+        "descriptionBytes": 128 if maximum else 16,
+        # 2^255 - 1: the largest positive VM Integer, the SDK's PUSHINT256 ceiling.
+        "amount": str(2 ** 255 - 1) if maximum else "1000000",
+        "dataLength": 0,
+        "methodBytes": 7 if name == "wrongMethod" else 8,
+        "timestamp": str(PROBE_TIMESTAMP + (2 * PROBE_DAY if name == "expired" else 0)),
+        "priorSpent": "0",
+        "signatureBytes": session_signature if route == "S" else 64 if route == "M" else 1,
+        "argumentDepth": 1,
+    }, approved, rejection, phases
 
 
 def validate_probe_cases(receipt):
     """Require the reviewed matrix and measured outcome, including negative cases."""
     require(receipt.get("pricing") == PROBE_PRICING, "Probe pricing differs from the reviewed measurement conditions")
     cases = receipt.get("cases")
-    require(isinstance(cases, list) and len(cases) == len(PROBE_SCENARIOS) + 2, "Native VM scenario matrix is incomplete or contains unknown cases")
-    seen, aliases = set(), set()
+    require(isinstance(cases, list) and len(cases) == len(PROBE_SCENARIOS) + sum(len(v) for v in PROBE_CONTROLS.values()), "Native VM scenario matrix is incomplete or contains unknown cases")
+    seen, controls, accounts = set(), {label: set() for label in PROBE_CONTROLS}, set()
     for case in cases:
         require(isinstance(case, dict), "Probe case must be an object")
         if "label" in case:
-            require(case["label"] == "session-native-same-key-rejected" and type(case.get("uncompressed")) is bool, "Unknown signer-alias scenario")
-            encoding = case["uncompressed"]
-            require(encoding not in aliases, "Duplicate signer-alias scenario")
-            aliases.add(encoding)
-            require(all(case.get(key) is True for key in ("configurationRollback", "invalidPointRollback", "revocationClearsDomainAndLastUse")), "Signer-alias rejection or rollback did not pass")
-            require(case.get("standardAccount") == "0x7efe7ee0d3e349e085388c351955e5172605de66" and case.get("domain") == PROBE_DOMAIN and case.get("initialLastUseHex") == "", "Signer-alias vector or initial policy state differs")
+            label = case["label"]
+            require(label in PROBE_CONTROLS, "Unknown semantic control")
+            key = case.get("uncompressed") if label == "same-key-domain-commitment" else None
+            require(type(key) is bool if key is not None else True, "Signer-alias scenario must be an exact Boolean")
+            require(key not in controls[label], "Duplicate semantic control")
+            controls[label].add(key)
+            if label == "same-key-domain-commitment":
+                # One P-256 key, compressed or not, must commit to the same canonical domain across a
+                # SessionKeyValidator and a MultiSigValidator instance. The member digest is recomputed
+                # from its §5 preimage for module 2 at generation 1.
+                require(case.get("sessionModuleId") == 1 and case.get("memberModuleId") == 2, "Signer-alias instance ids differ")
+                require(case.get("domain") == PROBE_DOMAIN, "Canonical signer domain differs from the reviewed generator-key vector")
+                vector = sha256_bytes(b"operation digest vector")
+                expected_member = sha256_bytes(b"NeoSmartAccount/ThresholdMember" + b"\x04" + bytes.fromhex(vector) + u64be(2) + u64be(1))
+                require(case.get("memberDigest") == expected_member, "Member digest differs from the independent §5 preimage")
+            else:
+                result = case.get("result")
+                require(isinstance(result, dict) and result.get("state") == "FAULT" and result.get("notifications") == 0
+                        and result.get("error") == "SA_MODULE_INSTANCE_ISOLATION_REQUIRED" and type(result.get("gas")) is int and result["gas"] > 0,
+                        "A second non-isolated NeoWitnessValidator instance must be refused")
+                require(case.get("accountPersisted") is False, "Refused registration must not persist the account")
             continue
-        require(all(type(case.get(key)) is bool for key in ("Maximum", "BadSignature", "Malformed")), "Scenario selectors must be exact Booleans")
-        require(type(case.get("Roster")) is str and type(case.get("Slots")) is str, "Scenario identity must be strings")
-        identity = tuple(case.get(key) for key in ("Roster", "Slots", "Maximum", "BadSignature", "Malformed"))
+        scenario = case.get("scenario")
+        require(isinstance(scenario, dict) and all(type(scenario.get(key)) is str for key in ("route", "name"))
+                and type(scenario.get("maximum")) is bool, "Scenario identity must be two strings and an exact Boolean")
+        route, name, maximum = scenario["route"], scenario["name"], scenario["maximum"]
+        identity = (route, name, maximum)
         require(identity in PROBE_SCENARIOS and identity not in seen, "Unknown or duplicate execution scenario")
         seen.add(identity)
-        roster, slots, maximum, bad_signature, malformed = identity
-        deep = roster == "SSS" and maximum and not bad_signature
-        grow_spent = roster == "SSN" and slots == "111" and maximum
-        signature_bytes = 2 + sum(1 if slot == "0" else 3 if malformed and i == len(roster) - 1 else 66 if kind == "S" else 2
-                                  for i, (kind, slot) in enumerate(zip(roster, slots)))
-        # The 4096-byte args envelope contains 84 fixed bytes (two Hash160s,
-        # one 32-byte positive Integer and byte-string framing); depth 8 adds
-        # seven two-byte Array wrappers. Check measured inputs, not Maximum alone.
-        measurements = {
-            "descriptionBytes": 128 if maximum else 16,
-            "amount": str(2 ** 255 - (2 if grow_spent else 1)) if maximum else "1000000",
-            "dataLength": (3998 if deep else 4012) if maximum else 0,
-            "argumentDepth": 8 if deep else 1,
-            "methodBytes": 128 if roster == "SSS" and slots == "110" else 8,
-            "priorSpent": "1" if grow_spent else "0",
-            "signatureBytes": 1024 if grow_spent else signature_bytes,
-            "timestamp": str(2 ** 64 - 1 - (24 - len(roster)) * 86400000) if maximum else str(1468595302000 + (len(roster) + 1) * 86400000),
-            "lastUsePostRollbackNegativeControls": 4 if roster == "SN" and not maximum else 0,
-            "canonicalDomain": PROBE_DOMAIN,
-        }
-        require(all(type(case.get(key)) is type(value) and case[key] == value for key, value in measurements.items()), "Probe measured inputs or negative-control coverage differ from the scenario")
-        expected = not case["Malformed"] and case["Slots"].count("1") >= 2
-        state = "HALT" if expected else "FAULT"
+        measurements, approved, rejection, names = expected_scenario(route, name, maximum)
+        require(all(type(scenario.get(key)) is type(value) and scenario[key] == value for key, value in measurements.items())
+                and set(scenario) == {"route", "name", "maximum", *measurements}, "Probe measured inputs differ from the scenario")
+        account_id = case.get("accountId")
+        require(isinstance(account_id, str) and re.fullmatch(r"0x[0-9a-f]{40}", account_id) is not None, "Probe account id is malformed")
+        accounts.add(account_id)
         result, verification = case.get("result"), case.get("verification")
         require(isinstance(result, dict) and isinstance(verification, dict), "Probe omitted trigger results")
+        state = "HALT" if approved else "FAULT"
         require(result.get("state") == state, "Probe execution outcome differs from the expected approval")
         require(type(result.get("gas")) is int and 0 < result["gas"], "Probe execution fee is absent")
-        require(type(result.get("notifications")) is int and result["notifications"] == (1 if expected else 0), "Probe target notification outcome differs")
-        # Under the Verification trigger the native core answers admissibility only: every well formed operation
-        # of an active account is accepted and no credential is verified there. Credentials are verified once,
-        # by executeUserOp, whose outcome is the execution row above.
-        require(verification.get("state") == "HALT" and verification.get("authorized") is True, "Verification did not answer admissible for the well formed operation")
-        require(type(verification.get("gasConsumedDatoshi")) is int and 0 < verification["gasConsumedDatoshi"] <= PROBE_PRICING["globalVerificationLimitDatoshi"], "Verification exceeds the platform cap")
-        require(verification.get("gasLimitDatoshi") == PROBE_PRICING["globalVerificationLimitDatoshi"], "Verification gas limit differs from the platform cap")
-        require(type(verification.get("resultCount")) is int and verification["resultCount"] == 1
-                and verification.get("resultType") == "Boolean" and verification.get("booleanResult") is True,
-                "Verification HALT must return exactly one Boolean true")
-        require(verification.get("exception") is None, "Verification carries a VM failure")
-        if expected:
+        require(result.get("notifications") == (2 if approved else 0), "Execution must emit NonceChannelOpened + UserOpExecuted on success and nothing on rejection")
+        if approved:
             require(result.get("error") is None, "Successful scenario contains a VM failure")
         else:
-            reason = "Invalid child signature type" if case["Malformed"] else "Verifier rejected signature"
-            require(isinstance(result.get("error"), str) and reason in result["error"], "Negative scenario failed for an unrelated reason")
+            require(result.get("error") == rejection, "Negative scenario failed for an unrelated reason")
+        # Under the Verification trigger the core answers admissibility only: every in-deadline
+        # operation of an active account is accepted and no credential is verified there. Credentials
+        # are verified once, by executeUserOp, whose outcome is the execution row above.
+        admissible = name != "expiredDeadline"
+        if admissible:
+            require(verification.get("state") == "HALT" and verification.get("authorized") is True, "Verification did not answer admissible for the in-deadline operation")
+            require(type(verification.get("gasConsumedDatoshi")) is int and 0 < verification["gasConsumedDatoshi"] <= PROBE_PRICING["globalVerificationLimitDatoshi"], "Verification exceeds the platform cap")
+            require(type(verification.get("resultCount")) is int and verification["resultCount"] == 1
+                    and verification.get("resultType") == "Boolean" and verification.get("booleanResult") is True
+                    and verification.get("exception") is None, "Verification HALT must return exactly one Boolean true")
+        else:
+            require(verification.get("state") == "FAULT" and verification.get("authorized") is False and verification.get("resultCount") == 0
+                    and verification.get("booleanResult") is None and isinstance(verification.get("exception"), str),
+                    "An expired deadline must fault verification")
+        require(verification.get("gasLimitDatoshi") == PROBE_PRICING["globalVerificationLimitDatoshi"], "Verification gas limit differs from the platform cap")
         phases = case.get("phases")
-        names = ["validateCompositeSignature", "postExecuteComposite"] if expected else ["validateCompositeSignature"]
         require(isinstance(phases, list) and [p.get("phase") if isinstance(p, dict) else None for p in phases] == names, "Probe callback phases are absent, duplicated or incorrect")
         for phase in phases:
             # A callback's consumption is the delta of the engine's own fee counter. The declared system fee of
             # the transaction is its only bound, so there is no per-callback limit to report against.
             consumed = phase.get("consumedDatoshi")
             require(isinstance(consumed, str) and re.fullmatch(r"0|[1-9][0-9]*", consumed) is not None, "Callback measurements must be canonical nonnegative integers")
-    require(seen == PROBE_SCENARIOS and aliases == {False, True}, "Probe omitted a required execution or signer-alias scenario")
+    require(seen == PROBE_SCENARIOS and controls == PROBE_CONTROLS, "Probe omitted a required execution or semantic scenario")
+    require(len(accounts) == 1, "Every scenario must register the same reviewed custody and salt identity")
+    return accounts.pop()
 
 
 def validate_probe(receipt, runtime, modules, probe_sources):
-    require(receipt.get("schema") == "smartaccount-native-multisig-probe/v1" and receipt.get("status") == "PASS", "Native VM probe did not pass")
+    require(receipt.get("schema") == PROBE_SCHEMA and receipt.get("status") == "PASS", "Native VM probe did not pass")
+    require(receipt.get("coreHash") == PROBE_CORE, "Probe ran against a different native SmartAccount core")
     require(receipt.get("publicNetworksTouched") is False, "Unexpected probe network mode")
     validate_probe_cases(receipt)
     require(receipt.get("probeSourceHashes") == probe_sources, "Executed probe source differs from the reviewed source")

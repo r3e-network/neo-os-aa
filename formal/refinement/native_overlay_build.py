@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from native_profile_ci import SDK, install_locks, pin_sdk, snapshot_core
 
-CORE = "e7fcc132f6546c55ad7342f26d69081a71357be5"
+CORE = "305fc97b04a2b3f2a0a9792028ac442e22925960"
 PROJECT = Path("contracts/native/Neo.csproj")
 BUNDLE = Path("scripts/native-profile-core-locks.json")
 LIBRARIES = ("Neo.dll", "Neo.Extensions.dll", "Neo.IO.dll", "Neo.Json.dll")
