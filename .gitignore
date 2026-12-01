@@ -117,7 +117,6 @@ docs/TESTNET_VALIDATION_SUMMARY.md
 docs/reports/
 !docs/reports/
 docs/reports/*
-!docs/reports/sa-formal-gate-20261031.json
 !docs/reports/sa-native-validator-benchmark-20261130.json
 # The 2026-12-01 fee-scenario receipt: SA-MODULE-PROTOCOL §11.2 cites it as the
 # committed evidence of the measured-cost table, so the receipt and its README
@@ -126,22 +125,3 @@ docs/reports/*
 docs/reports/sa-fee-scenarios-20261201/*
 !docs/reports/sa-fee-scenarios-20261201/receipt.json
 !docs/reports/sa-fee-scenarios-20261201/README.md
-# The 2026-11-24 current-profile evidence set: 591 tracked files in the ten
-# extensions listed here. Only those extensions are versioned; a key, build
-# output or local note that a run leaves in this directory stays local-only.
-!docs/reports/smartaccount-current-20261124/
-docs/reports/smartaccount-current-20261124/**
-!docs/reports/smartaccount-current-20261124/**/
-!docs/reports/smartaccount-current-20261124/**/*.cs
-!docs/reports/smartaccount-current-20261124/**/*.gz
-!docs/reports/smartaccount-current-20261124/**/*.json
-!docs/reports/smartaccount-current-20261124/**/*.log
-!docs/reports/smartaccount-current-20261124/**/*.md
-!docs/reports/smartaccount-current-20261124/**/*.nef
-!docs/reports/smartaccount-current-20261124/**/*.trx
-!docs/reports/smartaccount-current-20261124/**/*.txt
-!docs/reports/smartaccount-current-20261124/**/*.v
-!docs/reports/smartaccount-current-20261124/**/*.zip
-# Build output is never evidence, whatever its extension.
-docs/reports/smartaccount-current-20261124/**/[Bb]in/
-docs/reports/smartaccount-current-20261124/**/[Oo]bj/

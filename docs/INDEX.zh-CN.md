@@ -24,7 +24,7 @@
 
 | 覆盖情况 | 涉及文档 | 说明 |
 | --- | --- | --- |
-| 双语（EN + `.zh-CN.md`） | 六本读者书、本索引、根 README、模块协议书与四份原生 proposals（[SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH](proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.zh-CN.md)、[SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.zh-CN.md)、[SMARTACCOUNT-NATIVE-MULTISIG](proposals/SMARTACCOUNT-NATIVE-MULTISIG.zh-CN.md)、[SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md)） | 13 对；只有模块协议书有英文独有章节（末尾两章） |
+| 双语（EN + `.zh-CN.md`） | 六本读者书、本索引、根 README、模块协议书与两份原生 proposals（[SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.zh-CN.md)、[SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md)） | 11 对；只有模块协议书有英文独有章节（末尾两章） |
 | 仅英文 | 下方“当前协议”一节列出的 [proposals/](proposals/) 下的 NEP 草案与机器可读文件、[验证书](engineering/VERIFICATION-AND-GATES.md) 与 [Morpheus 注册表记录](engineering/MORPHEUS-REGISTRY.md) | NEP 草案面向 Neo 流程，以英文撰写；机器可读文件没有可翻译的正文 |
 | 仅中文 | [SA-SPEC.zh-CN.md](SA-SPEC.zh-CN.md)、[SMARTACCOUNT-MODULE-NEPS.zh-CN.md](proposals/SMARTACCOUNT-MODULE-NEPS.zh-CN.md) 与 [NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | 协议规范、模块 NEP 导读与密码学 NEP 草案的中文阅读版 |
 
@@ -41,7 +41,7 @@
 | 模块 NEP 草案 | [nep-smartaccount-module-interface.mediawiki](proposals/nep-smartaccount-module-interface.mediawiki) · [nep-smartaccount-module-profiles.mediawiki](proposals/nep-smartaccount-module-profiles.mediawiki) | 公共模块接口与具名模块档案 |
 | 密码学 NEP 草案 | [nep-cryptolib-post-quantum.mediawiki](proposals/nep-cryptolib-post-quantum.mediawiki) · [中文阅读版](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | `CryptoLib` 的两个后量子验签方法、交易见证容量、硬分叉门控与定价（草案，未实现） |
 | 编译后的模块 ABI | [smartaccount-module-abis.md](proposals/smartaccount-module-abis.md) · [smartaccount-named-module-interfaces.json](proposals/smartaccount-named-module-interfaces.json) · [smartaccount-module-profile.schema.json](proposals/smartaccount-module-profile.schema.json) | 编译后的模块回调 ABI、具名接口与档案 schema |
-| 原生设计说明 | [SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH](proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.zh-CN.md) · [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.zh-CN.md) · [SMARTACCOUNT-NATIVE-MULTISIG](proposals/SMARTACCOUNT-NATIVE-MULTISIG.zh-CN.md) · [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md) | 权限代次、模块档案、多签托管与后量子设计（未实现）；四份均有 `.zh-CN.md` 对照 |
+| 原生设计说明 | [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.zh-CN.md) · [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md) | 模块打包与后量子设计（未实现）；两份均有 `.zh-CN.md` 对照 |
 | 评审地图 | [SMARTACCOUNT-ISSUE-242-CONFORMANCE.md](proposals/SMARTACCOUNT-ISSUE-242-CONFORMANCE.md) | 把[原生 SmartAccount 讨论](https://github.com/neo-project/proposals/issues/242)的每个评审领域映射到规则与证据；不记录上游是否接受 |
 
 ## 工程师与验证
@@ -53,10 +53,9 @@
 
 ## 证据回执
 
-`docs/reports/` 存放带日期的机器回执。回执只对它指名的提交、工件与运行时构成证据，从来不是对当前工作树的陈述。留存的每份回执都有脚本读取：
+`docs/reports/` 存放带日期的机器回执。回执只对它指名的提交、工件与运行时构成证据，从来不是对当前工作树的陈述。留存的每份回执都有脚本或引用它的规范文档读取：
 
 | 回执 | 读取方 | 覆盖内容 |
 | --- | --- | --- |
-| [sa-formal-gate-20261031.json](reports/sa-formal-gate-20261031.json) | `formal/test_verify.py` | 它所指名那次运行的 Coq 门禁与变异集 |
 | [sa-native-validator-benchmark-20261130.json](reports/sa-native-validator-benchmark-20261130.json) | `.github/workflows/native-profile.yml`、`scripts/test_native_profile_ci.py`、`scripts/test_native_budget_benchmark.py` | 当前 v4 SessionKey/NeoWitness/MultiSig 验证器路由矩阵及其语义对照，以及核心 `305fc97b` 的本地固定快照基准 |
-| [smartaccount-current-20261124/](reports/smartaccount-current-20261124/) | `formal/refinement/` | 2026-11-24 工作树的本地验收回执 |
+| [sa-fee-scenarios-20261201/](reports/sa-fee-scenarios-20261201/) | `docs/SA-MODULE-PROTOCOL.zh-CN.md` §11.2 | 九行成本表背后的实测执行引擎、网络费与签名尺寸回执 |

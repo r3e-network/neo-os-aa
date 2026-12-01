@@ -22,32 +22,6 @@ class VerificationGateTests(unittest.TestCase):
         self.assertNotEqual(verify.coq_mutation_label('NativeAuthorityEpoch.v', 'recovery-retains-verifier'),
                             verify.coq_mutation_label('CustomRecovery.v', 'recovery-retains-verifier'))
 
-    def test_archived_custom_receipt_is_tracked_and_source_bound(self):
-        # c7fd0a1 archived these bytes; 9f6819c renamed the file without changing it.
-        # These assertions validate the October archive, not the current native kernel.
-        receipt_path = verify.ROOT.parent / 'docs/reports/sa-formal-gate-20261031.json'
-        self.assertTrue(receipt_path.exists())
-        # The committed form is LF; a core.autocrlf=true checkout materialises CRLF.
-        # Hash the LF-normalized bytes, the same digest convention verify.content_digest
-        # uses for the source pins.
-        self.assertEqual(
-            '0e4d67450a326c318f971ddd7c31c6c5383fe097d5aa9a33ef48b2e814088198',
-            hashlib.sha256(receipt_path.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
-        )
-        receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
-        self.assertTrue(receipt['modelChecksPassed'])
-        self.assertFalse(receipt['implementationVerified'])
-        self.assertIn('coq/OrdinaryGovernance.v', receipt['modelProfiles'])
-        self.assertEqual(['v3', 'platform'], receipt['modelProfiles']['coq/OrdinaryGovernance.v'])
-        self.assertEqual(29, len(receipt['coqDeclarations']))
-        self.assertEqual(554, sum(receipt['coqDeclarations'].values()))
-        self.assertEqual(311, sum(len(names) for names in receipt['coqMutationsRejected'].values()))
-        self.assertEqual(4, len(receipt['tlcMutationsRejected']))
-        self.assertEqual(61460, receipt['tlc']['distinct'])
-        self.assertEqual(7, receipt['smt']['obligations'])
-        self.assertEqual(7, receipt['smt']['controls'])
-        self.assertEqual(311, len(receipt['nativeCoreSourceSha256']))
-
     def test_native_composite_phase_model_is_registered(self):
         self.assertIn('coq/NativeCompositePhase.v', verify.ARTIFACTS)
         model = (verify.ROOT / 'coq/NativeCompositePhase.v').read_text(encoding='utf-8')

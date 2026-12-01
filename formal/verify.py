@@ -127,8 +127,6 @@ SOURCE_FILES.update({"Directory.Build.props", "nuget.config", "contracts/neo-pla
                      "scripts/verify_repo.sh", "scripts/check_neo_platform_packages.mjs",
                      "formal/verify.py", "formal/verify-in-docker.sh", "formal/Dockerfile",
                      "docs/proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md",
-                     "docs/proposals/SMARTACCOUNT-NATIVE-MULTISIG.md",
-                     "docs/proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.md",
                      "docs/proposals/validate-native-smartaccount-profile.py"})
 for _module in ("NeoWitnessValidator", "SessionKeyValidator", "MultiSigValidator", "WhitelistHook", "DailyLimitHook", "TokenRestrictedHook"):
     SOURCE_FILES.add(f"contracts/plugins/native-profile/{_module}.Native.csproj")

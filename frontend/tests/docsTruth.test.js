@@ -1262,12 +1262,14 @@ function digestReportInventoryAllowances() {
     // neo-os-aa) and the eight mirrored native-core SmartAccount pins regenerated through that
     // script (comment-only header change). No key was added or removed, so the count stays 359
     // and the full-text hash moved.
+    // Pruned 2026-12-01 in the legacy-artifact cleanup: the expired SMARTACCOUNT-NATIVE-MULTISIG
+    // and SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH proposal inputs left the roster with the retired
+    // ABI-2-era storage-key scheme and historical composite-verifier design they froze, and
+    // formal/verify.py dropped the same two paths from SOURCE_FILES. Both edits are outside the
+    // reviewed class, so the count stays 359 and only the full-text hash moved.
     entry('sa-formal-source-lock-content-digests',
       'formal/source-lock.json', 359,
-      '08cc670e4ae561cc852172655e43a5b53e465d42176063a0b4723dbf8d256565'),
-    entry('sa-formal-gate-20261031-content-digests',
-      'docs/reports/sa-formal-gate-20261031.json', 347,
-      '0e4d67450a326c318f971ddd7c31c6c5383fe097d5aa9a33ef48b2e814088198'),
+      '9da8329ab1e58e210e093ce482d8bd6794281615f9db985a7d59dc593c279c8a'),
     // The 2026-11-30 v4 validator benchmark receipt: the six packaged validator NEF and manifest
     // digests, the five loaded Neo assembly digests and the three probe source digests (14 lines).
     entry('sa-native-validator-benchmark-20261130-content-digests',
@@ -1296,7 +1298,6 @@ const CU231_CLASSIFIED = new Map([
   // 2026-11-30 (SA protocol audit): measured again on the re-pinned lock bytes with the
   // canonical control scan: 17 findings, unchanged, because no key name moved.
   ['formal/source-lock.json', 17],
-  ['docs/reports/sa-formal-gate-20261031.json', 18],
   // 2026-11-30 v4 validator benchmark receipt: generic-api-key reports the SessionKeyValidator.nef
   // entry (the artifact name carries the rule's keyword); the other 13 digest lines carry none.
   ['docs/reports/sa-native-validator-benchmark-20261130.json', 1],
@@ -3108,10 +3109,12 @@ test('bilingual books: every Chinese counterpart carries the H2/H3 chapters of i
     && exists(file.replace(/\.zh-CN\.md$/, '.md')))
     .map((file) => [file.replace(/\.zh-CN\.md$/, '.md'), file]);
   pairs.push(['README.md', 'README.zh-CN.md']);
-  // The guard is only meaningful if it reads the books INDEX.md declares as the 13 bilingual pairs
+  // The guard is only meaningful if it reads the books INDEX.md declares as the 11 bilingual pairs
   // (the count moved 12 -> 11 when the native-profile draft proposal and its translation left,
-  // 11 -> 12 with the post-quantum design proposal, 12 -> 13 with the post-quantum whitepaper).
-  assert.equal(pairs.length, 13, `the bilingual pair count changed: ${pairs.map(([en]) => en).join(', ')}`);
+  // 11 -> 12 with the post-quantum design proposal, 12 -> 13 with the post-quantum whitepaper,
+  // 13 -> 11 when the expired multisig and authority-epoch proposal notes and their
+  // translations left in the 2026-12-01 legacy cleanup).
+  assert.equal(pairs.length, 11, `the bilingual pair count changed: ${pairs.map(([en]) => en).join(', ')}`);
   for (const [english, chinese] of pairs) {
     const expected = withoutEnglishOnlyChapters(
       headingSequence(read(english)), HEADING_PARITY_EXCEPTIONS.get(english) ?? [], english);

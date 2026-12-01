@@ -376,7 +376,7 @@ dispatch，不拥有任何 token ledger，也不在 dispatch 目标调用之外�
 | --- | --- | --- | --- |
 | 规范 / 约定 | 本文件、[IDL](proposals/smartaccount-v4.1.idl.json)、[SA-MODULE-PROTOCOL.zh-CN.md](SA-MODULE-PROTOCOL.zh-CN.md) | 字节布局、ABI、模块行为与接口约定 | 不是实现证明 |
 | 精化与证明 | [engineering/VERIFICATION-AND-GATES.md](engineering/VERIFICATION-AND-GATES.md)（SA 形式化验证章）、[SA-NATIVE-OPEN-BOUNDARIES.json](SA-NATIVE-OPEN-BOUNDARIES.json) | 某段源码在多大范围被参考模型覆盖、哪些边界仍未覆盖 | 不是完整 NeoVM 精化或密码学证明 |
-| 门禁与回执 | `engineering/VERIFICATION-AND-GATES.md`（SA 可复现构建章）、`docs/reports/sa-formal-gate-20261031.json`、`docs/reports/smartaccount-current-20261124/` | 哪些门禁在跑、复现构建钉住什么、各自依据哪份回执 | 不是公共网络部署证明 |
+| 门禁与回执 | `engineering/VERIFICATION-AND-GATES.md`（SA 可复现构建章）、`docs/reports/sa-native-validator-benchmark-20261130.json`、`docs/reports/sa-fee-scenarios-20261201/` | 哪些门禁在跑、复现构建钉住什么、各自依据哪份回执 | 不是公共网络部署证明 |
 
 ### 17.2 建议阅读顺序
 

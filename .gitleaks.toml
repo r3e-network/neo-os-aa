@@ -72,22 +72,6 @@ regexes = ['''^[[:space:]]*"[A-Za-z0-9._/-]+\.(cs|csproj|json|nef|dll|props|targ
 [[allowlists]]
 
 description = """\
-Generated 2026-10-31 formal-gate receipt. Its source, model and artifact maps associate \
-repository-relative file names with SHA-256 content digests. generic-api-key reports 18 members \
-because names such as SessionKeyVerifier contain the rule's keyword; every reported value is a \
-64-character lower-case digest of a public file, not a credential. The allowance admits only a \
-file-shaped member name mapped to that digest width, and the reviewed inventory pins the matched \
-line count and the receipt SHA-256.\
-"""
-targetRules = ["generic-api-key"]
-condition = "AND"
-paths = ['''^docs/reports/sa-formal-gate-20261031\.json$''']
-regexTarget = "line"
-regexes = ['''^[[:space:]]*"[A-Za-z0-9._/-]+\.(cs|csproj|json|nef|dll|props|targets)": "[0-9a-f]{64}",?[[:space:]]*$''']
-
-[[allowlists]]
-
-description = """\
 Native v4 validator benchmark receipt (2026-11-30). Its artifact map names each packaged \
 SessionKeyValidator / NeoWitnessValidator / MultiSigValidator NEF and manifest and records \
 the SHA-256 of the produced file; generic-api-key reports the SessionKeyValidator entry \

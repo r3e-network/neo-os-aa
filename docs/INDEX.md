@@ -35,7 +35,7 @@ guide", exist in English only. The root README is also bilingual. A guard in
 
 | Coverage | Documents | Note |
 | --- | --- | --- |
-| Bilingual (EN + `.zh-CN.md`) | The six reader books, this index, the root README, the module protocol book and four native proposals ([SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH](proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.md), [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md), [SMARTACCOUNT-NATIVE-MULTISIG](proposals/SMARTACCOUNT-NATIVE-MULTISIG.md), [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md)) | 13 pairs; only the module protocol book has English-only chapters (its last two) |
+| Bilingual (EN + `.zh-CN.md`) | The six reader books, this index, the root README, the module protocol book and two native proposals ([SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md), [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md)) | 11 pairs; only the module protocol book has English-only chapters (its last two) |
 | English only | The NEP drafts and machine-readable files under [proposals/](proposals/) listed in "Current protocol" below, the [verification book](engineering/VERIFICATION-AND-GATES.md) and the [Morpheus registry record](engineering/MORPHEUS-REGISTRY.md) | NEP drafts are written for the Neo pipeline, which reads English; machine-readable files have no prose to translate |
 | Chinese only | [SA-SPEC.zh-CN.md](SA-SPEC.zh-CN.md), [SMARTACCOUNT-MODULE-NEPS.zh-CN.md](proposals/SMARTACCOUNT-MODULE-NEPS.zh-CN.md) and [NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | The specification, the module-NEP reading guide and the Chinese reading copy of the Crypto NEP draft |
 
@@ -52,7 +52,7 @@ There is one protocol and it is unpublished: nothing has been deployed to a publ
 | Module NEP drafts | [nep-smartaccount-module-interface.mediawiki](proposals/nep-smartaccount-module-interface.mediawiki) · [nep-smartaccount-module-profiles.mediawiki](proposals/nep-smartaccount-module-profiles.mediawiki) | The common module interface and the named module profiles |
 | Crypto NEP draft | [nep-cryptolib-post-quantum.mediawiki](proposals/nep-cryptolib-post-quantum.mediawiki) · [中文阅读版](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | The two `CryptoLib` post-quantum verification methods, the transaction witness capacity, their hard-fork gate and price (draft, not implemented) |
 | Compiled module ABI | [smartaccount-module-abis.md](proposals/smartaccount-module-abis.md) · [smartaccount-named-module-interfaces.json](proposals/smartaccount-named-module-interfaces.json) · [smartaccount-module-profile.schema.json](proposals/smartaccount-module-profile.schema.json) | The module callback ABI as compiled, the named interfaces and the profile schema |
-| Native design notes | [SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH](proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.md) · [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md) · [SMARTACCOUNT-NATIVE-MULTISIG](proposals/SMARTACCOUNT-NATIVE-MULTISIG.md) · [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md) | Authority epochs, module profiles, multisig custody and the post-quantum design (not implemented); each has a `.zh-CN.md` counterpart |
+| Native design notes | [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md) · [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md) | Module packaging and the post-quantum design (not implemented); each has a `.zh-CN.md` counterpart |
 | Review map | [SMARTACCOUNT-ISSUE-242-CONFORMANCE.md](proposals/SMARTACCOUNT-ISSUE-242-CONFORMANCE.md) | Maps each review area of the [native SmartAccount discussion](https://github.com/neo-project/proposals/issues/242) to its rule and its evidence; it records no upstream acceptance |
 
 ## Engineers and verification
@@ -66,10 +66,10 @@ There is one protocol and it is unpublished: nothing has been deployed to a publ
 
 `docs/reports/` holds dated machine receipts. A receipt is evidence only for
 the commit, artifacts and runtime it names; it is never a statement about the
-current tree. Each remaining receipt is read by a script:
+current tree. Each remaining receipt is read by a script or by the normative
+document that cites it:
 
 | Receipt | Read by | Covers |
 | --- | --- | --- |
-| [sa-formal-gate-20261031.json](reports/sa-formal-gate-20261031.json) | `formal/test_verify.py` | The Coq gate and mutation set of the run it names |
 | [sa-native-validator-benchmark-20261130.json](reports/sa-native-validator-benchmark-20261130.json) | `.github/workflows/native-profile.yml`, `scripts/test_native_profile_ci.py`, `scripts/test_native_budget_benchmark.py` | The current v4 SessionKey/NeoWitness/MultiSig validator route matrix, its semantic controls and the local fixed-snapshot benchmark of core 305fc97b |
-| [smartaccount-current-20261124/](reports/smartaccount-current-20261124/) | `formal/refinement/` | The local acceptance receipts of the 2026-11-24 tree |
+| [sa-fee-scenarios-20261201/](reports/sa-fee-scenarios-20261201/) | `docs/SA-MODULE-PROTOCOL.md` §11.2 | The measured execution-engine, network-fee and signed-size receipt behind the nine-row cost table |
