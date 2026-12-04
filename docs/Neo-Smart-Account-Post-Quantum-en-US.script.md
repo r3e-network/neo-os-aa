@@ -7,7 +7,7 @@ Companion deck: `Neo-Smart-Account-Post-Quantum-en-US.pptx` (16 pages, 16:9). Th
 - **About 19 minutes**: for security architects, core developers and auditors.
 - Notes are organized per page; page numbers match the deck footer; suggested seconds are in parentheses.
 - This deck has no animation clicks: one page turn per page.
-- This is a design; apart from the measured numbers nothing is implemented. Baseline: `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`, `docs/SA-POST-QUANTUM.md`; measurements from `.work/pq-gas-probe`. Every number comes from these two documents and the measurements; where other documents disagree, the design note wins.
+- This is a design; apart from the measured ratios nothing is implemented. Baseline: `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`, `docs/SA-POST-QUANTUM.md`; measurements from `.work/pq-gas-probe`. Every number comes from these two documents and the measurements; where other documents disagree, the design note wins. The design carries no prices: the execution fee factor, primitive prices and the verification budget are set by the platform when the work is implemented.
 
 ## Three sentences to remember before starting
 
@@ -19,7 +19,7 @@ Companion deck: `Neo-Smart-Account-Post-Quantum-en-US.pptx` (16 pages, 16:9). Th
 
 ### Page 1 · Cover (about 30 s)
 
-Hello everyone. Today's topic is the Smart Account post-quantum scheme. This is a design: apart from the measured numbers, nothing is implemented yet.
+Hello everyone. Today's topic is the Smart Account post-quantum scheme. This is a design: apart from the measured ratios, nothing is implemented yet.
 
 The scheme fits in one sentence: two changes in the platform, two artifacts at the account layer, and a migration that never changes the address.
 
@@ -27,7 +27,7 @@ The scheme fits in one sentence: two changes in the platform, two artifacts at t
 
 Let me state the scheme in three sentences. First, the SA core never reads the signature field and every policy is a module, so post-quantum needs no new account standard; it is a module plus a primitive.
 
-Second, the platform changes in two places, and that conclusion comes from measurement. On the current core one SHA-256 call costs about two P-256 verifications and a pure-contract hash signature is about ten GAS, so verification must be a native primitive; a witness script holds 1024 bytes and cannot carry a 3309-byte signature, so the witness capacity has to rise with it.
+Second, the platform changes in two places, and that conclusion comes from complexity. On the current core one SHA-256 call is about two P-256 verifications of work, and verifying a pure-contract hash signature takes more than five hundred hash calls, about a thousand P-256 verifications, so verification must be a native primitive; a witness script holds 1024 bytes and cannot carry a 3309-byte signature, so the witness capacity has to rise with it.
 
 Third, migration keeps the address: hybrid first, then custody becomes a post-quantum signature script, then guardians follow. The rest follows that order.
 
@@ -39,11 +39,11 @@ SA authenticates a principal in four places: user operations, the custody witnes
 
 Three things are out of scope: the dBFT validator multisig is a platform matter, state hashing is already hash-based, and SA does not use BLS12-381.
 
-### Page 4 · Measured (about 90 s)
+### Page 4 · Complexity (about 90 s)
 
-This page is the foundation of the whole scheme. Every number is what a transaction is actually charged, with the execution fee factor of 30 applied. CheckSig is 0.0098 GAS; CryptoLib sha256 on a 32-byte input charges 0.0203 GAS, about two CheckSig calls; the verification budget is 1.5 GAS and it is shared by all witnesses of a transaction; the invocation script and the verification script of a witness hold 1024 bytes each.
+This page is the foundation of the whole scheme. One point first: the design stage carries no prices. The execution fee factor, primitive prices and the verification budget are platform parameters, adjustable with the implementation, so this page is about complexity only. One SHA-256 call from the NeoVM is about two CheckSig calls of work, measured; verifying a hash-based signature takes at least five hundred hash calls, about a thousand P-256 verifications at that ratio; and the invocation script and the verification script of a witness hold 1024 bytes each.
 
-Four conclusions follow. A hash signature needs at least five hundred hashes, about ten GAS, almost seven times the verification budget. Pure-NeoVM ML-DSA needs thousands of hashes per Keccak permutation, which is infeasible. A hash-signature module on the validator route has no verification budget and costs ten to fourteen GAS per operation; it is an emergency bridge only.
+Four conclusions follow. The complexity of a hash signature is simply there: a price can be adjusted, that complexity cannot, so verification must be a native primitive. Pure-NeoVM ML-DSA needs thousands of hashes per Keccak permutation, which is infeasible. A hash-signature module on the validator route runs, but every verification is still more than five hundred hash calls, so it is an emergency bridge only.
 
 The fourth is the easiest to miss: even with a native verifier, a 3309-byte signature does not fit a 1024-byte witness, and every custody, guardian and recovery-authority check is a witness. So the platform changes in two places, in one hardfork.
 
@@ -53,17 +53,17 @@ The scheme has five layers. Layer zero is the platform changes: two CryptoLib ve
 
 Layer three is routing: post-quantum accounts take the validator route only. Layer four is the SDK and wallet.
 
-The two columns compare what changes in the platform and at the account layer. The platform changes in those two places only; hash prices, CheckSig, the 1.5 GAS verification budget, the transaction size and address derivation stay. The account layer gains one module and one signature script that needs no deployment; hybrid reuses the existing threshold policy module; the SmartAccount native contract, governance, recovery and time locks are untouched.
+The two columns compare what changes in the platform and at the account layer. The platform changes in those two places only; CheckSig and the existing hash methods, the transaction size and address derivation stay, and prices are out of scope. The account layer gains one module and one signature script that needs no deployment; hybrid reuses the existing threshold policy module; the SmartAccount native contract, governance, recovery and time locks are untouched.
 
 ### Page 6 · Platform changes (about 100 s)
 
 In Neo N3 the native surface for cryptography is the CryptoLib native contract. Its methods can be called by any contract and any verification script, which is exactly what a module and a witness need, so no extra ApplicationEngine interop is required.
 
-Two methods: the ML-DSA-65 verifier, FIPS 204, 1952-byte public key, 3309-byte signature; and the SLH-DSA-SHA2-128s verifier, FIPS 205, 32-byte public key, 7856-byte signature. Both declare a price of 1 shifted left by 17, four times CheckSig; what is charged is that times the execution fee factor, 0.0393 GAS at the default factor 30.
+Two methods: the ML-DSA-65 verifier, FIPS 204, 1952-byte public key, 3309-byte signature; and the SLH-DSA-SHA2-128s verifier, FIPS 205, 32-byte public key, 7856-byte signature. The price of both methods is not fixed in this design; the core sets it together with the existing price table when it implements them.
 
-Witness capacity: for transaction witnesses the invocation script goes from 1024 to 8192 bytes and the verification script from 1024 to 4096 bytes. The 102400-byte transaction limit and the fee per byte do not change, so the largest transaction a node handles is the same and every extra byte is paid for.
+Witness capacity: for transaction witnesses the invocation script goes from 1024 to 8192 bytes and the verification script from 1024 to 4096 bytes. The 102400-byte transaction limit does not change, so the largest transaction a node handles is the same.
 
-Activation goes through a hardfork flag in the verifyWithEd25519 pattern. The price rule is fixed now: after implementation, measure the CPU multiple relative to ECDSA, round up to the next power of two, never below four units. Both methods are covered by NIST ACVP vectors.
+Activation goes through a hardfork flag in the verifyWithEd25519 pattern. Both methods are covered by NIST ACVP vectors.
 
 ### Page 7 · Witness anatomy (about 80 s)
 
@@ -71,7 +71,7 @@ This page turns the second platform change into a picture. A witness is two scri
 
 Read the first bar: today the invocation script holds 1024 bytes, while an ML-DSA signature alone is 3312 bytes; the 2288-byte overflow is exactly why custody cannot become PQ. After the hardfork raises the cap to 8192, ML-DSA leaves 4880 bytes spare and SLH-DSA's 7859 bytes also fit, with 333 bytes to spare. The 4096-byte verification cap is roomier still: the ML-DSA verification script is 2025 bytes.
 
-The last two numbers are bounds: a full witness is 5343 or 7975 bytes, and twelve SLH-DSA witnesses fill the 102400-byte transaction cap; on gas, sixteen ML-DSA witnesses verify for about 0.8 GAS, inside the shared 1.5 GAS. Bytes and gas are two separate budgets; both must hold.
+The last two numbers are bounds: a full witness is 5343 or 7975 bytes, and twelve SLH-DSA witnesses fill the 102400-byte transaction cap. Each witness verifies with one native verification plus one contract call.
 
 ### Page 8 · Signature blob (about 70 s)
 
@@ -87,13 +87,13 @@ PQValidator is a validator module and can be a threshold member; there is one in
 
 The core calls validators with the read-only flag, so validation neither writes state nor consumes anything; replay is stopped by the core's nonce channel and the operation digest, not by the module. SLH-DSA is a stateless, multi-use signature, not a one-time one, so neither family needs a counter.
 
-Key management uses the standard configure commands, addKey and revokeKey, through the governance path exactly like a P256Validator key change. Storing one ML-DSA public key costs about two GAS of storage. One design point: the profile's capabilities are four closed booleans, the signature family is not a profile field; wallets pick the signer by module code hash, and a changed encoding is a new code hash.
+Key management uses the standard configure commands, addKey and revokeKey, through the governance path exactly like a P256Validator key change. One ML-DSA public key is 1952 bytes and is stored once, at enrolment. One design point: the profile's capabilities are four closed booleans, the signature family is not a profile field; wallets pick the signer by module code hash, and a changed encoding is a new code hash.
 
 ### Page 10 · PQ signature script and hybrid (about 80 s)
 
 Custody, guardians, module admin and recovery authority are all addresses in the core's eyes. The PQ signature script is the post-quantum counterpart of Neo's signature contract: a verification script that embeds one public key, builds the platform's sign data itself, the network number plus the transaction hash, and calls the primitive. The signed message never comes from the witness, so a signature is bound to one transaction on one network and cannot be replayed.
 
-Nothing is deployed and nothing is stored; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 5343 or 7975 bytes and verifies for about 0.05 GAS, so the sixteen signers a transaction may have fit the shared 1.5 GAS. A deployed contract was rejected: at least ten GAS to deploy plus two GAS of storage per key, update and destroy authority, and an address that cannot be derived offline.
+Nothing is deployed and nothing is stored; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 5343 or 7975 bytes and verifies with one native verification plus one contract call. A deployed contract was rejected: it needs a deployment, the key has to be stored in state, it carries update and destroy authority, and an address that cannot be derived offline.
 
 The hybrid policy needs no new module: the existing threshold policy module with members P-256 multi-sig validator and PQ validator, one weight each. Quorum two is AND; quorum one is OR. The AND holds on one condition: the policy must be set as the account's required validator, otherwise the built-in route or the PQ leaf alone can authorize an operation.
 
@@ -129,15 +129,15 @@ SA, Ethereum and BNB share one architecture: account abstraction plus ML-DSA. Th
 
 ### Page 14 · Evidence grading (about 70 s)
 
-Before closing, let me grade the evidence, so it is clear which numbers on the pages can be quoted and which are still promises. Measured: the hash and CheckSig prices, from the gas probe after genesis persistence. Read from code: the witness caps, the verification cap, the transaction cap, the recovery behavior and the hybrid-AND precondition; the source column names the files.
+Before closing, let me grade the evidence, so it is clear which numbers on the pages can be quoted and which are still promises. Measured: the ratio of one hash call to one CheckSig call, from the gas probe after genesis persistence. Read from code: the witness caps, the transaction cap, the recovery behavior and the hybrid-AND precondition; the source column names the files.
 
-Design decisions: the declared price and the witness capacity. Those two numbers are what we propose now; after M0 implements them we measure the CPU multiple and re-set them by the rule, so do not quote them as measurements. Computed: the witness byte counts and the roughly 0.05 GAS verification, from summing script bytes and adding the primitive price to Contract.Call. External estimate: the eight-to-twelve-year horizon, from the Ethereum Foundation.
+Design decision: the witness capacity, the value we propose now. Computed: the witness byte counts, from summing script bytes. External estimate: the eight-to-twelve-year horizon, from the Ethereum Foundation.
 
-Units, once: 1 GAS is 100 million datoshi; prose keeps four decimals and tables carry the exact charged value. The acronym expansions are on the last page.
+One last note: this design carries no prices. The execution fee factor, primitive prices and the verification budget are set by the platform when the work is implemented. The acronym expansions are on the last page.
 
 ### Page 15 · Roadmap (about 75 s)
 
-Five milestones. M0 is the two core methods, the witness capacity, the hardfork flag, ACVP vectors and measured prices. M1 is the PQ validator, the signature script builder, profile registration and the blob constants. M2 is the SDK and wallet. M3 is the re-key runbook and the migration rehearsal. M4 is dBFT, a platform decision.
+Five milestones. M0 is the two core methods, the witness capacity, the hardfork flag and ACVP vectors. M1 is the PQ validator, the signature script builder, profile registration and the blob constants. M2 is the SDK and wallet. M3 is the re-key runbook and the migration rehearsal. M4 is dBFT, a platform decision.
 
 The missing core artifacts are the two platform changes: the two CryptoLib methods and the witness capacity. Everything else is modules, SDK and documentation.
 
@@ -145,34 +145,30 @@ The rekey registry is not in M0 to M4, but it already has a prototype on the cor
 
 ### Page 16 · Closing (about 20 s)
 
-Thank you. Questions are welcome on the platform changes, the pricing and the migration order.
+Thank you. Questions are welcome on the platform changes, the complexity and the migration order.
 
 ## Appendix A · Quick reference
 
 | Item | Value |
 | --- | --- |
-| CheckSig charged | `1 << 15` × execution fee factor 30 = 0.0098304 GAS (the reference unit) |
-| CryptoLib.sha256, 32 bytes | 0.0202839 GAS, about 2 CheckSig calls (measured in .work/pq-gas-probe) |
-| Verification budget | 1.5 GAS, shared by all witnesses of a transaction (`Helper.MaxVerificationGas`) |
+| Hash-to-verification work ratio | one `CryptoLib.sha256` call from the NeoVM ≈ two CheckSig calls (measured in .work/pq-gas-probe) |
 | Witness script limits | today 1024 B invocation, 1024 B verification; after `HF_PQ1` 8192 B / 4096 B for transaction witnesses |
-| Per-byte prices | network fee 0.00001 GAS per byte; storage 0.001 GAS per byte |
-| `mldsa65Verify` | FIPS 204 · public key 1952 B · signature 3309 B · declared `1 << 17`, charged 0.0393216 GAS at factor 30 |
-| `slhDsaSha2_128sVerify` | FIPS 205 · public key 32 B · signature 7856 B · declared `1 << 17`, charged 0.0393216 GAS at factor 30 |
-| Price rule | measured CPU multiple of ECDSA, rounded up to the next power of two, never below four units |
+| `mldsa65Verify` | FIPS 204 · public key 1952 B · signature 3309 B · price out of scope |
+| `slhDsaSha2_128sVerify` | FIPS 205 · public key 32 B · signature 7856 B · price out of scope |
+| Pricing | out of scope: the execution fee factor, primitive prices and the verification budget are set by the platform when the work is implemented |
 | Activation gate | hardfork flag `HF_PQ1` (placeholder, final name assigned with the core release); before it both methods fault and longer witness scripts are invalid |
 | Signature field limit | 8192 B; operation limit 16384 B = 4096 args + 8192 sig + 4096 proofs |
 | blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = ML-DSA-65, 0x02 = SLH-DSA-SHA2-128s; 3314 B / 7861 B |
 | Signed object | standalone route: operation digest D; under a policy: member digest D_i; witness: U32LE(network) ‖ transaction hash |
 | Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + ML-DSA = 3396 B; P-256 + SLH-DSA = 7943 B, both fit; ML-DSA + SLH-DSA ≈ 11.2 KB does not fit |
-| PQ signature script | verification script 2025 B (ML-DSA-65) / 112 B (SLH-DSA); full witness 5343 B / 7975 B; verification about 0.05 GAS; nothing deployed, nothing stored |
+| PQ signature script | verification script 2025 B (ML-DSA-65) / 112 B (SLH-DSA); full witness 5343 B / 7975 B; one native verification plus one contract call; nothing deployed, nothing stored |
 | Hybrid policy | ThresholdPolicyModule with members [MultiSigValidator (P-256), PQValidator], weights 1 / 1; quorum 2 → AND, 1 → OR; the AND requires the policy to be the required validator |
 | Three migration steps | 1 hybrid on → 2 custody to PQ (beginRecovery with two witnesses → executeRecovery → governance batch reconfigures) → 3 guardians to PQ; the address never changes |
 | Cost of step 2 | configuration frozen during the recovery delay (7–90 days); account closed for at least 24 hours after execution |
-| Key enrolment cost | about 2 GAS of storage per ML-DSA-65 public key, about 2 GAS more for the governance intent that carries it |
+| Key enrolment | one ML-DSA-65 public key is 1952 B, stored once at enrolment |
 | Planning horizon | Ethereum Foundation CRQC estimate: 8–12 years from 2026 |
-| Emergency bridge | hash-based module via the validator route, 10–14 GAS per operation |
-| Units and rounding | 1 GAS = 100,000,000 datoshi; prose keeps four decimals, tables carry exact charged values |
-| Evidence grading | measured / read from code / design decision / computed / external estimate; unmeasured prices re-set at M0 by the rule |
+| Emergency bridge | hash-based module via the validator route, at least 500 hash calls per verification |
+| Evidence grading | measured / read from code / design decision / computed / external estimate; prices are out of scope |
 | Milestones | M0 platform changes · M1 artifacts · M2 SDK and wallet · M3 migration rehearsal · M4 dBFT (platform decision) |
 
 ## Appendix B · Questions the audience may ask
@@ -183,7 +179,7 @@ Grouped by topic. Each answer uses only conclusions present in the design note; 
 
 **Q: Why not just write a hash-signature validator module and leave the core alone?**
 
-A: The measurements do not allow it. On the current core one CryptoLib.sha256 call costs about 0.0203 GAS, about two P-256 verifications; a hash signature needs at least five hundred hashes, about 10 GAS. It runs on the validator route at 10–14 GAS per operation, which is acceptable as an emergency bridge. But it cannot protect custody or guardians, because those checks are witnesses and all witnesses of a transaction share 1.5 GAS. So a hash signature is a bridge, not the design.
+A: Complexity does not allow it. On the current core one CryptoLib.sha256 call from the NeoVM is about two P-256 verifications of work; verifying a hash signature takes at least five hundred hash calls, about a thousand P-256 verifications, each one a syscall. It runs on the validator route, which is acceptable as an emergency bridge. But it does not suit custody or guardians: those checks are witnesses, and every witness would need more than five hundred hash calls. A price can be adjusted, that complexity cannot, so a hash signature is a bridge, not the design.
 
 **Q: Why a CryptoLib method and not a new syscall?**
 
@@ -191,15 +187,15 @@ A: In Neo N3 the native surface for cryptography already is the CryptoLib native
 
 **Q: What exactly changes in the platform?**
 
-A: Two things under one hardfork flag, `HF_PQ1`. First, CryptoLib gains `mldsa65Verify` and `slhDsaSha2_128sVerify`. Second, for transaction witnesses the invocation script limit goes from 1024 to 8192 bytes and the verification script limit from 1024 to 4096 bytes. The SmartAccount native contract itself is unchanged, and hash prices, CheckSig, the 1.5 GAS verification budget, the transaction size and address derivation do not move.
+A: Two things under one hardfork flag, `HF_PQ1`. First, CryptoLib gains `mldsa65Verify` and `slhDsaSha2_128sVerify`. Second, for transaction witnesses the invocation script limit goes from 1024 to 8192 bytes and the verification script limit from 1024 to 4096 bytes. The SmartAccount native contract itself is unchanged, CheckSig and the existing hash methods, the transaction size and address derivation do not move, and prices are out of scope.
 
 **Q: Why touch the witness limits? Are the verifiers not enough?**
 
-A: They are not. The verifiers alone protect only the validator route, that is, user operations. Every custody, governance proposer, guardian and recovery-authority check is a CheckWitness, and today the invocation and verification scripts of a witness hold 1024 bytes each: not enough for a 3309-byte signature or a 1952-byte public key. The 102400-byte transaction limit and the fee per byte do not change, so a node's load does not grow.
+A: They are not. The verifiers alone protect only the validator route, that is, user operations. Every custody, governance proposer, guardian and recovery-authority check is a CheckWitness, and today the invocation and verification scripts of a witness hold 1024 bytes each: not enough for a 3309-byte signature or a 1952-byte public key. The 102400-byte transaction limit does not change, so a node's load does not grow.
 
-**Q: How was the price 1 << 17 chosen?**
+**Q: How are the two new methods priced?**
 
-A: The declared price is four times CheckSig; what is charged is the declared price times the execution fee factor, 0.0393216 GAS at the default factor 30. The rule is fixed now: once the primitive exists, measure the CPU multiple relative to an ECDSA verification, round up to the next power of two, never below four units. The purpose is to stop a faster implementation from turning the primitive into a gas oracle.
+A: The design carries no price. The price of a native method is a consensus parameter and every node must agree on it, so the core sets it together with the existing price table when it implements the methods, and ships it with the hard fork. The design stage constrains complexity only: one call, one verification. Whether the execution fee factor and the verification budget follow is left to that release as well.
 
 **Q: What is HF_PQ1 and when does it activate?**
 
@@ -207,13 +203,13 @@ A: It is a placeholder for the hardfork flag; the final name and the activation 
 
 **Q: How do I know which numbers are measured?**
 
-A: The evidence-grading page lists them: the hash and CheckSig prices are probe measurements; the witness caps, the verification cap, the recovery behavior and the hybrid precondition are read from core and module sources; the declared price and the witness capacity are design decisions, re-set at M0 after measuring the CPU multiple; the witness byte counts and the roughly 0.05 GAS are computed; the eight-to-twelve-year horizon is an external estimate.
+A: The evidence-grading page lists them: the ratio of hash work to verification work is a probe measurement; the witness caps, the transaction cap, the recovery behavior and the hybrid precondition are read from core and module sources; the witness capacity is a design decision; the witness byte counts are computed; the eight-to-twelve-year horizon is an external estimate. Prices are out of scope.
 
 ### B. Artifacts and encoding
 
 **Q: How does the public key get on chain? Does every operation carry it?**
 
-A: No. PQValidator stores schemeId and the public key per keyIndex at install (one addKey command in initData) or later through a configure command; the signature field in the operation is only the fixed layout `schemeId | keyIndex | sig`. The public key never travels with the operation. Storing one ML-DSA-65 public key costs about 2 GAS of storage.
+A: No. PQValidator stores schemeId and the public key per keyIndex at install (one addKey command in initData) or later through a configure command; the signature field in the operation is only the fixed layout `schemeId | keyIndex | sig`. The public key never travels with the operation. One ML-DSA-65 public key is 1952 bytes and is stored once, at enrolment.
 
 **Q: How are keys added and revoked? Does custody call them directly?**
 
@@ -229,7 +225,7 @@ A: A 32-byte digest, pure mode, no pre-hash and no context string. On a standalo
 
 **Q: What is the PQ signature script, and why not deploy a contract?**
 
-A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds one public key, builds `U32LE(network) ‖ transaction hash` itself and calls the primitive. The address is the script hash and CheckWitness accepts it unchanged. A deployed contract was rejected: at least 10 GAS to deploy plus about 2 GAS of storage per key, update and destroy authority, no offline address; and under the 1024-byte witness limits it could not be used either.
+A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds one public key, builds `U32LE(network) ‖ transaction hash` itself and calls the primitive. The address is the script hash and CheckWitness accepts it unchanged. A deployed contract was rejected: it needs a deployment, the key has to be stored in state, it carries update and destroy authority, and there is no offline address; and under the 1024-byte witness limits it could not be used either.
 
 **Q: Can a witness signature be replayed?**
 
@@ -277,7 +273,7 @@ A: The scheme does not predict; it uses a planning horizon: the Ethereum Foundat
 
 **Q: Is our scheme better than Ethereum's?**
 
-A: The architecture is the same: account abstraction plus ML-DSA. Structurally SA is simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address never changes. In execution Ethereum is ahead: the precompile spec, gas numbers and consensus plan exist; we have the design and the measurements.
+A: The architecture is the same: account abstraction plus ML-DSA. Structurally SA is simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address never changes. In execution Ethereum is ahead: the precompile spec and the consensus plan exist; we have the design and the measurements.
 
 **Q: Against Bitcoin's BIP-360?**
 
@@ -301,4 +297,4 @@ A: Out of scope. Block headers and the dBFT validator multisig are a Neo platfor
 
 **Q: Where can we go now?**
 
-A: M0: the two CryptoLib methods, the witness capacity, the hardfork flag, NIST ACVP vectors and measured prices. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.
+A: M0: the two CryptoLib methods, the witness capacity, the hardfork flag and NIST ACVP vectors. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.

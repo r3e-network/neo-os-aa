@@ -1,12 +1,15 @@
 # SmartAccount post-quantum scheme
 
 > **Status (2026-11-30): design, nothing implemented.** No module, script template or
-> core change named here exists in this repository yet. The numbers under
-> "Measured on the current core" were taken with the local gas probe
+> core change named here exists in this repository yet. The ratios under
+> "Facts about complexity" were taken with the local probe
 > (`.work/pq-gas-probe` in the workspace root, outside this repository) against the
 > core build that this branch pins. The design was audited on 2026-11-30 against the
-> live core and module sources; every limit, price and module behavior quoted below
+> live core and module sources; every limit and module behavior quoted below
 > was read from that code.
+> Added later on 2026-12-04: no prices at the protocol-design stage. Every GAS figure and
+> pricing rule is removed, the conclusions they supported are restated as complexity arguments,
+> and "Gas budget" becomes "Complexity".
 > Added 2026-12-04: the "Assessment" section (registering a post-quantum key in the SA and letting the SA verify:
 > feasible or not, whether `CheckWitness` needs a change, who keeps an address, which algorithm for users);
 > "Comparison with Bitcoin and Ethereum" rewritten as a cross-chain comparison dated that day; work-list items 13-15.
@@ -35,33 +38,33 @@ Out of scope: block headers and dBFT consensus (a Neo platform decision, the sam
 class of work as Ethereum's leanXMSS), state and transaction hashing (already
 hash-based), the BLS12-381 native contract (not post-quantum, unused by SA).
 
-## Measured on the current core
+## Facts about complexity
 
-Every syscall and native price is multiplied by the execution fee factor (30 by
-default); the figures below are what a transaction is charged.
+**Pricing is out of scope for this design.** The execution fee factor, the price of each primitive, the verification
+budget shared by a transaction's witnesses (`Helper.MaxVerificationGas`) and the storage price are platform
+parameters: they are set and adjusted together with the implementation. The protocol design constrains only the
+**complexity** of each operation, meaning the number of verifications, the number of hash calls and the bytes
+transmitted or stored, and that is all this note states. Byte limits (witness scripts, signature field, transaction
+size) are consensus rules, not prices.
 
 | Item | Value | Consequence |
 |---|---|---|
-| `System.Crypto.CheckSig` (P-256) | 0.0098304 GAS (`CheckSigPrice` 32768 × 30) | today's reference |
-| `CryptoLib.sha256` on 32 bytes, called from NeoVM | 0.0202839 GAS | one hash call costs about two P-256 verifications |
-| 600 such calls in one script | 12.17 GAS | the cost is linear |
-| `Helper.MaxVerificationGas` | 1.5 GAS, one budget shared by all witnesses of a transaction | every witness script must fit in what the others leave |
+| `CryptoLib.sha256` on 32 bytes, called from NeoVM, against `System.Crypto.CheckSig` (P-256) | one hash call is about two P-256 verifications (measured ratio) | hashing in a contract is on the same order of work as verifying |
+| `Helper.MaxVerificationGas` | one budget shared by all witnesses of a transaction | platform parameter; the design does not depend on its value |
 | `Witness.MaxInvocationScript`, `Witness.MaxVerificationScript` | 1024 bytes each | no witness can carry a 3309-byte signature |
-| Network fee per byte | 1000 datoshi (0.00001 GAS) | a 3.3 KB signature costs 0.033 GAS in bytes alone |
-| Storage price | 100000 datoshi (0.001 GAS) per byte | storing one 1952-byte public key costs about 2 GAS |
+| `Transaction.MaxTransactionSize` | 102400 bytes | the largest transaction a node handles is unchanged |
+| Network fee per byte, storage price | platform parameters | out of scope; the byte counts are under "Complexity" |
 
-A hash-based signature needs at least 500 hash calls even with the shortest
-practical Winternitz parameter (67 chains of 16, plus the Merkle path): about 10 GAS,
-almost seven times the verification budget. Pure-NeoVM ML-DSA is also infeasible
-(each Keccak permutation costs thousands of hash-priced syscalls). Two conclusions
-follow. First, post-quantum verification must be a native primitive. Second, the
-primitive alone protects only the validator route: every custody, guardian and
-authority check in SA is a `CheckWitness`, and a witness on this core cannot carry
-a post-quantum signature, so the witness capacity must change in the same
-hardfork. A hash-based module remains technically installable today through the
-validator route (no verification budget there) at about 10 to 14 GAS per
-operation, which is acceptable only as a temporary emergency bridge, not as the
-design.
+A hash-based signature needs at least 500 hash calls even with the shortest practical Winternitz parameter (67 chains
+of 16, plus the Merkle path). At the ratio above that is about a thousand P-256 verifications for one check, each one a
+syscall across the contract boundary. Pure-NeoVM ML-DSA is equally infeasible (each Keccak permutation is thousands of
+hash calls). Two conclusions follow. First, post-quantum verification must be a native primitive: a price can be
+adjusted, that complexity cannot. Second, the primitive alone protects only the validator route: every custody,
+guardian and authority check in SA is a `CheckWitness`, and a witness on this core cannot carry a post-quantum
+signature, so the witness capacity must change in the same hardfork. A hash-based module remains technically
+installable today through the validator route (its signatures are verified under the Application trigger, not bound by
+the witness script length), but every check is at least 500 hash calls, which is acceptable only as a temporary
+emergency bridge, not as the design.
 
 ## Layer 0 - platform changes (core, hardfork-gated)
 
@@ -85,30 +88,26 @@ witness need. No separate `ApplicationEngine` interop is added.
   it in the same hardfork so a wallet can choose the family per key.
 * Activation follows the `verifyWithEd25519` / `HF_Echidna` pattern. Before the
   flag both methods fault; the rest of `CryptoLib` is unchanged.
-* Pricing, fixed by this design and measured once the primitive exists: both
-  methods declare `CpuFee = 1 << 17`, four times `CheckSig` (`1 << 15`). A call is
-  charged `CpuFee` × execution fee factor: 3,932,160 datoshi, 0.0393216 GAS, at
-  the default factor 30. The rule for the measurement: the price is the measured
-  CPU multiple of an ECDSA verification, rounded up to the next power of two, and
-  it never goes below four units, so a cheaper implementation cannot turn the
-  primitive into a gas oracle.
+* Pricing is out of scope for this design. The price of each method (`CpuFee`) is set by the core together with the
+  existing price table when it is implemented and may be adjusted in a later release; the protocol constrains
+  complexity only: one call performs one verification and writes no state.
 
 **Witness capacity.** For transaction witnesses `Witness.MaxInvocationScript`
 rises from 1024 to 8192 bytes and `Witness.MaxVerificationScript` from 1024 to
 4096 bytes. Before the flag a transaction with a longer witness script is
-invalid, as today. `Transaction.MaxTransactionSize` (102400 bytes) and the fee
-per byte do not change, so the largest transaction a node handles is the same and
-every extra byte is paid for.
+invalid, as today. `Transaction.MaxTransactionSize` (102400 bytes) does not change, so
+the largest transaction a node handles is the same.
 
-Hash prices, `CheckSig`, `Helper.MaxVerificationGas` (1.5 GAS) and the address
-derivation RIPEMD160(SHA256(script)) do not change. Both signatures and both
+The behavior of `CheckSig` and the existing hash methods, and the address derivation
+RIPEMD160(SHA256(script)), do not change; how prices and the verification budget follow the
+new primitives is out of scope (see "Facts about complexity"). Both signatures and both
 public keys fit the operation limits (signature field 8192 bytes, operation 16384
 bytes), so the SmartAccount native contract itself is not changed.
 
 ## Layer 1 - signature blob (module-defined encoding of the operation signature field)
 
 The core treats the signature field (operation field 11) as opaque. Blob v1 is a
-fixed byte layout, not a serialized array, so the module pays no deserializer:
+fixed byte layout, not a serialized array, so the module needs no deserializer:
 
 | Offset | Size | Field | Rule |
 |---|---|---|---|
@@ -214,12 +213,10 @@ P-256 witness signs, so a signature is bound to one transaction on one network
 and cannot be replayed. The message never comes from the witness. The script is
 2025 bytes for ML-DSA-65 and 112 bytes for SLH-DSA; a full witness is 5343 or
 7975 bytes. `CheckWitness` accepts the address unchanged for custody, guardians,
-the module admin, the recovery authority and the transaction sender. Verification
-costs about 0.05 GAS (the primitive plus one `System.Contract.Call`), so the
-sixteen signers a transaction may have fit the shared 1.5 GAS budget. A deployed
-`verify` contract per key was rejected: it costs at least 10 GAS to deploy plus
-about 2 GAS to store the key, carries update and destroy authority, and its
-address cannot be derived offline.
+the module admin, the recovery authority and the transaction sender. Each witness verifies
+with one native verification plus one `System.Contract.Call`. A deployed `verify` contract per
+key was rejected: it needs a deployment, the key has to be stored in state, it carries update
+and destroy authority, and its address cannot be derived offline.
 
 **Hybrid policy** - the existing `ThresholdPolicyModule` with the roster
 `[MultiSigValidator instance (P-256 key), PQValidator instance]`, weights 1 and
@@ -309,7 +306,7 @@ their accounts and do not migrate assets. The attached question: does post-quant
 | Proposal | State of the code | What is needed |
 |---|---|---|
 | Register a post-quantum public key in the SA | The core treats the signature field as opaque bytes; a validator module may keep any key in its own storage. Existing modules store the raw 33-byte P-256 key; the key type is implied by which module is installed, and the record has no algorithm field | Implement the layer-2 `PQValidator` (public key in module storage, never transmitted) |
-| Replace ECDSA with post-quantum verification | The platform has no post-quantum verify primitive; pure NeoVM verification measured above 10 GAS | The layer-0 primitive. It is the same artifact as the "verify primitive" stage of the consensus roadmap |
+| Replace ECDSA with post-quantum verification | The platform has no post-quantum verify primitive; a pure-NeoVM hash verification takes about a thousand hash calls | The layer-0 primitive. It is the same artifact as the "verify primitive" stage of the consensus roadmap |
 | "Update `CheckWitness`: an SA account is verified by the SA" | **Already the live rule; no change needed** (evidence below) | None |
 | Keep the account, move no assets | The SA address is fixed at creation as `RIPEMD160(SHA256(domain ‖ custody ‖ salt))` (`SmartAccountProtocol.GetAccountId`); changing keys or modules later does not change it | Holds only for accounts that already are SAs; standard accounts below |
 
@@ -326,8 +323,8 @@ their accounts and do not migrate assets. The attached question: does post-quant
   `SmartAccount.Execution.cs`). Any contract asking "did this SA account sign this transaction?" needs no change.
 * The only things missing are the two layer-0 items. The reason is that `verify` does not itself verify signatures:
   under the Verification trigger it only performs admission (the entry script must be exactly one `executeUserOp`);
-  the signature check happens under the Application trigger in `executeUserOp` → `validateUserOp`. There is no 1.5 GAS
-  verification budget there, but it can still call only what `CryptoLib` already offers.
+  the signature check happens under the Application trigger in `executeUserOp` → `validateUserOp`. Verification there is not bound by the shared
+  witness budget, but it can still call only what `CryptoLib` already offers.
 
 ### The part that is easy to miss: register a key and the old door stays open
 
@@ -348,7 +345,7 @@ still sign, and post-quantum security begins when the P-256 side is withdrawn.
 | Addresses hard-coded in contracts (vesting beneficiaries, domain holders, etc.) | Not something the holder can transfer | - | Each contract must offer its own way to change the beneficiary |
 
 Before a cryptographically relevant quantum computer exists, a standard account can do this with one ordinary
-transfer at no cost beyond the fee. After that point the transfer needs a P-256 signature, so, like every chain's
+transfer at no cost beyond time pressure. After that point the transfer needs a P-256 signature, so, like every chain's
 migration, **it must happen before**.
 
 ### Protocol-level conversion: upgrading a standard account in place (adopted, specification drafted)
@@ -357,7 +354,7 @@ The goal is to turn a standard account into a smart account in place: same addre
 private key no longer has any power. Checked line by line against the source: **the current protocol cannot do it; it
 needs one protocol change, a small and well-defined one, with precedents on other chains**. Adopted on 2026-12-04.
 The protocol specification is `neo-native-core/docs/account-rekey-registry.zh-CN.md` (Chinese); a local C# reference
-implementation with 19 unit tests (uncommitted) passes the full suite 1800/1800, which shows the path works. The
+implementation with 19 unit tests, committed to the core repository, passes the full suite 1800/1800, which shows the path works. The
 parameters in the specification (delay in blocks, names, activation height) are still to be decided.
 
 **Why it cannot work today.** A standard account's address is the hash of its verification script
@@ -427,11 +424,11 @@ Conclusion: adopted. Precedent is ample (BNB phase 2, Algorand rekey, Ethereum E
 | ML-DSA-65 (FIPS 204) | 3 | 1,952 | 3,309 | **Primary family of this design; unchanged** |
 | FN-DSA-512 / 1024 (FIPS 206) | 1 / 5 | 897 / 1,793 | 666 / 1,280 | Smallest; the standard is not final and signing (floating point, Gaussian sampling, constant time) is the easiest to get wrong. Next registry row, once the standard is final |
 | SLH-DSA-SHA2-128s (FIPS 205) | 1 | 32 | 7,856 | Backup family of this design: a different security assumption from lattices |
-| UOV-Is (NIST additional-signatures round 3) | - | 66,576 | 96 | Unsuitable for user transactions: storing the public key alone is about 66 GAS |
+| UOV-Is (NIST additional-signatures round 3) | - | 66,576 | 96 | Unsuitable for user transactions: one public key is 66 KB, 34 times ML-DSA-65, and every account would store it in state |
 
 Consensus and accounts using different algorithms is fine: their verification entry points differ, and the algorithm
-registry is closed per entry point. At default policy one ML-DSA-65 public key costs about 2 GAS to store and an
-operation pays about 0.033 GAS more in byte fees, matching "Gas budget".
+registry is closed per entry point. By complexity, one ML-DSA-65 operation adds a 3.3 KB signature field, and a 1.9 KB public key is
+stored once at enrolment; see "Complexity".
 
 ### What wallets and the ecosystem must catch up with
 
@@ -443,27 +440,26 @@ operation pays about 0.033 GAS more in byte fees, matching "Gas budget".
 * Exchange deposit addresses do not change. Withdrawals sent from an SA need hybrid signing.
 * The hybrid "P-256 AND PQ" provides no post-quantum security; it gives users and wallets time to adapt.
 
-## Gas budget
+## Complexity
 
-Figures at the default policy (execution fee factor 30, 1000 datoshi per byte,
-100000 datoshi per stored byte). The byte fee is the larger half of every
-post-quantum cost.
+The design compares complexity only: how many more verifications an operation needs, how many more bytes it carries,
+how much more state it stores. Prices are set by the platform and are out of scope here.
 
 | Path | Verification | Bytes | Bound |
 |---|---|---|---|
-| standalone ML-DSA-65 operation | one native verification, 0.0393 GAS | 3314-byte field, 0.033 GAS | the core's existing per-operation cost is added; receipt at M1 |
-| hybrid P-256 + ML-DSA-65 operation | one native verification + the P-256 leaf (0.0098 GAS) | 3396-byte field, 0.034 GAS | 8192-byte signature field |
-| hybrid P-256 + SLH-DSA operation | one native verification + the P-256 leaf | 7943-byte field, 0.079 GAS | 249 bytes under the field limit |
-| ML-DSA-65 witness (custody, guardian, authority, sender) | about 0.05 GAS | 5343 bytes, 0.053 GAS | 1.5 GAS shared by all witnesses of the transaction |
-| SLH-DSA witness | about 0.05 GAS | 7975 bytes, 0.080 GAS | same budget; twelve such witnesses fill the 102400-byte transaction |
-| key enrolment, once per ML-DSA-65 key | - | about 2 GAS of storage in `PQValidator`, and about 2 GAS more for the governance intent that carries it | a 32-byte SLH-DSA key costs under 0.1 GAS |
-| hash-based emergency bridge | 10 to 14 GAS per operation | - | validator route only, no verification budget there |
+| standalone ML-DSA-65 operation | one native verification | 3314-byte field | 8192-byte signature field, 16384-byte operation |
+| hybrid P-256 + ML-DSA-65 operation | one native verification + one P-256 verification | 3396-byte field | 8192-byte signature field |
+| hybrid P-256 + SLH-DSA operation | one native verification + one P-256 verification | 7943-byte field | 249 bytes under the field limit |
+| ML-DSA-65 witness (custody, guardian, authority, sender) | one native verification + one contract call | 5343 bytes | 8192-byte invocation script, 4096-byte verification script |
+| SLH-DSA witness | one native verification + one contract call | 7975 bytes | same; twelve such witnesses fill the 102400-byte transaction |
+| key enrolment, once per key | - | 1952-byte public key (32 bytes for SLH-DSA) stored in `PQValidator` | 16 slots per instance |
+| hash-based emergency bridge | at least 500 hash calls per verification | - | validator route only |
 
 ## What is missing (the complete work list)
 
 | # | Item | Where | Layer |
 |---|---|---|---|
-| 1 | `mldsa65Verify` and `slhDsaSha2_128sVerify` in `CryptoLib`, hardfork flag, measured prices | core (SA branch only) | 0 |
+| 1 | `mldsa65Verify` and `slhDsaSha2_128sVerify` in `CryptoLib`, hardfork flag | core (SA branch only) | 0 |
 | 2 | Witness capacity (8192 / 4096 bytes for transaction witnesses) under the same flag | core (SA branch only) | 0 |
 | 3 | NIST ACVP test vectors wired into the core tests | core fork | 0 |
 | 4 | `PQValidator` module + unit and integration tests | `contracts/plugins/validators` | 2 |
@@ -473,7 +469,7 @@ post-quantum cost.
 | 8 | SDK: ML-DSA signer, blob encoder, hybrid policy builder | `sdk` | 4 |
 | 9 | Wallet: hybrid signing UX (two prompts), key import | `frontend` | 4 |
 | 10 | Re-key drill for custody and guardians, against the runbook in the migration section | docs | 4 |
-| 11 | Gas budget for a PQ operation on mainnet-like settings | benchmark receipt | 4 |
+| 11 | Performance receipt for a PQ operation on mainnet-like settings (verification time, transaction size) | benchmark receipt | 4 |
 | 12 | dBFT validator signatures | Neo platform, outside SA | - |
 | 13 | Assess a governed custody-rotation action (no `resetAccount`), shortening migration from "recovery delay + 24 hours unusable" to one governance batch | core | 3 |
 | 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
@@ -496,15 +492,14 @@ the witness change.
 | OP / Superchain | Same as Ethereum | Same | Commitment to deprecate ECDSA EOAs by January 2036, migrating all of them through EIP-7702 | No | Roadmap; needs governance approval |
 | BNB Smart Chain | Same as Ethereum | Planned for phase 2 | BEP-713, four phases: built-in verify precompile (BEP-736) with ERC-4337 smart accounts; network communication (no hardfork); opt-in post-quantum key registration preserving addresses (hardfork); consensus vote aggregation and others (hardfork). Algorithm ML-DSA-44 | No | Testnet targeted around January 2027; mainnet unset |
 | Algorand | Account address = hash of the public key | Yes (rekey) | Falcon-1024: mainnet account authorization November 2025; v5.0.0 (August 2026) native post-quantum accounts with a salted new address format; existing accounts rekey to a post-quantum address; 3x fee | No | **Live** |
-| Neo (this design) | Address = hash of the verification script; algorithm-agnostic | SA accounts yes; standard accounts no | Native verify primitive + validator module + witness capacity | SA accounts no; standard accounts once | Design, not implemented |
+| Neo (this design) | Address = hash of the verification script; algorithm-agnostic | SA accounts yes; standard accounts once the rekey registry (adopted) is effective | Native verify primitive + validator module + witness capacity; standard accounts also have the rekey registry | SA accounts no; standard accounts once for now | Design, not implemented; the rekey registry has a C# reference implementation |
 
 This design has the architecture of Ethereum and BNB: opt-in per account through account abstraction, ML-DSA as the
 primary family, no mandatory change for existing SA accounts. The differences favor SA on structure and the others
 on execution. SA already has the opaque signature field and the composite policy, so the hybrid step needs no new
 contract standard; the primitive is a native contract method rather than an EVM precompile; the address format does
-not change. The witness limits (1024-byte scripts, one shared 1.5 GAS verification budget) are constraints Ethereum
-and BNB do not have, and they are the reason the platform change has two parts and the hash-based bridge is not the
-primary design. Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date,
-Algorand is live; SA has this design and the measured limits that forced it. Bitcoin's direction (a new output type
+not change. The witness limits (1024-byte scripts) are constraints Ethereum and BNB do not have, and they are the
+reason the platform change has two parts. Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date,
+Algorand is live; SA has this design and the measured facts that forced it. Bitcoin's direction (a new output type
 plus a forced move) does not suit Neo: its addresses were never tied to an algorithm, so there is no reason to
 introduce a new address for post-quantum.

@@ -6,14 +6,14 @@ of elliptic-curve signatures. It is derived from the
 [SA-MODULE-PROTOCOL.md](SA-MODULE-PROTOCOL.md) and the
 [v4.1 IDL](proposals/smartaccount-v4.1.idl.json); where this book disagrees with
 them, they win. Nothing described here is implemented, and the protocol is
-unpublished with no network activation, so this is a design with measured
+unpublished with no network activation, so this is a design with complexity
 constraints, not a statement about a running network.
 
 ## Contents
 
 1. [Executive summary](#executive-summary)
 2. [What a quantum computer breaks](#what-a-quantum-computer-breaks)
-3. [Measured constraints](#measured-constraints)
+3. [Complexity constraints](#complexity-constraints)
 4. [Design principles](#design-principles)
 5. [Platform changes](#platform-changes)
 6. [Signature encoding](#signature-encoding)
@@ -34,23 +34,23 @@ and the policy is a module. The scheme keeps that property and changes the
 platform in two places.
 
 * **Two platform changes, one hardfork.** `CryptoLib` gains `mldsa65Verify`
-  (FIPS 204) and `slhDsaSha2_128sVerify` (FIPS 205), priced at four times
-  `CheckSig`. Transaction witness scripts grow from 1024 bytes to 8192
-  (invocation) and 4096 (verification), because every custody, guardian and
-  authority check in SA is a witness and a 1024-byte witness cannot carry a
-  3309-byte signature. Nothing else changes: not hash prices, not the 1.5 GAS
-  verification budget, not the transaction size, not the address derivation, not
-  the SmartAccount native contract.
+  (FIPS 204) and `slhDsaSha2_128sVerify` (FIPS 205). Transaction witness scripts
+  grow from 1024 bytes to 8192 (invocation) and 4096 (verification), because every
+  custody, guardian and authority check in SA is a witness and a 1024-byte witness
+  cannot carry a 3309-byte signature. The transaction size limit, the address
+  derivation and the SmartAccount native contract do not change; prices are out
+  of scope.
 * **Two artifacts.** A `PQValidator` module for operations and a PQ signature
   script for witnesses: a verification script, one per key, nothing deployed. The
   hybrid step reuses the existing `ThresholdPolicyModule` unchanged.
 * **Address-stable migration.** Hybrid on, custody to PQ, P-256 off. The account
   address, its history and its assets never move. The custody step costs the
   recovery delay and then at least 24 hours in which the account cannot operate.
-* **Measured, not assumed.** A hash-based signature costs about 10 GAS on the
-  current core because one SHA-256 call costs about two `CheckSig`, which rules
-  out pure-contract post-quantum verification and fixes the native primitive as
-  the only primary path.
+* **Complexity, not assumption.** One SHA-256 call from the NeoVM is about two
+  `CheckSig` calls of work (measured), and a hash-based signature needs at least
+  500 hash calls, about a thousand P-256 verifications. That rules out
+  pure-contract post-quantum verification and fixes the native primitive as the
+  only primary path: a price can be adjusted, that complexity cannot.
 * **No new address protocol.** A NEO address is the hash of the verification
   script and never encoded the key type. The SA address is fixed at creation by
   "custody + salt" and survives key and module changes. So an SA account becomes
@@ -91,28 +91,27 @@ Three things are out of scope. Block headers and the dBFT validator multisig are
 Neo platform decision. State and transaction hashing are already hash-based. The
 BLS12-381 native contract is not post-quantum, and SA does not use it.
 
-## Measured constraints
+## Complexity constraints
 
-The numbers below were taken on the core build this branch pins, with a local gas
-probe, and the limits were read from the core source. Every price is what a
-transaction is charged at the default execution fee factor (30).
+**Pricing is out of scope for this book.** The execution fee factor, the price of each primitive, the verification
+budget shared by a transaction's witnesses and the storage price are platform parameters: they are set and adjusted
+together with the implementation. The protocol design constrains complexity only, meaning the number of verifications,
+the number of hash calls and the bytes. The byte limits were read from the core source; the ratio of hash work to
+verification work was measured with the local probe on the core build this branch pins.
 
 | Item | Value | Consequence |
 |---|---|---|
-| `System.Crypto.CheckSig` (P-256) | 0.0098304 GAS | today's reference |
-| `CryptoLib.sha256`, 32-byte input, called from NeoVM | 0.0202839 GAS | one hash call is about two P-256 verifications |
-| `Helper.MaxVerificationGas` | 1.5 GAS, shared by all witnesses of a transaction | every witness script must fit in what the others leave |
+| `CryptoLib.sha256`, 32-byte input, called from NeoVM, against `CheckSig` | one hash call is about two P-256 verifications (measured) | hashing in a contract is on the same order of work as verifying |
+| `Helper.MaxVerificationGas` | one budget shared by all witnesses of a transaction | platform parameter; the design does not depend on its value |
 | Witness invocation / verification script | 1024 / 1024 bytes | no witness can carry a 3309-byte signature |
-| Network fee per byte / storage per byte | 0.00001 GAS / 0.001 GAS | a 3.3 KB signature costs 0.033 GAS in bytes; a stored 1952-byte key costs about 2 GAS |
+| Transaction size limit | 102400 bytes | the largest transaction a node handles is unchanged |
 | Signature field / operation | 8192 / 16384 bytes | both ML-DSA-65 and SLH-DSA objects fit |
 
-A hash-based signature needs at least 500 hash calls with the shortest practical
-Winternitz parameter, so about 10 GAS per signature, almost seven times the
-verification budget. Pure-NeoVM ML-DSA is worse: each Keccak permutation is
-thousands of hash-priced syscalls. On this core, post-quantum verification must be
-native, and the witness must be able to carry the signature. A hash-based module
-is still installable today through the validator route (no verification budget
-there) at 10 to 14 GAS per operation; that is an emergency bridge, not the design.
+A hash-based signature needs at least 500 hash calls with the shortest practical Winternitz parameter, about a thousand
+P-256 verifications, each one a syscall; pure-NeoVM ML-DSA is worse: each Keccak permutation is thousands of hash
+calls. Post-quantum verification must be native, and the witness must be able to carry the signature. A hash-based
+module is still installable today through the validator route (its signatures are verified under the Application
+trigger, not bound by the witness script length); that is an emergency bridge, not the design.
 
 ## Design principles
 
@@ -140,29 +139,27 @@ assigned with the core release) and are written up as one
 contract and every verification script, which is what a module and a witness
 need. No separate `ApplicationEngine` interop is added.
 
-| Method | Standard | Public key | Signature | Declared price | Charged at factor 30 (GAS) |
-|---|---|---|---|---|---|
-| `CheckSig` (unchanged) | ECDSA P-256 | 33 bytes compressed | 64 bytes | `1 << 15` | 0.0098304 |
-| `mldsa65Verify` | FIPS 204, ML-DSA-65 | 1952 bytes | 3309 bytes | `1 << 17` | 0.0393216 |
-| `slhDsaSha2_128sVerify` | FIPS 205, SLH-DSA-SHA2-128s | 32 bytes | 7856 bytes | `1 << 17` | 0.0393216 |
+| Method | Standard | Public key | Signature |
+|---|---|---|---|
+| `CheckSig` (unchanged) | ECDSA P-256 | 33 bytes compressed | 64 bytes |
+| `mldsa65Verify` | FIPS 204, ML-DSA-65 | 1952 bytes | 3309 bytes |
+| `slhDsaSha2_128sVerify` | FIPS 205, SLH-DSA-SHA2-128s | 32 bytes | 7856 bytes |
 
 Activation follows the `verifyWithEd25519` / `HF_Echidna` pattern. Before the flag
-both methods fault. The price rule is fixed now and measured once the
-implementation exists: the price is the measured CPU multiple of an ECDSA
-verification rounded up to the next power of two, never below four units, so a
-faster implementation cannot turn the primitive into a gas oracle. Both methods
-are deterministic verifiers with constant-time comparisons, and both are covered by
-the NIST ACVP vectors in the core tests.
+both methods fault. The price of each method (`CpuFee`) is set by the core together
+with the existing price table when it is implemented; this book gives no figure.
+Both methods are deterministic verifiers with constant-time comparisons, and both
+are covered by the NIST ACVP vectors in the core tests.
 
 **Witness capacity.** For transaction witnesses the invocation script limit rises
 from 1024 to 8192 bytes and the verification script limit from 1024 to 4096
 bytes. Before the flag a transaction with a longer witness script is invalid, as
 today. Header and consensus witnesses keep 1024 bytes. The transaction size limit
-(102400 bytes) and the fee per byte do not change, so the largest transaction a
-node handles is the same and every extra byte is paid for.
+(102400 bytes) does not change, so the largest transaction a node handles is the
+same.
 
-Hash prices, `CheckSig`, the verification budget and RIPEMD160(SHA256(script)) do
-not change.
+The behavior of `CheckSig` and the existing hash methods, and the
+RIPEMD160(SHA256(script)) address derivation, do not change.
 
 ## Signature encoding
 
@@ -213,10 +210,10 @@ deployed and nothing is stored; the address is the script hash, so each key has
 its own address, and `CheckWitness` accepts it unchanged as custody, guardian,
 module admin, recovery authority or transaction sender. The signature is bound
 to one transaction on one network and cannot be replayed. A witness is 5343 bytes
-(ML-DSA-65) or 7975 bytes (SLH-DSA) and verifies for about 0.05 GAS, so the
-sixteen signers a transaction may have fit the shared 1.5 GAS budget. A deployed
-`verify` contract per key was rejected: at least 10 GAS to deploy, about 2 GAS
-to store the key, update and destroy authority, and no offline address.
+(ML-DSA-65) or 7975 bytes (SLH-DSA), and each witness verifies with one native
+verification plus one contract call. A deployed `verify` contract per key was
+rejected: it needs a deployment, the key has to be stored in state, it carries
+update and destroy authority, and no offline address.
 
 **Hybrid policy** is the existing `ThresholdPolicyModule` with the roster
 `[MultiSigValidator (P-256), PQValidator]`, weights 1 and 1. A quorum of 2 is an
@@ -274,7 +271,7 @@ The order is a deadline, not a preference: public keys in confirmed transactions
 stay attackable after a CRQC exists, and a P-256 custody key is enough to start a
 recovery, so steps 1 and 2 must be finished before that date. The Ethereum
 Foundation's estimate of 8 to 12 years from 2026 is the planning horizon. If a
-CRQC arrives early, the hash-based bridge (10 to 14 GAS per operation through the
+CRQC arrives early, the hash-based bridge (at least 500 hash calls per verification, through the
 validator route) buys time for accounts that have not migrated; it is not a
 destination.
 
@@ -282,8 +279,8 @@ destination.
 
 | Milestone | Delivers | Gate |
 |---|---|---|
-| M0 | `mldsa65Verify`, `slhDsaSha2_128sVerify`, witness capacity, `HF_PQ1`, ACVP vectors, measured prices | core unit tests; price rule satisfied; witness replay tests |
-| M1 | `PQValidator`, PQ signature script builder, profile and ABI registration, blob v1 constants | module unit and integration tests; gas receipt |
+| M0 | `mldsa65Verify`, `slhDsaSha2_128sVerify`, witness capacity, `HF_PQ1`, ACVP vectors | core unit tests; ACVP vectors pass; witness replay tests |
+| M1 | `PQValidator`, PQ signature script builder, profile and ABI registration, blob v1 constants | module unit and integration tests |
 | M2 | SDK signer, blob encoder, hybrid policy builder; wallet two-prompt UX | SDK tests; end-to-end hybrid operation on the local chain |
 | M3 | Re-key runbooks; custody, guardian and recovery migration rehearsed | rehearsal receipt on a mainnet-like settings file |
 | M4 | dBFT validator signatures | Neo platform decision, outside SA |
@@ -318,7 +315,7 @@ in the others' favor on execution. SA already has the opaque signature field and
 the hybrid step needs no new contract standard; the primitive is a native contract
 method rather than an EVM precompile; the address format does not change. Ethereum has precompile drafts
 and a consensus plan, BNB has a phased roadmap and a testnet date, Algorand is live;
-SA has this design and the measured limits that forced it.
+SA has this design and the measured facts that forced it.
 
 ## References
 
