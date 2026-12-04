@@ -41,9 +41,16 @@ Every post-quantum signature in this scheme signs a SHA-256 digest (the operatio
 digest, the member digest or the transaction hash), so forgery by collision is
 bounded by SHA-256 collision resistance (NIST category 2), whatever the family.
 
-Out of scope: block headers and dBFT consensus (a Neo platform decision, currently
-leaning to the same UOV-Is-pkc; see the consensus roadmap), state and transaction hashing (already
-hash-based), the BLS12-381 native contract (not post-quantum, unused by SA).
+**Consensus and accounts are one account system, not two designs.** There is a single address
+scheme on chain, one public-key registry, one set of `schemeId` values and one batch of verify
+primitives: a validator is one kind of account in that system, a consensus signature is one of its
+uses, and a user transaction signature is another. This note covers the account side (modules,
+scripts, migration); the protocol and core side (committee cache, candidate registration, header
+verification looking up `keyHash`) is section 11.1 of the consensus roadmap. A key registered once
+can be used at either entry point.
+
+Out of scope: state and transaction hashing (already hash-based), the BLS12-381 native contract
+(not post-quantum, unused by SA).
 
 ## Facts about complexity
 
@@ -78,10 +85,9 @@ emergency bridge, not as the design.
 
 ## Layer 0 - platform changes (core, hardfork-gated)
 
-The core is ours to change. Two changes ship under one hardfork flag, `HF_PostQuantum`, **shared with stage 3 of the
-consensus roadmap**: both sides need the same primitives, and the registry methods are reachable only from contract calls
-and verification scripts, so they change no verdict of any existing transaction. Batching therefore adds no consensus risk
-and node operators do not upgrade twice for the account side. The flag is **opt-in**, like `HF_SmartAccountV1` and
+The core is ours to change. Two changes ship under one hardfork flag, `HF_PostQuantum`, in **the same hardfork and the
+same account system as stages 2 and 3 of the consensus roadmap**: both sides need the same primitives and the same
+registry, so node operators do not upgrade twice for the account side. The flag is **opt-in**, like `HF_SmartAccountV1` and
 `HF_ImplicitBlockWitness`: without a configured height it does not activate, and it may sit between two configured
 hardforks; if a later mandatory hardfork depends on it, the existing rule forbids skipping it. Both changes are
 written up as a NEP draft,
@@ -427,8 +433,11 @@ the SA contract and its specification stay untouched.
 
 **Boundaries that must be written into the specification.**
 
-- Transactions only. Block header consensus addresses go through the same verification function; the registry must not
-  accept consensus addresses and must not be consulted during header verification.
+- Transactions only. Block header consensus addresses go through the same verification function, so the **rekey registry**
+  must not accept consensus addresses and header verification must not consult it: a rekey changes which subject decides
+  an address's witness, and for a consensus address that subject must always remain the committee. This boundary belongs
+  to the rekey registry; the **post-quantum key registry has no such limit**, it only supplies key bytes and changes no
+  address's deciding subject.
 - Code that bypasses `CheckWitness` and calls `CheckSig` on a hard-coded public key is unaffected; validator candidates
   are registered by public key and are unaffected too.
 - An alias cannot pay fees: admission is not a signature, and anyone can produce a valid admission. An alias's
@@ -464,7 +473,7 @@ the consensus roadmap), **ML-DSA-65 as the backup family**, both primitives ente
 
 | Setting | What is stored on chain | What travels each time | Suitable algorithm |
 |---|---|---|---|
-| Consensus signatures | Public key in state, refreshed once per many blocks | Only the signature | UOV-Is-pkc: public key 66,576 bytes, signature 96 bytes |
+| Consensus signatures (validators) | The committee cache holds the 32-byte `keyHash`; the key is in the same registry | Only the signature | UOV-Is-pkc: public key 66,576 bytes, signature 96 bytes |
 | User operation (validator route) | Public key registered once, in the key registry | The signature (plus one P-256 signature during hybrid) | UOV-Is-pkc; backup ML-DSA-65 |
 | Witness script (custody, guardians, a standalone PQ address) | Same | Witness: signature plus a 107-byte script | UOV-Is-pkc only (the ML-DSA-65 signature exceeds the invocation-script limit) |
 
@@ -476,8 +485,11 @@ the consensus roadmap), **ML-DSA-65 as the backup family**, both primitives ente
 | FN-DSA-512 / 1024 (FIPS 206) | 1 / 5 | 897 / 1,793 | 666 / 1,280 | Smallest; the standard is not final and signing (floating point, Gaussian sampling, constant time) is the easiest to get wrong. Next registry row, once the standard is final |
 | SLH-DSA-SHA2-128s (FIPS 205) | 1 | 32 | 7,856 | Not registered: the backup already has a different security assumption in ML-DSA-65, and this signature is the longest |
 
-Consensus and accounts now both use the UOV family, but the two registries are closed separately (consensus: the
-key format with an algorithm id; accounts: the `schemeId` of the blob), and a key cannot be used across entry points.
+**One registry, one set of `schemeId` values, one batch of primitives, and a key usable at either entry point.** The
+`schemeId` in the account-side blob and the `keyHash` in the consensus-side committee cache point at the same key
+registry in `CryptoLib` and dispatch on the same ids to the same primitives. A validator's consensus key, once
+registered, can sign block headers and also serve as an account's custody key, guardian key or validator-slot key: the
+key is a property of the account, not of the entry point.
 By complexity, one UOV-Is-pkc operation adds a 101-byte signature field, and a key of about 66 KB is stored once at
 enrolment; see "Complexity".
 
@@ -498,9 +510,10 @@ cryptanalysis moves faster than lattice cryptanalysis. The exit path is designed
 3. **If a third algorithm is needed** (FN-DSA once FIPS 206 is final): one more registry row plus one core primitive is a
    hardfork; the blob layout, the module interface and the signature script template stay as they are.
 
-The consensus side is a separate decision: whether consensus signatures change algorithm, and to which, is stage 3 of the
-consensus roadmap. Both sides share the primitives, so the core needs one hardfork only. The public wording does not
-change: community copy says "the current preference is UOV-Is-pkc; the final choice follows the official announcement".
+**The choice is one decision, not two.** Consensus and accounts use the same `schemeId` values and the same primitives,
+so the core needs one hardfork only, and both entry points take the same exit path when the algorithm changes. The public
+wording does not change: community copy says "the current preference is UOV-Is-pkc; the final choice follows the official
+announcement".
 
 ### What wallets and the ecosystem must catch up with
 
@@ -533,8 +546,8 @@ how much more state it stores. Prices are set by the platform and are out of sco
 
 | # | Item | Where | Layer |
 |---|---|---|---|
-| 1 | `uovIsPkcVerify` and `mldsa65Verify` in `CryptoLib`, hardfork flag `HF_PostQuantum` (opt-in, shared with consensus stage 3) | core (SA branch only) | 0 |
-| 2 | Key registry: `registerPqKey`, `pqVerifyByKeyHash`, `getPqKey`, under the same flag, in `CryptoLib` (decided; no separate native contract) | core (SA branch only) | 0 |
+| 1 | `uovIsPkcVerify` and `mldsa65Verify` in `CryptoLib`, hardfork flag `HF_PostQuantum` (opt-in, same hardfork as consensus stages 2 and 3) | core | 0 |
+| 2 | Key registry: `registerPqKey`, `pqVerifyByKeyHash`, `getPqKey`, under the same flag, in `CryptoLib` (decided; no separate native contract); shared by accounts and validators, append-only | core | 0 |
 | 3 | pqov known-answer tests for UOV-Is-pkc and NIST ACVP vectors for ML-DSA-65 wired into the core tests; registry hash and dispatch tests | core | 0 |
 | 4 | `PQValidator` module + unit and integration tests | `contracts/plugins/validators` | 2 |
 | 5 | PQ signature script builder (key-hash template) + witness tests (replay across transactions and networks, unregistered key) | `sdk`, core tests | 2 |
@@ -544,7 +557,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | 9 | Wallet: hybrid signing UX (two prompts), key import | `frontend` | 4 |
 | 10 | Re-key drill for custody and guardians, against the runbook in the migration section | docs | 4 |
 | 11 | Performance receipt for a PQ operation on mainnet-like settings (registry lookup, key expansion, verification time, transaction size) | benchmark receipt | 4 |
-| 12 | Consensus signatures to UOV-Is-pkc | Neo platform, outside SA; see the consensus roadmap | - |
+| 12 | Consensus signatures to UOV-Is-pkc: committee cache holds `keyHash`, header verification reads the same registry, registration precedes election | core; see consensus roadmap stages 2 and 3 | 0 |
 | 13 | Assess a governed custody-rotation action (no `resetAccount`), shortening migration from "recovery delay + 24 hours unusable" to one governance batch | core | 3 |
 | 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
 | 15 | FN-DSA registry row (once FIPS 206 is final); ACVP vectors | core, modules | 0-2 |

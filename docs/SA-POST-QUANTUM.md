@@ -90,8 +90,15 @@ Every post-quantum signature here signs a SHA-256 digest (the operation digest,
 the member digest or the transaction hash), so forgery by collision is bounded by
 SHA-256 collision resistance, whatever the family.
 
-Three things are out of scope. Block headers and the dBFT validator multisig are a
-Neo platform decision (currently leaning to the same UOV-Is-pkc; see the consensus roadmap). State and transaction hashing are already hash-based. The
+**Consensus and accounts are one account system, not two designs.** There is a single address
+scheme on chain, one public-key registry, one set of `schemeId` values and one batch of verify
+primitives: a validator is one kind of account in that system, a consensus signature is one of its
+uses, and a user transaction signature is another. A key registered once is usable at either entry
+point. This book covers the account side; the protocol and core side (committee cache holding
+`keyHash`, header verification reading the same registry, registration preceding election) is
+section 11.1 of the consensus roadmap.
+
+Two things are out of scope. State and transaction hashing are already hash-based. The
 BLS12-381 native contract is not post-quantum, and SA does not use it.
 
 ## Complexity constraints
@@ -139,9 +146,9 @@ trigger, not bound by the witness script length); that is an emergency bridge, n
 
 Both changes ship under one hardfork flag, `HF_PostQuantum`, and are written up as one
 [NEP draft](proposals/nep-cryptolib-post-quantum.mediawiki). The flag is opt-in, like `HF_SmartAccountV1` and
-`HF_ImplicitBlockWitness`, and it is shared with stage 3 of the consensus roadmap: both sides need the same verify
-primitives, and the five methods here are reachable only from contract calls and verification scripts, so they change no
-verdict of any existing transaction.
+`HF_ImplicitBlockWitness`, and it is the same hard fork and the same account system as stages 2 and 3 of the consensus
+roadmap: both sides need the same verify primitives and the same registry, so node operators do not upgrade twice for the
+account side.
 
 **Native primitive.** In Neo N3 the native syscall surface for cryptography is the
 `CryptoLib` native contract; a `[ContractMethod]` there is callable from every
@@ -301,18 +308,19 @@ standardized. The exit path needs no account migration: ML-DSA-65 enters the cor
 register a `0x02` key with `addKey` at any time and move custody, guardians or its policy to it without changing its
 address; the registry is append-only, so even if UOV-Is-pkc is dropped in the review, registered keys are not invalidated
 and the ledger does not fork; a third algorithm is one more `schemeId` row plus one core primitive, which is a hardfork,
-while the blob layout and the module interface stay as they are. Whether consensus signatures change algorithm is stage 3
-of the consensus roadmap; both sides share the primitives, so the core needs one hardfork only.
+while the blob layout and the module interface stay as they are. **The choice is one decision, not two**: consensus and
+accounts use the same `schemeId` values and the same primitives, so the core needs one hardfork only, and both entry points
+take the same exit path when the algorithm changes.
 
 ## Roadmap
 
 | Milestone | Delivers | Gate |
 |---|---|---|
-| M0 | `uovIsPkcVerify`, `mldsa65Verify`, key registry, `HF_PostQuantum` (opt-in, shared with consensus stage 3), pqov and ACVP vectors | core unit tests; known-answer vectors pass; registry and witness replay tests |
+| M0 | `uovIsPkcVerify`, `mldsa65Verify`, key registry, `HF_PostQuantum` (opt-in, same hardfork as consensus stages 2 and 3), pqov and ACVP vectors | core unit tests; known-answer vectors pass; registry and witness replay tests |
 | M1 | `PQValidator`, PQ signature script builder (key-hash template), key registration and address derivation, profile and ABI registration, blob v1 constants | module unit and integration tests |
 | M2 | SDK: UOV-Is-pkc and ML-DSA-65 signers, blob encoder, hybrid policy builder; wallet two-prompt UX | SDK tests; end-to-end hybrid operation on the local chain |
 | M3 | Re-key runbooks; custody, guardian and recovery migration rehearsed | rehearsal receipt on a mainnet-like settings file |
-| M4 | dBFT validator signatures to UOV-Is-pkc | Neo platform decision, outside SA; see the consensus roadmap |
+| M4 | dBFT validator signatures to UOV-Is-pkc: committee cache holds `keyHash`, header verification reads the same registry, registration precedes election | core; same registry as M0, see consensus roadmap stages 2 and 3 |
 
 ## Comparison with other chains
 
