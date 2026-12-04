@@ -291,8 +291,12 @@ and the built-in route is on again. That fixes the order:
 3. **Guardians to PQ.** Each guardian address and the recovery authority move to
    their own PQ signature scripts through the governed recovery configuration.
 
-A new account skips all of this: the key is registered in one transaction, then one `createAccount` call with the PQ custody
-address installs governance, recovery and `PQValidator` with its first key.
+A new account skips all of this, in two transactions. **The first registers the custody key only** (about 66 KB),
+and it has to be confirmed first because custody is a PQ signature script and witnesses are verified before any
+script of the transaction runs. **The second is `createAccount`** with the PQ custody address, installing
+governance, recovery and `PQValidator` with its first validator key -- that `addKey` registers the validator key
+inside the same transaction and needs no separate transaction of its own. When custody and the validator share one
+key, `addKey` returns the same `keyHash` idempotently and the chain keeps a single copy.
 
 The order is a deadline, not a preference: public keys in confirmed transactions
 stay attackable after a CRQC exists, and a P-256 custody key is enough to start a

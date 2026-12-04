@@ -131,6 +131,8 @@ UOV-Is-pkc 公钥永久占用约 66 KB 状态。边界由三条既有规则给�
 * `getPqKey(keyHash) -> [schemeId, publicKey]`：`safe` 方法，供钱包与浏览器读取。
 * 登记表同时服务共识：委员会缓存存 32 字节的 `keyHash`，区块头校验按哈希从这张表取验证人公钥。
   登记表因此进入共识判定路径，必须只增不删；权威只来自委员会缓存与 `NextConsensus`，登记本身不授予任何权限。
+* `registerPqKey` 写状态，因此**不得**标为 `safe`：`safe` 方法的调用标志会被剥掉 `WriteStates`，登记会 fault。
+  另外四个方法都是只读的。
 
 原生合约直接写自己的存储区，不受合约存储单值 65,535 字节的限制，所以一把 66,576 字节的公钥是一个存储值。
 每把登记的公钥永久占约 66 KB 状态（ML-DSA-65 是 1.9 KB），这是选 UOV-Is-pkc 的固定代价。
@@ -235,6 +237,14 @@ UOV-Is-pkc 的 blob 只有 97 字节，10 名成员全用 UOV 实测 1,042 字�
   要一次性杀死实例的全部密钥，仍然用核心的 `revokeModuleCredentials` 动作。
 * `[]`：逐字节空操作，通用 configure 调用永不 fault。
 
+**`addKey` 的 66,576 字节公钥走的是配置路径，不受操作上限约束。** `OperationEncodedSizeMax` = 16,384 字节
+只约束 UserOp 的编码（args 4,096 + signature 8,192 + hookProofs 4,096），而 `addKey` 的 `configData` 经
+`configureModule(accountId, moduleId, data)`、`applyConfigurationActions` 的动作 3 `[3, moduleId, data]`，
+或 `createAccount` 初始组的安装动作 `[1, moduleType, moduleHash, profileDigest, initData]` 进入——这三条都是
+原生合约的直接调用，参数是 VM 数组，不经过操作编码上限。它们唯一的字节约束是
+`Transaction.MaxTransactionSize` = 102,400 字节，所以一把 66,576 字节的公钥装得下，而一笔交易仍然至多登记一把。
+实现者不要把 `addKey` 塞进 UserOp 的签名字段：那里只有 8,192 字节，装不下任何后量子公钥。
+
 存储：`0x01 ‖ accountId (20) ‖ moduleId (8，大端) ‖ keyIndex (1) → [schemeId, keyHash]`；实例的密钥槽位由
 `onUninstall` 删除。公钥只存在公钥登记表里，不随模块卸载而删除：同一账户的托管地址和验证器密钥可以用同一把
 公钥，全链只存一份。（把公钥直接存进模块存储的做法被否决：合约存储单值上限 65,535 字节，66,576 字节的公钥要
@@ -299,9 +309,12 @@ verification  PUSHDATA <keyHash>                           ; 32 字节
 `IsSignatureContract` 为假，内建路由拒绝它；所有操作走验证器路由。管理调用（`createAccount`、冻结、
 凭证撤销、治理提案、恢复请求）仍要求托管见证，PQ 签名脚本满足它。SmartAccount 原生合约不改。
 
-新账户直接以这个形态创建：先用一笔交易登记公钥，再一次 `createAccount` 调用，带上 PQ 托管地址及其见证，安装动作里包含治理模块、
-恢复模块，以及以第一把密钥为 `initData` 的 `PQValidator`。内建授权开关初始为开，但对这种托管不起作用；
-之后用一个受治理的动作把它关掉。它不需要迁移。
+新账户直接以这个形态创建，分两笔交易。**第一笔只登记托管公钥**：`registerPqKey(schemeId, custodyPublicKey)`，
+约 66 KB，必须先确认，因为托管是 PQ 签名脚本，而见证在交易里的任何脚本运行之前验证。**第二笔是
+`createAccount`**，带上 PQ 托管地址及其见证，安装动作里包含治理模块、恢复模块，以及以第一把验证器密钥为
+`initData` 的 `PQValidator`——那条 `addKey` 在同一笔交易里登记验证器公钥，不需要再单独前置一笔。
+托管与验证器用同一把公钥时（推荐，全链只存一份 66 KB），第二笔的 `addKey` 幂等返回同一个 `keyHash`，
+不再写状态。内建授权开关初始为开，但对这种托管不起作用；之后用一个受治理的动作把它关掉。它不需要迁移。
 
 ## 迁移路径（地址不变）
 

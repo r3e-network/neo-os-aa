@@ -101,7 +101,7 @@ The hybrid policy needs no new module: the existing threshold policy module with
 
 The built-in route stays P-256 by specification and is not extended. A post-quantum account's custody is a PQ signature script, so IsSignatureContract is false, the built-in route rejects it, and every operation takes the validator route.
 
-Account creation, freeze and credential revocation still require the custody witness, which the PQ signature script satisfies. Same for governance and recovery, with their time locks unchanged. A new account registers its key in one transaction first, then calls createAccount. The result is zero change to the SmartAccount native contract itself; post-quantum capability comes from CryptoLib, the key registry and the module layer.
+Account creation, freeze and credential revocation still require the custody witness, which the PQ signature script satisfies. Same for governance and recovery, with their time locks unchanged. A new account registers its custody key in one transaction first, then calls createAccount; the validator key is registered with the install action, and the same key returns the same keyHash idempotently. The result is zero change to the SmartAccount native contract itself; post-quantum capability comes from CryptoLib, the key registry and the module layer.
 
 ### Page 12 · Migration (about 100 s)
 
@@ -111,7 +111,7 @@ Step two makes custody PQ, in three transactions. The core has exactly one way t
 
 One fact has to be stated plainly: the recovery module reinstalls the composition with empty install data, so validator keys, the policy roster, the recovery policy and hook settings are all gone. At that point the account is closed, not exposed: no validator holds a key and the built-in route rejects the PQ custody. In the third transaction the PQ custody proposes one governance batch that configures all of it again and confirms it after the 24-hour maturity; from that block the account is PQ-only and the old key is dead as a signer.
 
-Step three moves guardians and recovery authority to their own PQ signature scripts through governed recovery configuration. New accounts skip all of this: register the key, then one createAccount call with PQ custody, and the account never holds a P-256 key.
+Step three moves guardians and recovery authority to their own PQ signature scripts through governed recovery configuration. New accounts skip all of this: register the custody key, then one createAccount call with PQ custody and the validator key in its install action, and the account never holds a P-256 key.
 
 The order is a deadline: public keys in confirmed transactions remain attackable once a quantum computer exists, and a P-256 custody key is enough to start a recovery, so the first two steps must finish before that. The planning horizon uses the Ethereum Foundation's estimate, eight to twelve years from 2026.
 

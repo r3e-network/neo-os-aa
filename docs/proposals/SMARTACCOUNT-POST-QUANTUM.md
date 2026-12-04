@@ -159,6 +159,12 @@ bound by the 65,535-byte value limit. `pqVerifyByKeyHash` therefore does not cro
   to the matching primitive; a `keyHash` not in the registry, or a signature of the wrong length for the scheme,
   returns `false`. It writes no state and may be used inside a read-only call.
 * `getPqKey(keyHash) -> [schemeId, publicKey]`: a `safe` method for wallets and explorers.
+* The registry serves consensus as well: the committee cache holds the 32-byte `keyHash` and header verification
+  fetches the validator key from this same table by hash. The registry therefore sits on the consensus verdict
+  path and must stay append-only; authority comes only from the committee cache and `NextConsensus`, and
+  registering a key grants no permission.
+* `registerPqKey` writes state, so it MUST NOT be marked `safe`: a `safe` method has `WriteStates` stripped from
+  its call flags, and the registration would fault. The other four methods are read-only.
 
 A native contract writes its own storage directly and is not bound by the 65,535-byte contract storage value limit, so
 one 66,576-byte key is one value. Every registered key takes about 66 KB of state permanently (1.9 KB for ML-DSA-65);
@@ -285,6 +291,16 @@ Configuration commands (`configData` is one of them):
   action remains the way to kill every key of the instance at once.
 * `[]` - a byte-for-byte no-op, so a generic configure call never faults.
 
+**The 66,576-byte key of `addKey` travels the configuration path and is not bound by the operation limit.**
+`OperationEncodedSizeMax` = 16,384 bytes caps only a UserOp's encoding (args 4,096 + signature 8,192 + hookProofs
+4,096), whereas the `configData` of `addKey` enters through `configureModule(accountId, moduleId, data)`, action 3
+`[3, moduleId, data]` of `applyConfigurationActions`, or the install action
+`[1, moduleType, moduleHash, profileDigest, initData]` of a `createAccount` initial group -- all three are direct
+native-contract calls whose parameters are VM arrays, so the operation encoding limit never applies. Their only byte
+bound is `Transaction.MaxTransactionSize` = 102,400 bytes, so one 66,576-byte key fits and one transaction still
+registers at most one key. Implementers must not put `addKey` in a UserOp signature field: that field is 8,192 bytes
+and holds no post-quantum public key.
+
 Storage: `0x01 ‖ accountId (20) ‖ moduleId (8, big-endian) ‖ keyIndex (1) →
 [schemeId, keyHash]`; the instance's key slots are removed by `onUninstall`. The keys stay in the registry when
 a module is uninstalled: an account's custody address and its validator key may share one public key, stored once
@@ -371,11 +387,15 @@ credential revocation, governance proposals, recovery requests) still require th
 custody witness, which the PQ signature script satisfies. The SmartAccount native
 contract does not change.
 
-A new account is created directly in this shape: the key is registered in one transaction, then one `createAccount` call with
-the PQ custody address and its witness, whose install actions carry the
-governance module, the recovery module and `PQValidator` with its first key as
-`initData`. The built-in authorization flag starts on and is inert for this
-custody; a governed action turns it off. No migration applies to it.
+A new account is created directly in this shape, in two transactions. **The first registers the custody key only**:
+`registerPqKey(schemeId, custodyPublicKey)`, about 66 KB, and it has to be confirmed first because custody is a PQ
+signature script and witnesses are verified before any script of the transaction runs. **The second is
+`createAccount`**, with the PQ custody address and its witness, whose install actions carry the governance module,
+the recovery module and `PQValidator` with its first validator key as `initData` -- that `addKey` registers the
+validator key inside the same transaction and needs no separate transaction of its own. When custody and the
+validator share one key (recommended: a single 66 KB copy on the whole chain), the `addKey` of the second
+transaction returns the same `keyHash` idempotently and writes nothing. The built-in authorization flag starts on
+and is inert for this custody; a governed action turns it off. No migration applies to it.
 
 ## Migration path (address-stable)
 
@@ -424,6 +444,11 @@ is the planning horizon used here.
 
 ## Assessment: register a post-quantum key in the SA and let the SA verify (2026-12-04)
 
+This section answers the four questions implementers and auditors ask most: why `CheckWitness` needs no change,
+why registering a key is not enough, who keeps an address, and why UOV-Is-pkc can be chosen before it is
+standardized. **It is the rationale of the design, not part of the protocol**; the normative text is Layers 0-3
+and "Migration path" above.
+
 The proposal under assessment: a user registers a post-quantum public key in the SA and post-quantum verification
 replaces ECDSA; the system's `CheckWitness` is updated so that an SA account is verified by the SA; users then keep
 their accounts and do not migrate assets. The attached question: does post-quantum mean a new address protocol.
@@ -433,7 +458,7 @@ their accounts and do not migrate assets. The attached question: does post-quant
 | Proposal | State of the code | What is needed |
 |---|---|---|
 | Register a post-quantum public key in the SA | The core treats the signature field as opaque bytes; a validator module may keep any key in its own storage. Existing modules store the raw 33-byte P-256 key; the key type is implied by which module is installed, and the record has no algorithm field | Implement the layer-2 `PQValidator` (public key in the native key registry, never transmitted) |
-| Replace ECDSA with post-quantum verification | The platform has no post-quantum verify primitive; a pure-NeoVM hash verification takes about a thousand hash calls | The layer-0 primitive. Consensus signatures and account operations currently choose the same algorithm (UOV-Is-pkc); the verify primitive is the same artifact, with a closed registry per entry point |
+| Replace ECDSA with post-quantum verification | The platform has no post-quantum verify primitive; a pure-NeoVM hash verification takes about a thousand hash calls | The layer-0 primitive. Consensus signatures and account operations currently choose the same algorithm (UOV-Is-pkc); the verify primitive is the same artifact, and both entry points read the same closed registry |
 | "Update `CheckWitness`: an SA account is verified by the SA" | **Already the live rule; no change needed** (evidence below) | None |
 | Keep the account, move no assets | The SA address is fixed at creation as `RIPEMD160(SHA256(domain ‖ custody ‖ salt))` (`SmartAccountProtocol.GetAccountId`); changing keys or modules later does not change it | Holds only for accounts that already are SAs; standard accounts below |
 
@@ -573,7 +598,7 @@ the consensus roadmap), **ML-DSA-65 as the backup family**, both primitives ente
 registry in `CryptoLib` and dispatch on the same ids to the same primitives. A validator's consensus key, once
 registered, can sign block headers and also serve as an account's custody key, guardian key or validator-slot key: the
 key is a property of the account, not of the entry point.
-By complexity, one UOV-Is-pkc operation adds a 101-byte signature field, and a key of about 66 KB is stored once at
+By complexity, one UOV-Is-pkc operation adds a 97-byte signature field, and a key of about 66 KB is stored once at
 enrolment; see "Complexity".
 
 ### Risk and exit path: UOV-Is-pkc is not standardized yet (decided 2026-12-04)
@@ -617,7 +642,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 
 | Path | Verification | Bytes | Bound |
 |---|---|---|---|
-| standalone UOV-Is-pkc operation | one registry lookup + one native verification | 101-byte field | 8192-byte signature field, 16384-byte operation |
+| standalone UOV-Is-pkc operation | one registry lookup + one native verification | 97-byte field | 8192-byte signature field, 16384-byte operation |
 | standalone ML-DSA-65 operation (backup family) | one registry lookup + one native verification | 3,310-byte field | same |
 | hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | 177-byte field (measured) | 8192-byte signature field |
 | hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | 3,425-byte field (measured) | both post-quantum families can sign one operation; at most two ML-DSA-65 members (three overflows 8192) |
