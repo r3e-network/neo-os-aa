@@ -21,7 +21,7 @@ constraints, not a statement about a running network.
 8. [Routes and administrative authority](#routes-and-administrative-authority)
 9. [Migration](#migration)
 10. [Roadmap](#roadmap)
-11. [Comparison with Bitcoin and Ethereum](#comparison-with-bitcoin-and-ethereum)
+11. [Comparison with other chains](#comparison-with-other-chains)
 12. [References](#references)
 
 ## Executive summary
@@ -51,6 +51,19 @@ platform in two places.
   current core because one SHA-256 call costs about two `CheckSig`, which rules
   out pure-contract post-quantum verification and fixes the native primitive as
   the only primary path.
+* **No new address protocol.** A NEO address is the hash of the verification
+  script and never encoded the key type. The SA address is fixed at creation by
+  "custody + salt" and survives key and module changes. So an SA account becomes
+  post-quantum in place: address, assets and history stay, and exchanges and
+  explorers need no change to address parsing. Accounts that already are SAs do
+  not move. A standard account transfers once to an SA for now; once the
+  protocol-level rekey registry is live (adopted, not yet shipped; see the
+  [design note's "Protocol-level conversion" section](proposals/SMARTACCOUNT-POST-QUANTUM.md#protocol-level-conversion-upgrading-a-standard-account-in-place-adopted-specification-drafted))
+  it can keep its address and rekey in place, which voids the old private key. The system's
+  `CheckWitness` needs no change either: an account's verification logic is
+  already defined by the account, and an SA account's witness already enters the
+  SA's `verify`. Evidence and boundaries: the "Assessment" section of the
+  [design note](proposals/SMARTACCOUNT-POST-QUANTUM.md#assessment-register-a-post-quantum-key-in-the-sa-and-let-the-sa-verify-2026-12-04).
 
 ## What a quantum computer breaks
 
@@ -275,29 +288,46 @@ destination.
 | M3 | Re-key runbooks; custody, guardian and recovery migration rehearsed | rehearsal receipt on a mainnet-like settings file |
 | M4 | dBFT validator signatures | Neo platform decision, outside SA |
 
-## Comparison with Bitcoin and Ethereum
+## Comparison with other chains
 
-Bitcoin's BIP-360 (P2QRH) is a new output type that commits to a hash of a
-post-quantum public key. It is still a draft without an activation date, and every
-holder must move coins to new addresses. Ethereum's roadmap (four hard forks to
-2029) migrates EOAs to smart accounts through EIP-7702 and adds an ML-DSA precompile
-(EIP-8051); its consensus layer replaces BLS with leanXMSS.
+(Updated 2026-12-04. Full evidence in the [design note](proposals/SMARTACCOUNT-POST-QUANTUM.md).)
 
-This scheme is the Ethereum architecture: opt-in per account through account
-abstraction, no mandatory change for existing accounts, ML-DSA-65 as the primary
-family. The differences are in SA's favor on structure and in Ethereum's favor on
-execution. SA already has the opaque signature field and the composite policy, so
+**Whether post-quantum means a new address protocol depends on whether the address encodes the key type.**
+
+| Chain | What fixes the address | Can a standard account keep it | Move assets? | Status (2026-12-04) |
+|---|---|---|---|---|
+| Bitcoin | Script template | No: needs a new output type (BIP-360) | Yes; BIP-361 proposes a deadline for old signatures | All drafts; nothing activated on mainnet |
+| Ethereum | EOA address = public-key hash | Not by changing the key; yes through EIP-7702 delegation | No | Mainnet transactions are still ECDSA only |
+| OP / Superchain | Same as Ethereum | Same | No | Commitment to deprecate ECDSA EOAs by January 2036 |
+| BNB Smart Chain | Same as Ethereum | Planned for phase 2 | No | Precompile and smart accounts first; testnet targeted around January 2027 |
+| Algorand | Account address = public-key hash | Yes (rekey) | No | Falcon-1024, live, 3x fee |
+| Neo (this design) | Address = hash of the verification script | SA accounts yes; standard accounts once the rekey registry (adopted) is effective | SA accounts no; standard accounts once for now | Design, not implemented; the rekey registry has a C# prototype |
+
+The route by which a standard account upgrades in place is the rekey registry (adopted 2026-12-04; specification in `neo-native-core/docs/account-rekey-registry.zh-CN.md`): register once with the old key, it takes effect in about a day, the address stays and the old key is void. It is a tool for proactive migration, not for recovery from theft.
+
+Bitcoin's address is a script template, so it needs a new output type and every holder moves coins. Ethereum-style EOA
+addresses are derived from the public key, so a new key is a new address, and only delegation to a smart account
+(EIP-7702) or protocol-level key registration gets around it. Algorand's native post-quantum accounts use a new address
+format, and old addresses are kept through rekey. A NEO address is the hash of the verification script and never
+encoded the key type: no new address format, no new address version byte, and no change to address parsing for
+exchanges or explorers. Only the content of the script and the size of the witness change.
+
+This design has the architecture of Ethereum and BNB: opt-in per account through account abstraction, no mandatory
+change for existing SA accounts, ML-DSA-65 as the primary family. The differences are in SA's favor on structure and
+in the others' favor on execution. SA already has the opaque signature field and the composite policy, so
 the hybrid step needs no new contract standard; the primitive is a native contract
-method rather than an EVM precompile; the address never changes. Ethereum has the
-precompile specified, the gas numbers and the consensus plan; SA has this design
-and the measured limits that forced it.
+method rather than an EVM precompile; the address format does not change. Ethereum has precompile drafts
+and a consensus plan, BNB has a phased roadmap and a testnet date, Algorand is live;
+SA has this design and the measured limits that forced it.
 
 ## References
 
 * FIPS 204, Module-Lattice-Based Digital Signature Standard (ML-DSA).
 * FIPS 205, Stateless Hash-Based Digital Signature Standard (SLH-DSA).
 * RFC 8391 (XMSS), RFC 8554 (LMS): the hash-based bridge family.
-* EIP-8051: precompile for ML-DSA signature verification (Ethereum).
-* BIP-360: Pay to Quantum Resistant Hash (Bitcoin).
+* EIP-8051: precompile for ML-DSA signature verification (Ethereum, draft); EIP-7702: Set Code for EOAs (Ethereum, live).
+* BIP-360: Pay to Quantum Resistant Hash (Bitcoin, draft); BIP-361: Post Quantum Migration and Legacy Signature Sunset (Bitcoin, draft).
+* BEP-713: BNB Smart Chain post-quantum security roadmap; BEP-736: post-quantum verification precompile (both proposals).
+* Algorand developer docs, "Post-Quantum Accounts" (rekey, salted addresses, fees).
 * [SMARTACCOUNT-POST-QUANTUM.md](proposals/SMARTACCOUNT-POST-QUANTUM.md): the design note with the work list.
 * [nep-cryptolib-post-quantum.mediawiki](proposals/nep-cryptolib-post-quantum.mediawiki): the NEP draft for the two platform changes.

@@ -7,6 +7,9 @@
 > core build that this branch pins. The design was audited on 2026-11-30 against the
 > live core and module sources; every limit, price and module behavior quoted below
 > was read from that code.
+> Added 2026-12-04: the "Assessment" section (registering a post-quantum key in the SA and letting the SA verify:
+> feasible or not, whether `CheckWitness` needs a change, who keeps an address, which algorithm for users);
+> "Comparison with Bitcoin and Ethereum" rewritten as a cross-chain comparison dated that day; work-list items 13-15.
 
 ## Goal and threat model
 
@@ -295,6 +298,151 @@ enough to start a recovery, so steps 1 and 2 must complete before that date, not
 after. The Ethereum Foundation's estimate for that date (8 to 12 years from 2026)
 is the planning horizon used here.
 
+## Assessment: register a post-quantum key in the SA and let the SA verify (2026-12-04)
+
+The proposal under assessment: a user registers a post-quantum public key in the SA and post-quantum verification
+replaces ECDSA; the system's `CheckWitness` is updated so that an SA account is verified by the SA; users then keep
+their accounts and do not migrate assets. The attached question: does post-quantum mean a new address protocol.
+
+**Verdict: feasible, and layers 0-3 of this design are its implementation. Three of the four points already hold; one needs no work.**
+
+| Proposal | State of the code | What is needed |
+|---|---|---|
+| Register a post-quantum public key in the SA | The core treats the signature field as opaque bytes; a validator module may keep any key in its own storage. Existing modules store the raw 33-byte P-256 key; the key type is implied by which module is installed, and the record has no algorithm field | Implement the layer-2 `PQValidator` (public key in module storage, never transmitted) |
+| Replace ECDSA with post-quantum verification | The platform has no post-quantum verify primitive; pure NeoVM verification measured above 10 GAS | The layer-0 primitive. It is the same artifact as the "verify primitive" stage of the consensus roadmap |
+| "Update `CheckWitness`: an SA account is verified by the SA" | **Already the live rule; no change needed** (evidence below) | None |
+| Keep the account, move no assets | The SA address is fixed at creation as `RIPEMD160(SHA256(domain ‖ custody ‖ salt))` (`SmartAccountProtocol.GetAccountId`); changing keys or modules later does not change it | Holds only for accounts that already are SAs; standard accounts below |
+
+### Why `CheckWitness` needs no change
+
+* `Helper.VerifyWitnesses` (`src/Neo/SmartContract/Helper.cs:335-362`) has exactly two paths. With a non-empty
+  verification script it executes that script in the VM, requiring only that "the script's hash equals the hash the
+  witness claims" and "it is not a native contract"; with an empty script it calls the deployed contract's `verify`.
+  Both paths mean "the account defines its own verification logic"; the platform does not care which signature is inside.
+* An SA account's verification script is a 60-byte proxy: `PUSHDATA1 accountId` followed by a dynamic call to the native
+  `SmartAccount.verify(accountId)` (`SmartAccountProtocol.CreateVerificationScript`), and the account address is the
+  hash of that script. So an SA account's transaction witness already enters the SA's `verify` today.
+* `Runtime.CheckWitness` for an SA account lands on `verify` as well (the Application-trigger branch in
+  `SmartAccount.Execution.cs`). Any contract asking "did this SA account sign this transaction?" needs no change.
+* The only things missing are the two layer-0 items. The reason is that `verify` does not itself verify signatures:
+  under the Verification trigger it only performs admission (the entry script must be exactly one `executeUserOp`);
+  the signature check happens under the Application trigger in `executeUserOp` → `validateUserOp`. There is no 1.5 GAS
+  verification budget there, but it can still call only what `CryptoLib` already offers.
+
+### The part that is easy to miss: register a key and the old door stays open
+
+The built-in route (validator 0) is P-256 by construction: `VerifyBuiltInOperationSignature` requires the custody
+address to be a P-256 signature-contract address. So after "registering a post-quantum key in the SA" the account may
+still have a P-256 door: the built-in route, and a P-256 custody that can start a recovery. To actually "replace
+ECDSA", steps 1 and 2 of "Migration path" must be completed: set the policy with the PQ member as the required
+validator, and move custody to a PQ signature script. Registering a key without moving custody adds a new lock while
+the old lock stays on the door. Likewise the quorum-2 hybrid (P-256 AND PQ) is transitional only: the P-256 key can
+still sign, and post-quantum security begins when the P-256 side is withdrawn.
+
+### Who keeps an address and who moves once
+
+| Account type | What fixes the address | Can the algorithm change in place | What the holder does |
+|---|---|---|---|
+| SA account | Hash of "custody + salt" at creation; independent of the key algorithm | Yes | Register the PQ key, move custody to PQ ("Migration path"). Address, assets and history unchanged |
+| Standard account (single-signature or multisig) | The verification script embeds the P-256 public key; the address is the script hash | No: a new public key is a new address. The rekey registry (adopted, not yet live) changes this once effective | Now: transfer assets once to their own SA, or create a new account with the layer-2 PQ signature script (a new address). After the registry ships: register a rekey in place (next section) |
+| Addresses hard-coded in contracts (vesting beneficiaries, domain holders, etc.) | Not something the holder can transfer | - | Each contract must offer its own way to change the beneficiary |
+
+Before a cryptographically relevant quantum computer exists, a standard account can do this with one ordinary
+transfer at no cost beyond the fee. After that point the transfer needs a P-256 signature, so, like every chain's
+migration, **it must happen before**.
+
+### Protocol-level conversion: upgrading a standard account in place (adopted, specification drafted)
+
+The goal is to turn a standard account into a smart account in place: same address, no asset movement, and the old
+private key no longer has any power. Checked line by line against the source: **the current protocol cannot do it; it
+needs one protocol change, a small and well-defined one, with precedents on other chains**. Adopted on 2026-12-04.
+The protocol specification is `neo-native-core/docs/account-rekey-registry.zh-CN.md` (Chinese); a local C# reference
+implementation with 19 unit tests (uncommitted) passes the full suite 1800/1800, which shows the path works. The
+parameters in the specification (delay in blocks, names, activation height) are still to be decided.
+
+**Why it cannot work today.** A standard account's address is the hash of its verification script
+(`Helper.ToScriptHash`, Helper.cs:273). For a non-empty verification script the witness check imposes exactly two
+conditions: not a native contract, and `hash == witness.ScriptHash` (Helper.cs:346-347). So an address can only ever
+carry that one fixed P-256 script; neither the algorithm nor the SA proxy script can be attached to it.
+
+**The mechanism: a rekey registry.** The native `ContractManagement` contract records, per address, "the witness of
+this address is decided by a target": either a contract with a parameterless `verify()`, or a smart account.
+Registration is signed by the existing P-256 key (m-of-n for multisig accounts) and enters a pending period of 5,760
+blocks, during which the old key can cancel it or change the target. Once effective it is irreversible and there is no
+path back to a standard account. That is the revocation.
+
+The reference implementation showed that the gate has to be in three places; miss one and the old key comes back:
+
+1. The general witness check (`Helper.VerifyWitness`): effective record and non-empty script → reject (the whole basis
+   of the revocation); empty script → run the target. For a contract target an empty frame whose script hash is the
+   address is placed underneath it, so the contract reads the address itself from `Runtime.CallingScriptHash`; only then
+   can one shared contract serve many accounts safely.
+2. The transaction-level shortcut (`Transaction.VerifyStateDependent`): signature and multisig witnesses never reach
+   `VerifyWitness`; they get a shape check and `CheckSig`. A rekeyed account must skip it. **The first version of the
+   reference implementation missed exactly this, and the tests caught it.**
+3. Contract execution (`Runtime.CheckWitness`): an address rekeyed to a smart account is an *alias* of that account and
+   follows the proxy address's rules: never authorized by signer scope, authorized only inside the account's own
+   authorized target call, and never allowed to pay fees.
+
+**Becoming a smart account needs no change to the SA specification.** Derived from the source earlier, two changes
+looked necessary (the caller check at the witness entry point, and the scope of authorization). The prototype showed
+neither is: the registry runs the address under **the account's own proxy script**, so SA admission is reused as it is;
+alias authorization is handled in `CheckWitnessInternal` by the proxy address's existing rules. This is a node change;
+the SA contract and its specification stay untouched.
+
+**Boundaries that must be written into the specification.**
+
+- Transactions only. Block header consensus addresses go through the same verification function; the registry must not
+  accept consensus addresses and must not be consulted during header verification.
+- Code that bypasses `CheckWitness` and calls `CheckSig` on a hard-coded public key is unaffected; validator candidates
+  are registered by public key and are unaffected too.
+- An alias cannot pay fees: admission is not a signature, and anyone can produce a valid admission. An alias's
+  transactions need another address to pay.
+- Rekeying does not change the account's own built-in route. If the account was created with the rekeyed address as its
+  custody, the old key can still start operations through the account's built-in path. To kill the old key completely,
+  the custody address must not be it.
+- It is a proactive migration tool, not a theft-recovery tool: during the pending period the old key still works and can
+  cancel or overwrite the registration. If a key is suspected compromised, move the assets to a brand-new address first.
+
+**Worth doing?** Compared with "transfer once to an SA", the gain is everything that **cannot be transferred**: votes,
+domain ownership, exchange whitelisted addresses, lock beneficiaries, addresses hard-coded in contracts all stay in
+place. Of the three costs, "changing the hottest path" is done in the reference implementation and verified with 22
+single-point mutations (21 caught by targeted tests, 1 not observable), and "changing the SA specification" turned out
+to be unnecessary. What remains, "synchronising every node implementation" (neo-go and others), is a hard requirement
+before launch. The time window does not change: registration also needs a P-256 signature and also has to happen before
+the quantum computer exists.
+
+Conclusion: adopted. Precedent is ample (BNB phase 2, Algorand rekey, Ethereum EIP-7702).
+
+### Which algorithm for ordinary users (different from consensus)
+
+| Setting | What is stored on chain | What travels each time | Preference |
+|---|---|---|---|
+| Consensus signatures | Public key in state, refreshed once per many blocks | Only the signature | Shortest signature wins: UOV-Is (public key 66,576 bytes, signature 96 bytes) |
+| User transactions | Public key registered once, in module storage | The signature (plus one P-256 signature during hybrid) | Both small |
+
+| Algorithm | Security category | Public key | Signature | Assessment |
+|---|---|---|---|---|
+| ML-DSA-44 (FIPS 204) | 2 | 1,312 | 2,420 | BNB's choice; a lower category than this design's primary family |
+| ML-DSA-65 (FIPS 204) | 3 | 1,952 | 3,309 | **Primary family of this design; unchanged** |
+| FN-DSA-512 / 1024 (FIPS 206) | 1 / 5 | 897 / 1,793 | 666 / 1,280 | Smallest; the standard is not final and signing (floating point, Gaussian sampling, constant time) is the easiest to get wrong. Next registry row, once the standard is final |
+| SLH-DSA-SHA2-128s (FIPS 205) | 1 | 32 | 7,856 | Backup family of this design: a different security assumption from lattices |
+| UOV-Is (NIST additional-signatures round 3) | - | 66,576 | 96 | Unsuitable for user transactions: storing the public key alone is about 66 GAS |
+
+Consensus and accounts using different algorithms is fine: their verification entry points differ, and the algorithm
+registry is closed per entry point. At default policy one ML-DSA-65 public key costs about 2 GAS to store and an
+operation pays about 0.033 GAS more in byte fees, matching "Gas budget".
+
+### What wallets and the ecosystem must catch up with
+
+* Signatures are no longer 64 bytes. Backends that read the signature field or verify signatures themselves (login,
+  API authentication, sweeps) and multisig services must support blob v1, or call the module's `validateUserOp`
+  through `invokefunction`.
+* Message signing (`SignerDomain` / `SigningModule`) needs a PQ variant; today it offers only secp256k1, secp256r1,
+  native script and DKIM.
+* Exchange deposit addresses do not change. Withdrawals sent from an SA need hybrid signing.
+* The hybrid "P-256 AND PQ" provides no post-quantum security; it gives users and wallets time to adapt.
+
 ## Gas budget
 
 Figures at the default policy (execution fee factor 30, 1000 datoshi per byte,
@@ -327,18 +475,36 @@ post-quantum cost.
 | 10 | Re-key drill for custody and guardians, against the runbook in the migration section | docs | 4 |
 | 11 | Gas budget for a PQ operation on mainnet-like settings | benchmark receipt | 4 |
 | 12 | dBFT validator signatures | Neo platform, outside SA | - |
+| 13 | Assess a governed custody-rotation action (no `resetAccount`), shortening migration from "recovery delay + 24 hours unusable" to one governance batch | core | 3 |
+| 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
+| 15 | FN-DSA registry row (once FIPS 206 is final); ACVP vectors | core, modules | 0-2 |
 
-## Comparison with Bitcoin and Ethereum
+## Comparison with other chains (updated 2026-12-04)
 
-Bitcoin's BIP-360 (P2QRH) is a new output type committing to a hash of a PQ public
-key; still a draft, no activation date, and every holder must move coins to new
-addresses. Ethereum's roadmap (four hard forks to 2029) migrates EOAs to smart
-accounts through EIP-7702 and adds an ML-DSA precompile (EIP-8051). This scheme is
-the Ethereum architecture: opt-in per account through account abstraction, no
-mandatory change for existing accounts, ML-DSA-65 as the primary family.
-The differences: SA already has the opaque signature field and the composite policy,
-so the hybrid step needs no new contract standard; the primitive is a native
-contract method rather than an EVM precompile; the address never changes; the
-witness limits (1024-byte scripts, one 1.5 GAS verification budget) are
-constraints Ethereum does not have, and they are the reason the platform change
-has two parts and the hash-based bridge is not the primary design.
+**Whether post-quantum means a new address protocol depends on whether the address encodes the key type.** Bitcoin's
+address is a script template, so it needs a new output type. Ethereum-style EOA addresses are derived from the public
+key, so a new key is a new address, and only delegation or protocol-level registration gets around it. Algorand's
+native post-quantum accounts use a new address format, and old addresses are kept through rekey. A NEO address is the
+hash of the verification script and never encoded the key type: **no new address format, no new address version
+byte, and no change to address parsing for exchanges or explorers.** Only the content of the script and the size of
+the witness change.
+
+| Chain | What fixes the address | Can a standard account keep it | Approach | Move assets? | Status as of 2026-12-04 |
+|---|---|---|---|---|---|
+| Bitcoin | Script template; common addresses are a hash of the public key or script | No | New output type BIP-360 (P2MR, entered the BIPs repository February 2026); signature candidates ML-DSA, SLH-DSA, FN-DSA, SHRINCS | Yes. BIP-361 proposes banning sends to old addresses after about 3 years and retiring old signatures after about 5 | All drafts; nothing activated on mainnet |
+| Ethereum | EOA address = Keccak hash of the public key | Not by changing the key; yes through EIP-7702 delegation | EIP-7702 (live May 2025) delegates EOAs to smart accounts; ML-DSA precompile EIP-8051 and Frame Transactions EIP-8141 are drafts; consensus plans a hash-based scheme (leanSig) | No | Mainnet transactions are still ECDSA only; Foundation target 2029 |
+| OP / Superchain | Same as Ethereum | Same | Commitment to deprecate ECDSA EOAs by January 2036, migrating all of them through EIP-7702 | No | Roadmap; needs governance approval |
+| BNB Smart Chain | Same as Ethereum | Planned for phase 2 | BEP-713, four phases: built-in verify precompile (BEP-736) with ERC-4337 smart accounts; network communication (no hardfork); opt-in post-quantum key registration preserving addresses (hardfork); consensus vote aggregation and others (hardfork). Algorithm ML-DSA-44 | No | Testnet targeted around January 2027; mainnet unset |
+| Algorand | Account address = hash of the public key | Yes (rekey) | Falcon-1024: mainnet account authorization November 2025; v5.0.0 (August 2026) native post-quantum accounts with a salted new address format; existing accounts rekey to a post-quantum address; 3x fee | No | **Live** |
+| Neo (this design) | Address = hash of the verification script; algorithm-agnostic | SA accounts yes; standard accounts no | Native verify primitive + validator module + witness capacity | SA accounts no; standard accounts once | Design, not implemented |
+
+This design has the architecture of Ethereum and BNB: opt-in per account through account abstraction, ML-DSA as the
+primary family, no mandatory change for existing SA accounts. The differences favor SA on structure and the others
+on execution. SA already has the opaque signature field and the composite policy, so the hybrid step needs no new
+contract standard; the primitive is a native contract method rather than an EVM precompile; the address format does
+not change. The witness limits (1024-byte scripts, one shared 1.5 GAS verification budget) are constraints Ethereum
+and BNB do not have, and they are the reason the platform change has two parts and the hash-based bridge is not the
+primary design. Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date,
+Algorand is live; SA has this design and the measured limits that forced it. Bitcoin's direction (a new output type
+plus a forced move) does not suit Neo: its addresses were never tied to an algorithm, so there is no reason to
+introduce a new address for post-quantum.

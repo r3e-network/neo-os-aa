@@ -117,11 +117,15 @@ The order is a deadline: public keys in confirmed transactions remain attackable
 
 On the page, step two is also unfolded as a four-phase timeline: beginRecovery, executeRecovery, the closed window, and the governance batch confirmation. The closed window's length is set by the governance maturity, not by the recovery delay.
 
-### Page 13 · Comparison (about 70 s)
+Standard accounts are not in these three steps: their address embeds the P-256 public key, so for now they transfer assets once to an SA. The protocol-level rekey registry is adopted and its prototype passes the tests on the core: once it ships, an account registers once, waits about a day, keeps its address, and the old key is void. Two points to state: it is a tool for proactive migration, not for recovery from theft; and an address rekeyed to an SA has its fees paid by another address.
 
-Bitcoin's BIP-360 is a new output type; holders move coins, and it is still a draft. Ethereum's roadmap migrates EOAs to smart accounts through EIP-7702 and adds an ML-DSA precompile, targeting 2029, with leanXMSS planned to replace BLS at the consensus layer.
+### Page 13 · Comparison (about 90 s)
 
-SA and Ethereum share one architecture: account abstraction plus ML-DSA. The difference is that SA is structurally simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address never changes. In execution Ethereum is ahead: the precompile spec, gas numbers and consensus plan all exist; we have only the design and the measurements.
+Start with a question that comes up often: does post-quantum mean new addresses? It depends on whether the address encodes the key type. Bitcoin's address is a script template, so it needs a new output type (BIP-360), everyone moves coins, and BIP-361 proposes a deadline for old signatures; all drafts. An Ethereum EOA address is a public-key hash, so a new key is a new address, and the only way around it is EIP-7702 delegation to a smart account; OP has committed to moving every EOA there by 2036. BNB's BEP-713 does a precompile and smart accounts first, then protocol-level post-quantum key registration for existing addresses, with a testnet in early 2027. Algorand is already live with Falcon-1024; old addresses are kept through rekey, at three times the fee.
+
+A NEO address is the hash of the verification script and never encoded the key type. So there is no new address format, exchanges and explorers change nothing in address parsing, an SA account upgrades in place, a standard account transfers once to an SA for now, and once the protocol-level rekey registry ships it can keep its address and rekey in place. The system's CheckWitness needs no change either: an SA account's witness already goes through the SA's verify; what is missing is the native verify primitive and witness capacity.
+
+SA, Ethereum and BNB share one architecture: account abstraction plus ML-DSA. The difference is that SA is structurally simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address format does not change. In execution the others are ahead: Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date, Algorand is live; we have only the design and the measurements.
 
 ### Page 14 · Evidence grading (about 70 s)
 
@@ -131,11 +135,13 @@ Design decisions: the declared price and the witness capacity. Those two numbers
 
 Units, once: 1 GAS is 100 million datoshi; prose keeps four decimals and tables carry the exact charged value. The acronym expansions are on the last page.
 
-### Page 15 · Roadmap (about 60 s)
+### Page 15 · Roadmap (about 75 s)
 
 Five milestones. M0 is the two core methods, the witness capacity, the hardfork flag, ACVP vectors and measured prices. M1 is the PQ validator, the signature script builder, profile registration and the blob constants. M2 is the SDK and wallet. M3 is the re-key runbook and the migration rehearsal. M4 is dBFT, a platform decision.
 
 The missing core artifacts are the two platform changes: the two CryptoLib methods and the witness capacity. Everything else is modules, SDK and documentation.
+
+The rekey registry is not in M0 to M4, but it already has a prototype on the core: 19 tests, with the full suite of 1800 passing. Its specification parameters are still to be decided; before launch every node implementation has to carry the same three witness gates, or it will disagree with the C# nodes.
 
 ### Page 16 · Closing (about 20 s)
 
@@ -276,6 +282,18 @@ A: The architecture is the same: account abstraction plus ML-DSA. Structurally S
 **Q: Against Bitcoin's BIP-360?**
 
 A: BIP-360 is a new output type; holders move coins; it is still a draft with no activation date. SA keeps the account address, which is the structural difference.
+
+**Q: Does post-quantum mean a new address protocol?**
+
+A: No. Whether addresses change depends on whether the address encodes the key type. Bitcoin's does (a script template), so it needs a new output type. An Ethereum EOA address is a public-key hash, so a new key is a new address, and only workarounds exist. A NEO address is the hash of the verification script and is independent of the algorithm: no new format, no new version byte, no change to address parsing at exchanges or explorers. What changes is what the script contains and how large the witness is.
+
+**Q: Is registering a post-quantum key in the SA enough?**
+
+A: No. The built-in route is P-256 by construction, and a P-256 custody can still start a recovery. After registering, the policy with the PQ member must be set as the required validator and custody must move to a PQ signature script; only then is the old door closed. The "P-256 AND PQ" hybrid is transitional and gives no post-quantum security until the P-256 side is withdrawn.
+
+**Q: What about users who are not on a smart account?**
+
+A: For now a standard account's address embeds its P-256 public key, so a new key is a new address. Those users transfer assets once to their own SA, or create a new account with a PQ signature script. A protocol-level rekey registry changes this: register once with the old key, wait about a day for it to take effect, and from then on the address's witness is decided by a verification contract or an SA. The old key is void, while the address, assets, votes, domains and whitelisted addresses all stay in place. It has been prototyped and tested on the core, the specification is drafted, and the direction is adopted. It still needs a P-256-signed registration before the quantum computer exists. Two limits should be stated: it is a tool for proactive migration, not for recovery from theft, since the old key keeps working during the waiting period; and an address rekeyed to an SA cannot pay its own fees, so another address pays. Beneficiary addresses hard-coded in contracts need a change path from each contract.
 
 **Q: What about dBFT consensus?**
 
