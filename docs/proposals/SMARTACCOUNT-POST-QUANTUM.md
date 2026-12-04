@@ -77,7 +77,7 @@ hash calls). Two conclusions follow. First, post-quantum verification must be a 
 adjusted, that complexity cannot. Second, the primitive alone protects only the validator route: every custody,
 guardian and authority check in SA is a `CheckWitness`, which runs the witness script. This design does not widen the
 witness; it makes the witness carry the signature only: the public key goes into the layer-0 key registry, the
-verification script references the key hash (107 bytes) and the invocation script carries the 96-byte UOV-Is-pkc
+verification script references the key hash (108 bytes) and the invocation script carries the 96-byte UOV-Is-pkc
 signature, both far below the current 1024-byte limit. A hash-based module remains technically
 installable today through the validator route (its signatures are verified under the Application trigger, not bound by
 the witness script length), but every check is at least 500 hash calls, which is acceptable only as a temporary
@@ -242,7 +242,7 @@ verification  PUSHDATA <keyHash>                           ; 32 bytes
               PUSH0  PICKITEM                              ; transaction hash
               CAT                                          ; 36-byte sign data
               PUSH3  PACK                                  ; [message, keyHash, signature]
-              PUSH0                                        ; CallFlags.None
+              PUSH5                                        ; CallFlags.ReadOnly
               PUSHDATA1 "pqVerifyByKeyHash"
               PUSHDATA1 <CryptoLib hash>
               SYSCALL System.Contract.Call
@@ -250,13 +250,27 @@ verification  PUSHDATA <keyHash>                           ; 32 bytes
 
 The signed message is `U32LE(network) ‖ transactionHash`, the same 36 bytes a
 P-256 witness signs, so a signature is bound to one transaction on one network
-and cannot be replayed. The message never comes from the witness. The verification script is 107 bytes, the
-invocation script 98 bytes and a full witness 207 bytes, all inside the current 1024-byte limit, which is why the
+and cannot be replayed. The message never comes from the witness. The verification script is 108 bytes, the
+invocation script 98 bytes, 206 bytes of script in total (208 bytes once serialized with the two 1-byte length prefixes), all inside the current 1024-byte limit, which is why the
 witness capacity needs no change. The public key has to be registered with `registerPqKey` and confirmed in an earlier
 transaction: witnesses are verified before any script runs, so the registration cannot share a transaction with the
 first one that uses the key. `CheckWitness` accepts the address unchanged for custody, guardians,
 the module admin, the recovery authority and the transaction sender. Each witness verifies
 with one registry lookup, one native verification and one `System.Contract.Call`.
+
+**Why `CallFlags.ReadOnly` and not `CallFlags.None`.** `Helper.VerifyWitness` sets the top-level context of a
+non-empty verification script to `CallFlags.ReadOnly` (`engine.LoadScript(verificationScript, … p.CallFlags =
+CallFlags.ReadOnly)` in `Helper.cs`), and `CallContractInternal` intersects with `flags & callingFlags`, so a child
+call can never exceed `ReadOnly`. `pqVerifyByKeyHash` reads the registry: it either reads `engine.SnapshotCache`
+directly in its native implementation (which never passes the syscall `ValidateCallFlags`, so `None` works) or goes
+through `System.Storage.Get` (`RequiredCallFlags = ReadStates`, under which `None` faults with "Cannot call this
+SYSCALL with the flag None"). **The protocol cannot dictate which one the implementation picks**, so the witness
+script must assume the worst and use `CallFlags.ReadOnly` (`PUSH5`). It is 1 byte, the same as `PUSH0`, so no byte
+count changes; it also matches SmartAccount's own proxy script (`CreateCallTail(1, CallFlags.ReadOnly, "verify")`).
+A `safe` annotation is no substitute: `CallContractInternal` only applies `flags &= ~(WriteStates | AllowNotify)` to a
+`safe` method and never adds `ReadStates`. The implementation should mark `pqVerifyByKeyHash` `safe` and read
+`SnapshotCache` directly; with both in place the path also works inside read-only calls.
+
 This script supports UOV-Is-pkc only: the 3309-byte ML-DSA-65 signature exceeds the invocation-script limit, so the
 backup family uses the validator route. Two approaches were rejected: embedding the key in the script (UOV-Is-pkc does
 not fit) and a deployed `verify` contract per key (an extra deployment, another contract on chain, and an address
@@ -475,11 +489,11 @@ the consensus roadmap), **ML-DSA-65 as the backup family**, both primitives ente
 |---|---|---|---|
 | Consensus signatures (validators) | The committee cache holds the 32-byte `keyHash`; the key is in the same registry | Only the signature | UOV-Is-pkc: public key 66,576 bytes, signature 96 bytes |
 | User operation (validator route) | Public key registered once, in the key registry | The signature (plus one P-256 signature during hybrid) | UOV-Is-pkc; backup ML-DSA-65 |
-| Witness script (custody, guardians, a standalone PQ address) | Same | Witness: signature plus a 107-byte script | UOV-Is-pkc only (the ML-DSA-65 signature exceeds the invocation-script limit) |
+| Witness script (custody, guardians, a standalone PQ address) | Same | Witness: signature plus a 108-byte script | UOV-Is-pkc only (the ML-DSA-65 signature exceeds the invocation-script limit) |
 
 | Algorithm | Security category | Public key | Signature | Assessment |
 |---|---|---|---|---|
-| UOV-Is-pkc (pqov parameters, NIST additional-signatures round 3) | NIST category 1 | 66,576 | 96 | **Primary family of this design.** Shortest signature, fast verification (about 2.4 times ML-DSA-44 in the public benchmarks of June 2026); the key is large, so it lives on chain and the address references its hash. Not yet standardized, which is why the backup family must enter the core in the same batch |
+| UOV-Is-pkc (pqov parameters, NIST additional-signatures round 3) | NIST category 1 | 66,576 | 96 | **Primary family of this design.** Shortest signature. Verification is 282,842 cycles (UOV round-2 spec Table 2, Skylake AVX2 median), on par with ECDSA P-256 at about 311,689 cycles (SUPERCOP) and 3.9x slower than ML-DSA-44 at 72,633 cycles — the `-pkc` verification includes public-key expansion, while the `-classic` variant needs only 60,916. The key is large, so it lives on chain and the address references its hash. Not yet standardized, which is why the backup family must enter the core in the same batch |
 | ML-DSA-65 (FIPS 204) | 3 | 1,952 | 3,309 | **Backup family.** Standardized, lattice-based, a different assumption from multivariate; validator route only |
 | ML-DSA-44 (FIPS 204) | 2 | 1,312 | 2,420 | BNB's choice; not registered |
 | FN-DSA-512 / 1024 (FIPS 206) | 1 / 5 | 897 / 1,793 | 666 / 1,280 | Smallest; the standard is not final and signing (floating point, Gaussian sampling, constant time) is the easiest to get wrong. Next registry row, once the standard is final |
@@ -538,7 +552,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | standalone ML-DSA-65 operation (backup family) | one registry lookup + one native verification | 3314-byte field | same |
 | hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | about 183-byte field | 8192-byte signature field |
 | hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | about 3.4 KB field | both post-quantum families can sign one operation |
-| UOV-Is-pkc witness (custody, guardian, authority, sender) | one registry lookup + one native verification + one contract call | 207 bytes (verification script 107, invocation script 98) | under the current 1024-byte limit; no widening |
+| UOV-Is-pkc witness (custody, guardian, authority, sender) | one registry lookup + one native verification + one contract call | 206 bytes of script (verification 108, invocation 98; 208 serialized) | under the current 1024-byte limit; no widening |
 | key registration, once per key | one SHA-256 | 66,576-byte key into the registry (1952 bytes for ML-DSA-65) | permanent; a module slot keeps a 33-byte hash |
 | hash-based emergency bridge | at least 500 hash calls per verification | - | validator route only |
 

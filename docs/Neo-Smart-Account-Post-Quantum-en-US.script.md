@@ -67,7 +67,7 @@ Activation goes through the hardfork flag HF_PostQuantum, opt-in and shared with
 
 ### Page 7 · Witness anatomy (about 80 s)
 
-This page shows how a witness is built. A witness is two scripts: the invocation script pushes the signature onto the stack, and the verification script embeds the key hash, builds the signed message and calls pqVerifyByKeyHash, which fetches the key from the registry. Together they are 207 bytes, far inside the 1024-byte limit, so the witness capacity does not change.
+This page shows how a witness is built. A witness is two scripts: the invocation script pushes the signature onto the stack, and the verification script embeds the key hash, builds the signed message and calls pqVerifyByKeyHash, which fetches the key from the registry. Together they are 206 bytes of script, 208 serialized, far inside the 1024-byte limit, so the witness capacity does not change.
 
 The comparison bar below shows why UOV only: an ML-DSA-65 signature is 3309 bytes, 3311 in an invocation script, 2287 bytes over the limit. So the backup scheme uses the validator route only, and a custody address uses UOV-Is-pkc.
 
@@ -93,7 +93,7 @@ Key management uses the standard configure commands. addKey does two things: it 
 
 Custody, guardians, module admin and recovery authority are all addresses in the core's eyes. The PQ signature script is the post-quantum counterpart of Neo's signature contract: a verification script that embeds the key hash, builds the platform's sign data itself, the network number plus the transaction hash, and calls pqVerifyByKeyHash. The signed message never comes from the witness, so a signature is bound to one transaction on one network and cannot be replayed.
 
-No contract is deployed; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 207 bytes. A deployed contract per key was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the template offline.
+No contract is deployed; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 208 serialized bytes. A deployed contract per key was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the template offline.
 
 The hybrid policy needs no new module: the existing threshold policy module with members P-256 multi-sig validator and PQ validator, one weight each. Quorum two is AND; quorum one is OR. The AND holds on one condition: the policy must be set as the account's required validator, otherwise the built-in route or the PQ leaf alone can authorize an operation.
 
@@ -162,7 +162,7 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = UOV-Is-pkc, 0x02 = ML-DSA-65; 101 B / 3314 B |
 | Signed object | standalone route: operation digest D; under a policy: member digest D_i; witness: U32LE(network) ‖ transaction hash |
 | Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + UOV-Is-pkc ≈ 183 B; P-256 + ML-DSA-65 = 3396 B; UOV-Is-pkc + ML-DSA-65 ≈ 3.4 KB, all fit |
-| PQ signature script | verification script 107 B (embeds the keyHash); full witness 207 B; one registry lookup, one native verification plus one contract call; nothing deployed; UOV-Is-pkc only |
+| PQ signature script | verification script 108 B (embeds the keyHash); 206 B of script, 208 B serialized; one registry lookup, one native verification plus one contract call; nothing deployed; UOV-Is-pkc only |
 | Hybrid policy | ThresholdPolicyModule with members [MultiSigValidator (P-256), PQValidator], weights 1 / 1; quorum 2 → AND, 1 → OR; the AND requires the policy to be the required validator |
 | Three migration steps | 1 hybrid on → 2 custody to PQ (beginRecovery with two witnesses → executeRecovery → governance batch reconfigures) → 3 guardians to PQ; the address never changes |
 | Cost of step 2 | configuration frozen during the recovery delay (7–90 days); account closed for at least 24 hours after execution |
@@ -200,7 +200,7 @@ A: Two things under one hardfork, `HF_PostQuantum` (opt-in, shared with consensu
 
 **Q: Why a key registry? Are the verifiers not enough?**
 
-A: They are not. A UOV-Is-pkc public key is 66,576 bytes; the verification script limit is 1024 bytes and the contract storage value limit is 65,535, so neither can hold it. A NEO address is the hash of the verification script, so the key and the address are separated: the key is registered once and stored on chain, the script carries only its 32-byte hash, and the address is still the script hash. The witness carries only the 96-byte signature, 207 bytes in total, so the witness limits do not change.
+A: They are not. A UOV-Is-pkc public key is 66,576 bytes; the verification script limit is 1024 bytes and the contract storage value limit is 65,535, so neither can hold it. A NEO address is the hash of the verification script, so the key and the address are separated: the key is registered once and stored on chain, the script carries only its 32-byte hash, and the address is still the script hash. The witness carries only the 96-byte signature, 206 bytes of script in total (208 serialized), so the witness limits do not change.
 
 **Q: How are the two new methods priced?**
 
@@ -238,7 +238,7 @@ A: A 32-byte digest, pure mode, no pre-hash and no context string. On a standalo
 
 **Q: What is the PQ signature script, and why not deploy a contract?**
 
-A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds the 32-byte key hash, builds `U32LE(network) ‖ transaction hash` itself and calls `pqVerifyByKeyHash`, which fetches the key from the registry and verifies. The address is the script hash, CheckWitness accepts it unchanged, and a witness is 207 bytes. Embedding the key in the script does not fit; a deployed contract was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the script template offline.
+A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds the 32-byte key hash, builds `U32LE(network) ‖ transaction hash` itself and calls `pqVerifyByKeyHash`, which fetches the key from the registry and verifies. The address is the script hash, CheckWitness accepts it unchanged, and a witness is 208 serialized bytes. Embedding the key in the script does not fit; a deployed contract was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the script template offline.
 
 **Q: Can a witness signature be replayed?**
 

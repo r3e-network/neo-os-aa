@@ -121,7 +121,7 @@ verification work was measured with the local probe on the core build this branc
 A hash-based signature needs at least 500 hash calls with the shortest practical Winternitz parameter, about a thousand
 P-256 verifications, each one a syscall; pure-NeoVM ML-DSA is worse: each Keccak permutation is thousands of hash
 calls. Post-quantum verification must be native, and the witness must be able to carry the signature: with the
-key in the registry, a witness is 207 bytes. A hash-based
+key in the registry, a witness is 208 serialized bytes. A hash-based
 module is still installable today through the validator route (its signatures are verified under the Application
 trigger, not bound by the witness script length); that is an emergency bridge, not the design.
 
@@ -227,7 +227,7 @@ deployed; the address is the script hash, so each key has
 its own address, and `CheckWitness` accepts it unchanged as custody, guardian,
 module admin, recovery authority or transaction sender. The signature is bound
 to one transaction on one network and cannot be replayed. The verification script
-is 107 bytes, the invocation script 98 bytes and a witness 207 bytes, far inside the current 1024-byte limit; each
+is 108 bytes, the invocation script 98 bytes, 206 bytes of script in total and 208 bytes serialized, far inside the current 1024-byte limit; each
 witness verifies with one registry lookup, one native verification and one contract call. The key has to be
 registered and confirmed in an earlier transaction. This script carries UOV-Is-pkc only; the ML-DSA-65 signature
 exceeds the invocation-script limit, so the backup family uses the validator route. Embedding the key in the script

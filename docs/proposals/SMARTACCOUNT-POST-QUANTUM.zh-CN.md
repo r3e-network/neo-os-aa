@@ -60,7 +60,7 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 纯 NeoVM 实现 ML-DSA 同样不可行（每一次 Keccak 置换都要成千上万次哈希调用）。由此得到两个结论。第一，
 后量子验签必须是原生原语：价格可以调，复杂度调不掉。第二，只有原语只能保护验证器路由：SA 里对托管、
 守护人与授权方的每一次检查都是 `CheckWitness`，走的是见证脚本。本方案不扩见证容量，而是让见证只带签名：
-公钥放进第 0 层的公钥登记表，验证脚本只引用公钥哈希（107 字节），调用脚本只带 96 字节的 UOV-Is-pkc 签名，
+公钥放进第 0 层的公钥登记表，验证脚本只引用公钥哈希（108 字节），调用脚本只带 96 字节的 UOV-Is-pkc 签名，
 两者都远低于现行的 1024 字节上限。哈希签名模块今天在技术上仍可通过验证器路由安装（经验证器路由的签名在应用触发里
 验证，不受见证脚本长度限制），但每次验签至少 500 次哈希调用，这只适合作为临时应急桥接，
 不能作为设计本身。
@@ -194,18 +194,30 @@ verification  PUSHDATA <keyHash>                           ; 32 字节
               PUSH0  PICKITEM                              ; transaction hash
               CAT                                          ; 36-byte sign data
               PUSH3  PACK                                  ; [message, keyHash, signature]
-              PUSH0                                        ; CallFlags.None
+              PUSH5                                        ; CallFlags.ReadOnly
               PUSHDATA1 "pqVerifyByKeyHash"
               PUSHDATA1 <CryptoLib hash>
               SYSCALL System.Contract.Call
 ```
 
 被签的消息是 `U32LE(network) ‖ transactionHash`，与 P-256 见证签的 36 字节相同，所以一个签名只绑定
-一条网络上的一笔交易，不能重放。消息从不来自见证。验证脚本 107 字节，调用脚本 98 字节，完整见证 207 字节，
+一条网络上的一笔交易，不能重放。消息从不来自见证。验证脚本 108 字节，调用脚本 98 字节，两段合计 206 字节（序列化后加两个 1 字节长度前缀是 208 字节），
 都在现行的 1024 字节上限之内，所以不需要扩见证容量。公钥必须先经 `registerPqKey` 登记并在前一笔交易里确认：
 见证在脚本执行之前验证，登记不能和第一笔使用它的交易放在同一笔里。
 `CheckWitness` 对托管、守护人、模块管理员、恢复授权与交易发送方原样接受这个地址。
 每个见证的验证是一次登记表查找、一次原生验签加一次 `System.Contract.Call`。
+
+**为什么用 `CallFlags.ReadOnly` 而不是 `CallFlags.None`。** `Helper.VerifyWitness` 把非空验证脚本的顶层上下文
+设为 `CallFlags.ReadOnly`（`Helper.cs` 的 `engine.LoadScript(verificationScript, … p.CallFlags = CallFlags.ReadOnly)`），
+`CallContractInternal` 用 `flags & callingFlags` 求交集，所以子调用的 flags 不会超过 `ReadOnly`。
+`pqVerifyByKeyHash` 要读登记表，它要么在原生实现里直接读 `engine.SnapshotCache`（不经过 syscall 的
+`ValidateCallFlags`，`None` 也能过），要么走 `System.Storage.Get`（`RequiredCallFlags = ReadStates`，`None` 会
+`fault`：「Cannot call this SYSCALL with the flag None」）。**协议不能规定实现走哪一条**，所以见证脚本必须
+按最坏情况取 `CallFlags.ReadOnly`（`PUSH5`）。它与 `PUSH0` 同为 1 字节，字节数不变；而且 `ReadOnly` 与
+`SmartAccount` 自己的代理脚本（`CreateCallTail(1, CallFlags.ReadOnly, "verify")`）一致。`safe` 标注不能替代它：
+`CallContractInternal` 对 `safe` 方法只做 `flags &= ~(WriteStates | AllowNotify)`，不会补上 `ReadStates`。
+实现侧应把 `pqVerifyByKeyHash` 标为 `safe` 并直接读 `SnapshotCache`，两处都成立时这条路径在只读调用里也可用。
+
 这条脚本只支持 UOV-Is-pkc：ML-DSA-65 的签名 3309 字节超过调用脚本上限，备用族只走验证器路由。
 两种被否决的做法：把公钥嵌进脚本（UOV-Is-pkc 放不下）；每把密钥部署一个 `verify` 合约（多一次部署，链上多一个
 合约，地址不能由脚本模板直接推导）。
@@ -369,11 +381,11 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
 |---|---|---|---|
 | 共识签名（验证人） | 委员会缓存存 32 字节 `keyHash`，公钥在同一张登记表 | 只有签名 | UOV-Is-pkc：公钥 66,576 字节，签名 96 字节 |
 | 用户操作（验证器路由） | 公钥登记一次，存在公钥登记表 | 签名（混合期再加一个 P-256 签名） | UOV-Is-pkc；备用 ML-DSA-65 |
-| 见证脚本（托管、守护人、独立的 PQ 地址） | 同上 | 见证：签名加 107 字节的脚本 | 只有 UOV-Is-pkc（ML-DSA-65 的签名超过调用脚本上限） |
+| 见证脚本（托管、守护人、独立的 PQ 地址） | 同上 | 见证：签名加 108 字节的脚本 | 只有 UOV-Is-pkc（ML-DSA-65 的签名超过调用脚本上限） |
 
 | 算法 | 安全级别 | 公钥 | 签名 | 判断 |
 |---|---|---|---|---|
-| UOV-Is-pkc（pqov 参数，NIST 附加签名第三轮） | NIST 类别 1 | 66,576 | 96 | **本方案主族。** 签名最短，验签快（按 2026 年 6 月的公开基准，约为 ML-DSA-44 的 2.4 倍）；公钥大，所以公钥存链上、地址只引用其哈希。尚未完成标准化，所以备用族必须同批进入核心 |
+| UOV-Is-pkc（pqov 参数，NIST 附加签名第三轮） | NIST 类别 1 | 66,576 | 96 | **本方案主族。** 签名最短；验签 282,842 周期（UOV 第二轮规格表 2，Skylake AVX2 中位值），与 ECDSA P-256 约 311,689 周期（SUPERCOP）基本持平，比 ML-DSA-44 的 72,633 周期慢 3.9 倍——`-pkc` 的验签内含公钥展开，`-classic` 变体只要 60,916 周期。公钥大，所以公钥存链上、地址只引用其哈希。尚未完成标准化，所以备用族必须同批进入核心 |
 | ML-DSA-65（FIPS 204） | 3 | 1,952 | 3,309 | **备用族。** 已标准化，安全假设是格，与多变量不同；只走验证器路由 |
 | ML-DSA-44（FIPS 204） | 2 | 1,312 | 2,420 | BNB 的选择；不登记 |
 | FN-DSA-512 / 1024（FIPS 206） | 1 / 5 | 897 / 1,793 | 666 / 1,280 | 体积最小；标准尚未定稿，签名实现（浮点、高斯采样、常量时间）最容易出错。作为下一行候选，待标准定稿后接入 |
@@ -421,7 +433,7 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
 | 独立 ML-DSA-65 操作（备用族） | 一次登记表查找 + 一次原生验签 | 字段 3314 字节 | 同上 |
 | 混合 P-256 + UOV-Is-pkc 操作 | 一次原生验签 + 一次 P-256 验签 | 字段约 183 字节 | 签名字段 8192 字节 |
 | 混合 UOV-Is-pkc + ML-DSA-65 操作 | 两次原生验签 | 字段约 3.4 KB | 两个后量子族可以同签一次操作 |
-| UOV-Is-pkc 见证（托管、守护人、授权方、发送方） | 一次登记表查找 + 一次原生验签 + 一次合约调用 | 207 字节（验证脚本 107、调用脚本 98） | 低于现行 1024 字节上限，不扩容 |
+| UOV-Is-pkc 见证（托管、守护人、授权方、发送方） | 一次登记表查找 + 一次原生验签 + 一次合约调用 | 两段脚本合计 206 字节（验证 108、调用 98；序列化后 208） | 低于现行 1024 字节上限，不扩容 |
 | 公钥登记，每把密钥一次 | 一次 SHA-256 | 公钥 66,576 字节进登记表（ML-DSA-65 为 1952 字节） | 永久保存；模块槽位只存 33 字节哈希 |
 | 哈希签名应急桥接 | 每次验签至少 500 次哈希调用 | - | 只走验证器路由 |
 
