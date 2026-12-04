@@ -21,6 +21,25 @@
 > standardized is in "Risk and exit path"; the relation between the rekey registry and a custody address is settled
 > (work-list item 16, specified in section 3.8 of the rekey registry specification).
 
+## Terms
+
+The words that have to be kept apart before reading this design; everything else follows SA-SPEC and
+SA-MODULE-PROTOCOL.
+
+| Term | Meaning |
+|---|---|
+| `schemeId` | The algorithm identifier, 1 byte. `0x01` = UOV-Is-pkc, `0x02` = ML-DSA-65; `0x00` and `0x03`–`0xFF` are invalid. It is an attribute of the **key**, not of the entry point: the same key carries the same identifier whether it is used for consensus, custody, a guardian or a validator slot |
+| `keyHash` | `SHA-256(U8(schemeId) ‖ publicKey)`, 32 bytes. Scripts and slots carry only this, never the key |
+| Public-key registry | The table in `CryptoLib` storage that holds public keys by `keyHash`: key `0x01 ‖ keyHash`, value `U8(schemeId) ‖ publicKey`. Append-only, anyone may register |
+| blob v1 | The module-defined encoding of the operation signature field (operation field 11): `schemeId(1) ‖ keyIndex(4, big-endian) ‖ signature(n)`. The core treats it as opaque bytes |
+| `keyIndex` | The slot of a key inside a validator instance, 0–15 |
+| PQ signature script | One **verification script** per key (not a deployed contract). It embeds the `keyHash`, builds the signed message itself and calls `pqVerifyByKeyHash`; the address is the hash of this script |
+| Validator-only account | An account whose custody is a PQ signature script. `IsSignatureContract` is false, the built-in route (validator 0) refuses it, and every operation takes a validator route |
+| Mandatory validator | Action 7 `[7, validatorId, true]` makes one validator instance the account's only route. With it set, neither the built-in route nor any other standalone route applies |
+| Hybrid policy | A threshold policy whose roster is `[MultiSigValidator(P-256), PQValidator]`. Quorum 2 = AND (both signatures), quorum 1 = OR (either) |
+| Implicit block witness | Consensus roadmap stage 1: an empty verification script plus activation plus a derived script hash equal to `NextConsensus` means the derived script verifies |
+| Rekey registry | The `ContractManagement` record that says "this address's witness is decided by a target instead". **Not the same thing as the public-key registry**: it changes who decides, and it does not apply to consensus addresses; the public-key registry only supplies key bytes |
+
 ## Goal and threat model
 
 Shor's algorithm breaks every signature that depends on elliptic-curve or finite-field
@@ -169,6 +188,22 @@ and it dies with that member's credential generation. `D` already binds the prot
 accountId, `validatorId`, `credentialGeneration`, `authorityEpoch`,
 `configurationNonce` and every unsigned field (SA-MODULE-PROTOCOL §4.3), so the
 blob adds no binding of its own.
+
+**The asymmetry with a P-256 leaf, the easiest thing to get wrong.** The two leaves do **not** sign the same
+bytes, because the platform hashes differently:
+
+| Leaf | Message handed to the verify primitive | Does the platform hash again | Bytes actually signed |
+|---|---|---|---|
+| P-256 (`P256Validator`) | the `preimage` (the operation preimage on a standalone route, the 80-byte `memberPreimage` under a policy) | **yes**: `verifyWithECDsa(..., secp256r1SHA256)` applies one SHA-256 to `message`, and no platform entry verifies a raw digest | `SHA256(preimage)` |
+| Post-quantum (`PQValidator`) | the 32-byte digest `D` or `D_i` | **no**: pure mode, the message enters the algorithm as is | `D` or `D_i` itself |
+
+So the 32 bytes a post-quantum signer signs equal the SHA-256 of the preimage a P-256 signer signs — both cover the
+same semantic content, but **the signing input differs**. `ValidatorPayload.cs` already states for the P-256 side
+"never pass a digest here": handing a 32-byte digest to the P-256 entry hashes it a second time and rejects every
+genuine signature (locked by a negative vector). The post-quantum side is the mirror image: do not hand a preimage
+to `pqVerifyByKeyHash`, because pure mode does not hash and the signer signed the digest. Under a hybrid policy one
+member digest therefore produces two different signing inputs, and the wallet must build them per leaf `schemeId`
+rather than sharing one buffer.
 
 **Composite envelope.** On a threshold route the signature field is the existing
 member list `[[memberModuleId, blob], ...]` (strictly ascending member ids, 1-10
@@ -589,7 +624,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | 13 | Assess a governed custody-rotation action (no `resetAccount`), shortening migration from "recovery delay + 24 hours unusable" to one governance batch | core | 3 |
 | 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
 | 15 | FN-DSA registry row (once FIPS 206 is final); ACVP vectors | core, modules | 0-2 |
-| 16 | Relation between a custody address and the rekey registry (settled): `resetAccount` (and the governed custody rotation of item 13, if adopted) refuses a custody address whose `getRekey` returns kind=1 (pending or effective), so an account cannot lose its only management entry; a wallet must warn when a rekey is started for an address in use as custody; the order is rotate custody first, rekey the old custody address afterwards. Specified in section 3.8 of the rekey registry specification | core, docs | 3 |
+| 16 | Relation between a custody address and the rekey registry (specified, **guard not implemented**): `resetAccount` (and the governed custody rotation of item 13, if adopted) must refuse a custody address whose `getRekey` returns kind=1 (pending or effective), so an account cannot lose its only management entry; a wallet must warn when a rekey is started for an address in use as custody; the order is rotate custody first, rekey the old custody address afterwards. Specified in section 3.8 of the rekey registry specification. `ResetAccount` in `SmartAccount.Modules.cs` currently only calls `RequireAuthorityAddress` and never reads `getRekey`, so the guard and its test still have to be added | core, docs | 3 |
 
 ## Comparison with other chains (updated 2026-12-04)
 

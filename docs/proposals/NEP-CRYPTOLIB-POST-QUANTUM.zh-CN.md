@@ -114,6 +114,8 @@ verification  PUSHDATA <keyHash>                            ; PUSHDATA1，32 字
 
 ## 测试用例
 
+PQValidator 叶子必须对着 P-256 叶子的签名输入做测试，因为两者不同：平台的 P-256 入口对 `message` 做一次哈希，所以 P-256 签名者签的是 `SHA256(preimage)`；而这两个方法是纯模式，后量子签名者签的就是 32 字节摘要本身。因此必须有测试确认：把 32 字节摘要交给 P-256 入口会被拒绝（已发布的负向向量），把 preimage 交给 `pqVerifyByKeyHash` 也会被拒绝，这样两侧都不会被接到对方的输入上。
+
 核心单元测试必须覆盖 UOV-Is-pkc 的 pqov 已知答案向量与 ML-DSA-65 的 NIST ACVP 向量（纯模式），包括：有效签名返回 `true`；翻转签名一位返回 `false`；错误消息返回 `false`；公钥或签名长度不等于严格长度返回 `false`；硬分叉标志之前两个方法 fault、之后成功；两个方法的价格与核心发布时确定的值一致。
 
 登记表测试必须覆盖：`registerPqKey` 返回 `SHA-256(U8(schemeId) ‖ publicKey)`，存入的是 `U8(schemeId) ‖ publicKey` 的单个条目；同一把密钥再次登记返回同一个哈希，条目仍只有一个；算法标识不是 1 或 2 时 fault；密钥长度不符时 fault；`pqVerifyByKeyHash` 对已登记密钥的有效签名返回 `true`，对未登记的哈希、不是 32 字节的哈希、长度不符的签名、另一个算法的有效签名返回 `false`；`getPqKey` 对已登记密钥返回键值对，否则返回 `Null`；标志之前五个方法都 fault。
