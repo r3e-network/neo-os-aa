@@ -172,10 +172,24 @@ blob adds no binding of its own.
 
 **Composite envelope.** On a threshold route the signature field is the existing
 member list `[[memberModuleId, blob], ...]` (strictly ascending member ids, 1-10
-entries), serialized with the NeoVM binary serializer (`StdLib.serialize`); each
-leaf picks its own entry. The serializer adds a few bytes per entry, so the field
-is about 183 bytes for P-256 + UOV-Is-pkc, 3396 bytes for P-256 + ML-DSA-65 and about 3.4 KB for UOV-Is-pkc +
-ML-DSA-65: all three are far below the 8192-byte limit, and one operation can carry both post-quantum signatures.
+entries, the cap being `SmartAccountModuleProtocol.MaxCompositeMemberValidators`),
+serialized with the NeoVM binary serializer (`StdLib.serialize`); each
+leaf picks its own entry. The serializer adds a few bytes per entry (1 byte for a small-integer member id), so a
+two-member field is:
+
+| Member pair | Serialized field | Against the 8192 limit |
+|---|---|---|
+| P-256 + UOV-Is-pkc | about 176 bytes | far below |
+| P-256 + ML-DSA-65 | about 3,389 bytes | below |
+| UOV-Is-pkc + ML-DSA-65 | about 3,426 bytes | below |
+
+One operation can carry both post-quantum signatures. **The member count is a hard constraint, though: an
+ML-DSA-65 blob is 3,314 bytes and `SignatureBytesMax` is only 8,192, so a threshold policy can hold at most two
+ML-DSA-65 members** (2 × 3,314 = 6,628, about 6,637 with the envelope header, still inside; three members is 9,942
+and overflows). A UOV-Is-pkc blob is only 101 bytes, so ten members all on UOV is 1,010 bytes plus the header,
+far inside the limit, and the member cap does not constrain the primary family. Wallets and the SDK must check
+the total field length against the members' actual `schemeId` when building a threshold policy, not just the member
+count. The "all three are far below the limit" reading holds for two-member policies only.
 
 **Scheme registry (closed).** `0x01` UOV-Is-pkc, `0x02` ML-DSA-65;
 `0x00` and `0x03`-`0xFF` are invalid. A new family needs its primitive in the core (a hardfork if it is not there
@@ -550,8 +564,8 @@ how much more state it stores. Prices are set by the platform and are out of sco
 |---|---|---|---|
 | standalone UOV-Is-pkc operation | one registry lookup + one native verification | 101-byte field | 8192-byte signature field, 16384-byte operation |
 | standalone ML-DSA-65 operation (backup family) | one registry lookup + one native verification | 3314-byte field | same |
-| hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | about 183-byte field | 8192-byte signature field |
-| hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | about 3.4 KB field | both post-quantum families can sign one operation |
+| hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | about 176-byte field | 8192-byte signature field |
+| hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | about 3,426-byte field | both post-quantum families can sign one operation; at most two ML-DSA-65 members (three overflows 8192) |
 | UOV-Is-pkc witness (custody, guardian, authority, sender) | one registry lookup + one native verification + one contract call | 206 bytes of script (verification 108, invocation 98; 208 serialized) | under the current 1024-byte limit; no widening |
 | key registration, once per key | one SHA-256 | 66,576-byte key into the registry (1952 bytes for ML-DSA-65) | permanent; a module slot keeps a 33-byte hash |
 | hash-based emergency bridge | at least 500 hash calls per verification | - | validator route only |
