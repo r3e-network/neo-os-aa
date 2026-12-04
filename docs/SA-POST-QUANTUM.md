@@ -199,8 +199,14 @@ member's module id and credential generation) under a policy, exactly as the
 P-256 leaves do. The operation digest already binds validator, generation, epoch
 and nonce, so the blob adds no binding of its own. Under a composite policy the
 existing envelope stays `[[memberId, blob], ...]` in the NeoVM binary
-serialization: about 183 bytes for P-256 + UOV-Is-pkc, 3396 bytes for P-256 + ML-DSA-65 and about 3.4 KB for
-UOV-Is-pkc + ML-DSA-65, all inside the 8192-byte field.
+serialization: about 176 bytes for P-256 + UOV-Is-pkc, about 3,389 bytes for P-256 + ML-DSA-65 and about
+3,426 bytes for UOV-Is-pkc + ML-DSA-65, all inside the 8192-byte field. **The member count is a hard
+constraint: an ML-DSA-65 blob is 3,314 bytes and `SignatureBytesMax` is only 8,192 bytes, so a threshold
+policy can hold at most two ML-DSA-65 members** (2 × 3,314 = 6,628, about 6,637 with the envelope header,
+still inside the limit; three members are 9,942 and overflow). A UOV-Is-pkc blob is only 101 bytes, so ten
+all-UOV members are 1,010 bytes plus the header, far below the limit. Wallets and SDKs must check the total
+field length against each member's actual `schemeId` when building a threshold policy, not just the member
+count.
 
 ## Module and signature script
 
