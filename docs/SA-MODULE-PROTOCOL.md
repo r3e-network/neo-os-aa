@@ -178,7 +178,7 @@ the binding requirements are auditable against this list):
 | TeeKeyValidator | 96 bytes: 32-byte key id (`SHA256(compressedPublicKey)`, must equal the configured key's id) ‖ 64-byte P-256 `r‖s` over the member/operation digest; no attestation quote is verified on chain |
 | Web3AuthValidator | EIP-712-style typed payload per `docs/SDK.md` (domain name `"Neo Smart Account"`), signature 64-byte compact |
 | P256Validator | raw P-256 `r‖s` (64 bytes) against the instance's configured key |
-| PQValidator (planned; does not exist in any build yet, see `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`) | fixed byte layout `schemeId(1) ‖ keyIndex(4, big-endian) ‖ signature` (3309 or 7856 bytes) against the key stored under `keyIndex` |
+| PQValidator (planned; does not exist in any build yet, see `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`) | fixed byte layout `keyIndex(1) ‖ signature` (96 or 3309 bytes) against the key stored under `keyIndex`; the scheme id comes from the slot record, not from the blob |
 | DelegatedIdentityValidator | configured P-256 signer signature + identity commitment |
 | built-in (validatorId = 0) | one canonical P-256 custody script and its signature over the operation digest |
 

@@ -75,11 +75,11 @@ Two points: the key has to be registered, and confirmed before the transaction t
 
 ### Page 8 · Signature blob (about 70 s)
 
-The core treats field 11 of the operation as opaque bytes; the module defines the blob. It is not a serialized array but a fixed byte layout: a one-byte schemeId, a four-byte big-endian keyIndex, then the exact-length raw signature. A UOV-Is-pkc blob is only 101 bytes; ML-DSA-65 is 3314. The public key never travels with the operation: it is in the registry, and the module records its hash per keyIndex.
+The core treats field 11 of the operation as opaque bytes; the module defines the blob. It is not a serialized array but a fixed byte layout: a one-byte keyIndex, then the exact-length raw signature; the scheme id is not in the blob, the module reads it from the slot record by keyIndex. A UOV-Is-pkc blob is only 97 bytes; ML-DSA-65 is 3,310. The public key never travels with the operation: it is in the registry, and the module records its hash per keyIndex.
 
 What is signed is a 32-byte digest in pure mode: no pre-hash, no context string. On a standalone route it is the operation digest; under a policy it is the member digest, exactly as the shipped P-256 leaves do.
 
-Under a composite policy the existing envelope is unchanged, in the NeoVM binary serialization. P-256 plus UOV is about 176 bytes, P-256 plus ML-DSA is about 3,389, and both post-quantum schemes in one operation are about 3,426; all fit the 8192-byte field. The member count is a hard constraint, though: an ML-DSA-65 blob is 3,314 bytes and the signature field limit is only 8,192, so a threshold policy holds at most two ML-DSA-65 members (two are 6,628, about 6,637 with the envelope header; three are 9,942 and overflow). A UOV blob is only 101 bytes, so ten all-UOV members are 1,010 bytes and are not bound by this.
+Under a composite policy the existing envelope is unchanged, in the NeoVM binary serialization. P-256 plus UOV is 177 bytes, P-256 plus ML-DSA is 3,392, and both post-quantum schemes in one operation are 3,425; all fit the 8192-byte field. The member count is a hard constraint, though: an ML-DSA-65 blob is 3,310 bytes and the signature field limit is only 8,192, so a threshold policy holds at most two ML-DSA-65 members (two are measured 6,640; three are 9,959 and overflow). A UOV blob is only 97 bytes, so ten all-UOV members are 1,042 bytes and are not bound by this.
 
 ### Page 9 · PQValidator (about 80 s)
 
@@ -159,9 +159,9 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | Witness script limits | 1024 B invocation, 1024 B verification, unchanged |
 | Activation gate | hardfork `HF_PostQuantum` (opt-in, shared with consensus stage 3); before it all five methods fault |
 | Signature field limit | 8192 B; operation limit 16384 B = 4096 args + 8192 sig + 4096 proofs |
-| blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = UOV-Is-pkc, 0x02 = ML-DSA-65; 101 B / 3314 B |
+| blob v1 | fixed byte layout `keyIndex(1) | sig`; schemeId 0x01 = UOV-Is-pkc, 0x02 = ML-DSA-65; 97 B / 3,310 B |
 | Signed object | standalone route: operation digest D; under a policy: member digest D_i; witness: U32LE(network) ‖ transaction hash |
-| Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + UOV-Is-pkc ≈ 176 B; P-256 + ML-DSA-65 ≈ 3,389 B; UOV-Is-pkc + ML-DSA-65 ≈ 3,426 B, all fit; but at most two ML-DSA-65 members |
+| Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + UOV-Is-pkc 177 B; P-256 + ML-DSA-65 3,392 B; UOV-Is-pkc + ML-DSA-65 3,425 B, all fit; but at most two ML-DSA-65 members |
 | PQ signature script | verification script 108 B (embeds the keyHash); 206 B of script, 208 B serialized; one registry lookup, one native verification plus one contract call; nothing deployed; UOV-Is-pkc only |
 | Hybrid policy | ThresholdPolicyModule with members [MultiSigValidator (P-256), PQValidator], weights 1 / 1; quorum 2 → AND, 1 → OR; the AND requires the policy to be the required validator |
 | Three migration steps | 1 hybrid on → 2 custody to PQ (beginRecovery with two witnesses → executeRecovery → governance batch reconfigures) → 3 guardians to PQ; the address never changes |
@@ -230,7 +230,7 @@ A: Through the standard configure commands, exactly like a P256Validator key cha
 
 **Q: How large is a UOV-Is-pkc signature? And ML-DSA-65?**
 
-A: A UOV-Is-pkc blob is only 101 bytes and an ML-DSA-65 blob is 3314; the field limit is 8192 bytes, so both fit. The composite envelope uses the NeoVM binary serialization, which adds a few bytes per entry: P-256 + UOV-Is-pkc is about 176 bytes, P-256 + ML-DSA-65 is about 3,389, and both post-quantum schemes in one operation are about 3,426. Note that the member count is a hard constraint: an ML-DSA-65 blob is 3,314 bytes, and the 8,192 limit means a threshold policy holds at most two ML-DSA-65 members (two are 6,628, about 6,637 with the envelope header; three are 9,942 and overflow). A UOV blob is only 101 bytes, so ten all-UOV members are 1,010 bytes and are not bound by this. UOV-Is-pkc is the primary scheme; ML-DSA-65 is the backup family.
+A: A UOV-Is-pkc blob is only 97 bytes and an ML-DSA-65 blob is 3,310; the field limit is 8192 bytes, so both fit. The composite envelope uses the NeoVM binary serialization, which adds a few bytes per entry: P-256 + UOV-Is-pkc is 177 bytes, P-256 + ML-DSA-65 is 3,392, and both post-quantum schemes in one operation are 3,425. Note that the member count is a hard constraint: an ML-DSA-65 blob is 3,310 bytes, and the 8,192 limit means a threshold policy holds at most two ML-DSA-65 members (two are measured 6,640; three are 9,959 and overflow). A UOV blob is only 97 bytes, so ten all-UOV members are 1,042 bytes and are not bound by this. UOV-Is-pkc is the primary scheme; ML-DSA-65 is the backup family.
 
 **Q: What exactly does the module sign?**
 

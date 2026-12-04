@@ -31,13 +31,12 @@ SA-MODULE-PROTOCOL.
 | `schemeId` | The algorithm identifier, 1 byte. `0x01` = UOV-Is-pkc, `0x02` = ML-DSA-65; `0x00` and `0x03`–`0xFF` are invalid. It is an attribute of the **key**, not of the entry point: the same key carries the same identifier whether it is used for consensus, custody, a guardian or a validator slot |
 | `keyHash` | `SHA-256(U8(schemeId) ‖ publicKey)`, 32 bytes. Scripts and slots carry only this, never the key |
 | Public-key registry | The table in `CryptoLib` storage that holds public keys by `keyHash`: key `0x01 ‖ keyHash`, value `U8(schemeId) ‖ publicKey`. Append-only, anyone may register |
-| blob v1 | The module-defined encoding of the operation signature field (operation field 11): `schemeId(1) ‖ keyIndex(4, big-endian) ‖ signature(n)`. The core treats it as opaque bytes |
+| blob v1 | The module-defined encoding of the operation signature field (operation field 11): `keyIndex(1) ‖ signature(n)`. The core treats it as opaque bytes. The scheme is not in the blob: the module reads `schemeId` from the slot record it looks up by `keyIndex` |
 | `keyIndex` | The slot of a key inside a validator instance, 0–15 |
 | PQ signature script | One **verification script** per key (not a deployed contract). It embeds the `keyHash`, builds the signed message itself and calls `pqVerifyByKeyHash`; the address is the hash of this script |
 | Validator-only account | An account whose custody is a PQ signature script. `IsSignatureContract` is false, the built-in route (validator 0) refuses it, and every operation takes a validator route |
 | Mandatory validator | Action 7 `[7, validatorId, true]` makes one validator instance the account's only route. With it set, neither the built-in route nor any other standalone route applies |
 | Hybrid policy | A threshold policy whose roster is `[MultiSigValidator(P-256), PQValidator]`. Quorum 2 = AND (both signatures), quorum 1 = OR (either) |
-| Implicit block witness | Consensus roadmap stage 1: an empty verification script plus activation plus a derived script hash equal to `NextConsensus` means the derived script verifies |
 | Rekey registry | The `ContractManagement` record that says "this address's witness is decided by a target instead". **Not the same thing as the public-key registry**: it changes who decides, and it does not apply to consensus addresses; the public-key registry only supplies key bytes |
 
 ## Goal and threat model
@@ -177,13 +176,20 @@ fixed byte layout, not a serialized array, so the module needs no deserializer:
 
 | Offset | Size | Field | Rule |
 |---|---|---|---|
-| 0 | 1 | `schemeId` | 1 = UOV-Is-pkc, 2 = ML-DSA-65; any other value is rejected |
-| 1 | 4 | `keyIndex` | big-endian, 0-15: the key's slot in the validator instance |
-| 5 | n | `signature` | exact length for the scheme: 96 or 3309 bytes |
+| 0 | 1 | `keyIndex` | 0-15: the key's slot in the validator instance |
+| 1 | n | `signature` | exact length for the scheme recorded in that slot: 96 or 3309 bytes |
 
-A blob is therefore 101 bytes (UOV-Is-pkc) or 3314 bytes (ML-DSA-65). The public
+A blob is therefore 97 bytes (UOV-Is-pkc) or 3310 bytes (ML-DSA-65). The public
 key never travels in the operation: each key is stored once in the key registry, and the module records its hash per
 `keyIndex`.
+
+**The blob carries no `schemeId`: the scheme has exactly one source.** The slot record already holds
+`[schemeId, keyHash]`, so the module reads the scheme by `keyIndex` and a second copy in the blob would be pure
+redundancy: it would give one field two places that can be written with different values, and the spec would then
+have to say which one wins. With it removed, `schemeId` has a single authoritative source on chain (the slot record)
+and the signature length must match it or be rejected -- the length check alone rules out passing a signature of one
+scheme off as another, because the two lengths differ (96 vs 3309). It also makes the blob the same shape as a
+`P256Validator` leaf, which likewise carries only a signature and no scheme id.
 
 **Signed object.** The module verifies the signature in the pure mode of its
 family, with no pre-hash and no context string, over a 32-byte message. On a
@@ -223,19 +229,22 @@ serialized with the NeoVM binary serializer (`StdLib.serialize`); each
 leaf picks its own entry. The serializer adds a few bytes per entry (1 byte for a small-integer member id), so a
 two-member field is:
 
-| Member pair | Serialized field | Against the 8192 limit |
+| Member pair | Serialized field (small-integer member ids) | Against the 8192 limit |
 |---|---|---|
-| P-256 + UOV-Is-pkc | about 176 bytes | far below |
-| P-256 + ML-DSA-65 | about 3,389 bytes | below |
-| UOV-Is-pkc + ML-DSA-65 | about 3,426 bytes | below |
+| P-256 + UOV-Is-pkc | 177 bytes | far below |
+| P-256 + ML-DSA-65 | 3,392 bytes | below |
+| UOV-Is-pkc + ML-DSA-65 | 3,425 bytes | below |
 
+These three are measured with `BinarySerializer.Serialize` over `[[memberModuleId, blob], ...]`, not derived by
+arithmetic; larger member ids add a few bytes per entry (about 8 more for two members at 2^32), so wallets and the
+SDK must check the serialized length rather than treat this table as an upper bound.
 One operation can carry both post-quantum signatures. **The member count is a hard constraint, though: an
-ML-DSA-65 blob is 3,314 bytes and `SignatureBytesMax` is only 8,192, so a threshold policy can hold at most two
-ML-DSA-65 members** (2 × 3,314 = 6,628, about 6,637 with the envelope header, still inside; three members is 9,942
-and overflows). A UOV-Is-pkc blob is only 101 bytes, so ten members all on UOV is 1,010 bytes plus the header,
-far inside the limit, and the member cap does not constrain the primary family. Wallets and the SDK must check
-the total field length against the members' actual `schemeId` when building a threshold policy, not just the member
-count. The "all three are far below the limit" reading holds for two-member policies only.
+ML-DSA-65 blob is 3,310 bytes and `SignatureBytesMax` is only 8,192, so a threshold policy can hold at most two
+ML-DSA-65 members** (measured 6,640, still inside; three members measures 9,959 and overflows). A UOV-Is-pkc blob is
+only 97 bytes, so ten members all on UOV measures 1,042 bytes, far inside the limit, and the member cap does not
+constrain the primary family. Wallets and the SDK must check the total field length against the members' actual
+`schemeId` when building a threshold policy, not just the member count. The "all three are far below the limit"
+reading holds for two-member policies only.
 
 **Scheme registry (closed).** `0x01` UOV-Is-pkc, `0x02` ML-DSA-65;
 `0x00` and `0x03`-`0xFF` are invalid. A new family needs its primitive in the core (a hardfork if it is not there
@@ -609,9 +618,9 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | Path | Verification | Bytes | Bound |
 |---|---|---|---|
 | standalone UOV-Is-pkc operation | one registry lookup + one native verification | 101-byte field | 8192-byte signature field, 16384-byte operation |
-| standalone ML-DSA-65 operation (backup family) | one registry lookup + one native verification | 3314-byte field | same |
-| hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | about 176-byte field | 8192-byte signature field |
-| hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | about 3,426-byte field | both post-quantum families can sign one operation; at most two ML-DSA-65 members (three overflows 8192) |
+| standalone ML-DSA-65 operation (backup family) | one registry lookup + one native verification | 3,310-byte field | same |
+| hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | 177-byte field (measured) | 8192-byte signature field |
+| hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | 3,425-byte field (measured) | both post-quantum families can sign one operation; at most two ML-DSA-65 members (three overflows 8192) |
 | UOV-Is-pkc witness (custody, guardian, authority, sender) | one registry lookup + one native verification + one contract call | 206 bytes of script (verification 108, invocation 98; 208 serialized) | under the current 1024-byte limit; no widening |
 | key registration, once per key | one SHA-256 | 66,576-byte key into the registry (1952 bytes for ML-DSA-65) | permanent; a module slot keeps a 33-byte hash |
 | hash-based emergency bridge | at least 500 hash calls per verification | - | validator route only |

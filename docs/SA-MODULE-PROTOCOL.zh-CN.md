@@ -157,7 +157,7 @@ validator 签名格式**必须**在其自身 DTO 内、或通过哈希上述核�
 | TeeKeyValidator | 96 字节：32 字节 key id（`SHA256(compressedPublicKey)`，须等于已配置密钥的 id）‖ 64 字节 P-256 `r‖s`，签的是成员/操作摘要；链上不验证远程证明 quote |
 | Web3AuthValidator | EIP-712 风格 typed payload，见 `docs/SDK.zh-CN.md`（域名 `"Neo Smart Account"`），64 字节紧凑签名 |
 | P256Validator | 裸 P-256 `r‖s`（64 字节），对实例配置密钥 |
-| PQValidator（计划中；尚不存在于任何构建，见 `docs/proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md`） | 固定字节布局 `schemeId(1) ‖ keyIndex(4, 大端) ‖ signature`（3309 或 7856 字节），对按 `keyIndex` 存储的密钥 |
+| PQValidator（计划中；尚不存在于任何构建，见 `docs/proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md`） | 固定字节布局 `keyIndex(1) ‖ signature`（96 或 3309 字节），对按 `keyIndex` 存储的密钥；算法编号由槽位记录给出，不在 blob 里 |
 | DelegatedIdentityValidator | 配置 P-256 signer 签名 + 身份承诺 |
 | 内建（validatorId = 0） | 一份规范的 P-256 托管脚本及其对操作摘要的签名 |
 

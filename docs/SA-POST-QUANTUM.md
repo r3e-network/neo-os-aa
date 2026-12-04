@@ -187,24 +187,26 @@ layout, not a serialized array.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 1 | `schemeId` | 1 = UOV-Is-pkc, 2 = ML-DSA-65; anything else is rejected |
-| 1 | 4 | `keyIndex` | big-endian, 0-15: the key's slot in the validator instance |
-| 5 | n | `signature` | the raw signature, exact length per scheme |
+| 0 | 1 | `keyIndex` | 0-15: the key's slot in the validator instance |
+| 1 | n | `signature` | the raw signature, exact length for the scheme recorded in that slot |
+
+The scheme id is not in the blob: the module reads it from the slot record it looks up by `keyIndex`, so the
+signature length must match the scheme recorded in that slot or the operation is rejected.
 
 The public key never travels in the operation: a key is registered in the key registry once when it is added, and
-the module records its hash per `keyIndex`. A blob is 101 bytes (UOV-Is-pkc) or 3314 bytes (ML-DSA-65).
+the module records its hash per `keyIndex`. A blob is 97 bytes (UOV-Is-pkc) or 3,310 bytes (ML-DSA-65).
 The module verifies a 32-byte message in the pure mode of its scheme: the
 operation digest on a standalone route, the member digest (which adds the
 member's module id and credential generation) under a policy, exactly as the
 P-256 leaves do. The operation digest already binds validator, generation, epoch
 and nonce, so the blob adds no binding of its own. Under a composite policy the
 existing envelope stays `[[memberId, blob], ...]` in the NeoVM binary
-serialization: about 176 bytes for P-256 + UOV-Is-pkc, about 3,389 bytes for P-256 + ML-DSA-65 and about
-3,426 bytes for UOV-Is-pkc + ML-DSA-65, all inside the 8192-byte field. **The member count is a hard
-constraint: an ML-DSA-65 blob is 3,314 bytes and `SignatureBytesMax` is only 8,192 bytes, so a threshold
-policy can hold at most two ML-DSA-65 members** (2 × 3,314 = 6,628, about 6,637 with the envelope header,
-still inside the limit; three members are 9,942 and overflow). A UOV-Is-pkc blob is only 101 bytes, so ten
-all-UOV members are 1,010 bytes plus the header, far below the limit. Wallets and SDKs must check the total
+serialization (measured): 177 bytes for P-256 + UOV-Is-pkc, 3,392 bytes for P-256 + ML-DSA-65 and
+3,425 bytes for UOV-Is-pkc + ML-DSA-65, all inside the 8192-byte field. **The member count is a hard
+constraint: an ML-DSA-65 blob is 3,310 bytes and `SignatureBytesMax` is only 8,192 bytes, so a threshold
+policy can hold at most two ML-DSA-65 members** (measured 6,640, still inside the limit; three members
+measure 9,959 and overflow). A UOV-Is-pkc blob is only 97 bytes, so ten
+all-UOV members measure 1,042 bytes, far below the limit. Wallets and SDKs must check the total
 field length against each member's actual `schemeId` when building a threshold policy, not just the member
 count.
 
