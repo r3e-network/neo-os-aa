@@ -65,6 +65,8 @@ The second change is the key registry, in the same contract, and this is decided
 
 Activation goes through the hardfork flag HF_PostQuantum, opt-in and shared with stage 3 of the consensus roadmap, in the verifyWithEd25519 pattern. Prices are not fixed in this design; the verifiers are covered by the pqov known-answer vectors and the NIST ACVP vectors.
 
+One boundary on namespaces is worth stating: schemeId 0x01 and 0x02 select a post-quantum algorithm, while NamedCurveHash uses 22 and 23 to select an ECDSA curve. Both are one byte and both name an algorithm, so the specification says they must not be interchanged: one number means one thing platform-wide only if the other namespace is declared as well.
+
 ### Page 7 · Witness anatomy (about 80 s)
 
 This page shows how a witness is built. A witness is two scripts: the invocation script pushes the signature onto the stack, and the verification script embeds the key hash, builds the signed message and calls pqVerifyByKeyHash, which fetches the key from the registry. Together they are 206 bytes of script, 208 serialized, far inside the 1024-byte limit, so the witness capacity does not change.
@@ -102,6 +104,8 @@ The hybrid policy needs no new module: the existing threshold policy module with
 The built-in route stays P-256 by specification and is not extended. A post-quantum account's custody is a PQ signature script, so IsSignatureContract is false, the built-in route rejects it, and every operation takes the validator route.
 
 Account creation, freeze and credential revocation still require the custody witness, which the PQ signature script satisfies. Same for governance and recovery, with their time locks unchanged. A new account registers its custody key in one transaction first, then calls createAccount; the validator key is registered with the install action, and the same key returns the same keyHash idempotently. The result is zero change to the SmartAccount native contract itself; post-quantum capability comes from CryptoLib, the key registry and the module layer.
+
+One boundary that is easy to misjudge: the built-in route is not an entry point for any ECDSA curve. It accepts only the 40-byte script shape IsSignatureContract recognizes and decodes the 33-byte public key in it as secp256r1; the script bytes carry no curve marker, so a secp256k1 custody cannot take validator 0 and has to install a validator module that calls CryptoLib.verifyWithECDsa with secp256k1SHA256.
 
 ### Page 12 · Migration (about 100 s)
 
@@ -143,6 +147,8 @@ The missing core artifacts are the two platform changes: the two CryptoLib verif
 
 The rekey registry is not in M0 to M4, but it already has a prototype on the core: 19 tests, with the full suite of 1800 passing. Its specification parameters are still to be decided; before launch every node implementation has to carry the same three witness gates, or it will disagree with the C# nodes. The custody guard is settled: resetAccount refuses an address rekeyed to a smart-account proxy, see section 3.8 of the specification.
 
+One gap sits outside the milestones: there is no standard storage format for a post-quantum private key. The NEP-2 payload is exactly 32 bytes and the NEP-6 key field is, by NEP-6's own wording, in NEP-2 format, so neither defines any meaning for a post-quantum key; the curve-identification proposal for wallet key formats covers ECDSA keys only. A separate proposal is needed, covering where schemeId goes, where the salt comes from and how a seed derives a key.
+
 ### Page 16 · Closing (about 20 s)
 
 Thank you. Questions are welcome on the platform changes, the complexity and the migration order.
@@ -171,6 +177,8 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | Emergency bridge | hash-based module via the validator route, at least 500 hash calls per verification |
 | Evidence grading | measured / read from code / algorithm parameter / design decision / computed / external estimate; prices are out of scope |
 | Milestones | M0 platform changes · M1 artifacts · M2 SDK and wallet · M3 migration rehearsal · M4 dBFT (platform decision) |
+| Identifier namespaces | `schemeId` 0x01/0x02 select a post-quantum algorithm; `NamedCurveHash` 22/23 select an ECDSA curve; both are one byte and MUST NOT be interchanged |
+| Post-quantum private key format | no standard format: the NEP-2 payload is exactly 32 B and the NEP-6 `key` is in NEP-2 format; a separate proposal is needed (`schemeId`, source of the salt, seed-to-key derivation) |
 
 ## Appendix B · Questions the audience may ask
 
@@ -252,6 +260,14 @@ A: No. The existing ThresholdPolicyModule with members [MultiSigValidator (P-256
 
 A: The profile's capabilities are four closed booleans; the signature family is not a profile field. Wallets pick the signer by module code hash; an encoding change is a new code hash.
 
+**Q: Can schemeId and the curve numbering be confused?**
+
+A: No, because the specification declares them as two namespaces. schemeId 0x01 and 0x02 select a post-quantum algorithm, while NamedCurveHash uses 22 and 23 to select an ECDSA curve, and the curve identifier in wallet key formats reuses the same 22 and 23. Both are one byte and both name an algorithm, so they have to be declared mutually exclusive: one number means one thing platform-wide only if the other namespace is declared as well.
+
+**Q: How is a post-quantum private key backed up and exported?**
+
+A: The design does not define it, and that is a gap this scheme leaves open. None of the existing wallet key formats can carry a post-quantum private key: the NEP-2 payload is exactly 32 bytes of encrypted key material, and the NEP-6 key field is, by NEP-6's own wording, in NEP-2 format, so neither defines any meaning for a post-quantum key — the addresshash salt is undefined for a post-quantum address, and 32 bytes is not a UOV-Is-pkc or ML-DSA-65 private key. Even where an algorithm can rebuild a private key from a 32-byte seed, NEP-2 states no seed-to-key derivation and no place for the algorithm identifier. The curve-identification proposal for wallet key formats covers ECDSA keys only. A separate proposal is needed for the post-quantum private key format: schemeId, the source of the salt, and the seed-to-key derivation.
+
 **Q: Does validation consume state?**
 
 A: No. The core calls validateUserOp with the read-only flag, `pqVerifyByKeyHash` only reads the registry, both schemes are stateless multi-use signatures (the one-time ones are LMS/XMSS), and onUserOpComplete only checks the caller. Replay is stopped by the core's nonce channel and the operation digest.
@@ -277,6 +293,10 @@ A: Because the core has exactly one way to change custody: the recovery module's
 **Q: Is the account usable right after the custody change?**
 
 A: No, and that is the cost of this step. The recovery module reinstalls the composition with empty install data, so validator keys, the policy roster, the recovery policy and hook settings are all gone; the built-in route rejects the PQ custody, so the account is closed, not exposed. The PQ custody proposes one governance batch that configures it again and confirms it after the 24-hour maturity; only then does the account operate.
+
+**Q: If we move to secp256k1 later, does the built-in route follow?**
+
+A: No, and that is exactly the easy misjudgement. The built-in route accepts only the 40-byte script shape IsSignatureContract recognizes and decodes the 33-byte public key in it as secp256r1; the script bytes carry no curve marker, so a secp256k1 custody cannot take validator 0 and has to install a validator module that calls CryptoLib.verifyWithECDsa with secp256k1SHA256. An implementer adding a secp256k1 validator must not assume the built-in route follows the curve.
 
 **Q: When will a quantum computer arrive?**
 

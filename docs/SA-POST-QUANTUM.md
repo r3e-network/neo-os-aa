@@ -98,8 +98,17 @@ point. This book covers the account side; the protocol and core side (committee 
 `keyHash`, header verification reading the same registry, registration preceding election) is
 section 11.1 of the consensus roadmap.
 
-Two things are out of scope. State and transaction hashing are already hash-based. The
+Three things are out of scope. State and transaction hashing are already hash-based. The
 BLS12-381 native contract is not post-quantum, and SA does not use it.
+
+**The storage and backup format of a post-quantum private key is out of scope.** None of the existing wallet key
+formats can carry a post-quantum private key: the NEP-2 payload is exactly 32 bytes of encrypted key material, and
+the NEP-6 `key` field is, by NEP-6's own wording, in NEP-2 format, so neither defines any meaning for a post-quantum
+key — the `addresshash` salt is undefined for a post-quantum address, and 32 bytes is not a UOV-Is-pkc or ML-DSA-65
+private key. Even where an algorithm can rebuild a private key from a 32-byte seed, NEP-2 states no seed-to-key
+derivation and no place for the algorithm identifier. The curve-identification proposal for wallet key formats covers
+ECDSA keys only and **does not cover post-quantum keys**. A separate proposal is needed for the post-quantum private
+key format — `schemeId`, the source of the salt, and the seed-to-key derivation — and it is not part of this scheme.
 
 ## Complexity constraints
 
@@ -178,6 +187,11 @@ alone. The witness limits, header and consensus witnesses, and the transaction s
 
 The behavior of `CheckSig` and the existing hash methods, and the
 RIPEMD160(SHA256(script)) address derivation, do not change.
+
+**`schemeId` and the ECDSA curve identifier are separate namespaces and MUST NOT be interchanged.** `0x01`/`0x02`
+here select a post-quantum algorithm; `NamedCurveHash` (and the curve identifier used in wallet key formats) uses
+22/23 to select an ECDSA curve. Both are one byte and both name an algorithm, so they have to be declared mutually
+exclusive: one number means one thing platform-wide only if the other namespace is declared as well.
 
 ## Signature encoding
 
@@ -265,6 +279,12 @@ credential revocation, governance proposals, recovery requests) still require th
 custody witness, which the PQ signature script satisfies. Governance proposals,
 confirmations and recovery requests keep their time locks; only the address that
 signs them changes.
+
+**The built-in route is not an entry point for any ECDSA curve.** It accepts only the 40-byte script shape
+`Helper.IsSignatureContract` recognizes and decodes the 33-byte public key in it as secp256r1; the script bytes
+carry no curve marker, so a secp256k1 custody cannot take validator 0 and has to install a validator module that
+calls `CryptoLib.verifyWithECDsa(..., secp256k1SHA256)`. An implementer adding a secp256k1 validator must not
+assume the built-in route follows the curve.
 
 ## Migration
 
@@ -378,4 +398,5 @@ SA has this design and the measured facts that forced it.
 * Algorand developer docs, "Post-Quantum Accounts" (rekey, salted addresses, fees).
 * [SMARTACCOUNT-POST-QUANTUM.md](proposals/SMARTACCOUNT-POST-QUANTUM.md): the design note with the work list.
 * [nep-cryptolib-post-quantum.mediawiki](proposals/nep-cryptolib-post-quantum.mediawiki): the NEP draft for the two platform changes (verify primitives and key registry).
+* [nep-wallet-curve-identification.mediawiki](proposals/nep-wallet-curve-identification.mediawiki): the proposal for the ECDSA curve identifier in wallet key formats (ECDSA keys only; it does not cover post-quantum keys).
 * Consensus post-quantum migration roadmap: `neo-native-core/docs/pqc-consensus-roadmap.zh-CN.md` (Chinese).
