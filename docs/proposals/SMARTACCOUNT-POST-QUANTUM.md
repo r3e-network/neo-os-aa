@@ -16,6 +16,10 @@
 > Added 2026-12-04: the "Assessment" section (registering a post-quantum key in the SA and letting the SA verify:
 > feasible or not, whether `CheckWitness` needs a change, who keeps an address, which algorithm for users);
 > "Comparison with Bitcoin and Ethereum" rewritten as a cross-chain comparison dated that day; work-list items 13-15.
+> Decided 2026-12-04 (four items): the registry lives in `CryptoLib`, no separate native contract; the hardfork is named
+> `HF_PostQuantum`, is opt-in, and is shared with stage 3 of the consensus roadmap; the exit path for UOV-Is-pkc not being
+> standardized is in "Risk and exit path"; the relation between the rekey registry and a custody address is settled
+> (work-list item 16, specified in section 3.8 of the rekey registry specification).
 
 ## Goal and threat model
 
@@ -74,8 +78,12 @@ emergency bridge, not as the design.
 
 ## Layer 0 - platform changes (core, hardfork-gated)
 
-The core is ours to change. Two changes ship under one hardfork flag (referred to
-below as `HF_PQ1`; the final name is assigned with the core release). Both are
+The core is ours to change. Two changes ship under one hardfork flag, `HF_PostQuantum`, **shared with stage 3 of the
+consensus roadmap**: both sides need the same primitives, and the registry methods are reachable only from contract calls
+and verification scripts, so they change no verdict of any existing transaction. Batching therefore adds no consensus risk
+and node operators do not upgrade twice for the account side. The flag is **opt-in**, like `HF_SmartAccountV1` and
+`HF_ImplicitBlockWitness`: without a configured height it does not activate, and it may sit between two configured
+hardforks; if a later mandatory hardfork depends on it, the existing rule forbids skipping it. Both changes are
 written up as a NEP draft,
 [nep-cryptolib-post-quantum.mediawiki](nep-cryptolib-post-quantum.mediawiki).
 The witness capacity does not change (see "Facts about complexity").
@@ -102,8 +110,11 @@ witness need. No separate `ApplicationEngine` interop is added.
 **Public-key registry.** A UOV-Is-pkc public key is 66 KB and does not fit a verification script (1024-byte limit),
 while a NEO address is the hash of that script; so the key and the address have to be separated: the key is registered
 once and stored on chain, and the script carries only its hash. The registry lives in the storage of the `CryptoLib`
-native contract (prefix `0x01`; if the core developers prefer a separate native contract, only the name changes, not
-the protocol below):
+native contract (prefix `0x01`). **Decided: it lives in `CryptoLib`; no separate native contract.** Three reasons: a PQ
+signature script has a single `System.Contract.Call`, and only with the registry in the same contract does one call do
+"look up and verify"; otherwise the script needs a second cross-contract call or a wrapper contract deployed per key, and
+the address can no longer be derived offline from the script template. A native contract writes its own storage and is not
+bound by the 65,535-byte value limit. `pqVerifyByKeyHash` therefore does not cross a contract boundary.
 
 * `registerPqKey(schemeId, publicKey) -> byte[32]`: `schemeId` 1 or 2, `publicKey` of the exact length for the scheme
   (66,576 or 1952 bytes). The key is `keyHash = SHA-256(U8(schemeId) ‖ publicKey)`, the value `[schemeId, publicKey]`.
@@ -470,6 +481,27 @@ key format with an algorithm id; accounts: the `schemeId` of the blob), and a ke
 By complexity, one UOV-Is-pkc operation adds a 101-byte signature field, and a key of about 66 KB is stored once at
 enrolment; see "Complexity".
 
+### Risk and exit path: UOV-Is-pkc is not standardized yet (decided 2026-12-04)
+
+The primary family is UOV-Is-pkc because it is the consensus algorithm, has the shortest signature (96 bytes) and verifies
+fast. The risk is that it is still in NIST additional-signatures round 3, not standardized, and that multivariate
+cryptanalysis moves faster than lattice cryptanalysis. The exit path is designed so that **no account has to migrate**:
+
+1. **The backup family enters the core in the same batch.** ML-DSA-65 (`schemeId` `0x02`) ships in the same hardfork, so
+   any account can register an ML-DSA-65 key at any time and move custody, guardians or its policy to it. The algorithm is
+   a property of the key: `addKey` with another `schemeId` is all it takes, the address does not change, and keys already
+   registered keep working.
+2. **If UOV-Is-pkc is dropped in the review, or an analysis against that parameter set appears.** The registry is
+   append-only, so registered keys are never invalidated and the ledger does not fork; wallets stop registering new
+   UOV-Is-pkc keys, and accounts move to `0x02` with `addKey` and revoke the UOV slots. The only irreversible part is the
+   state a registered key occupies (about 66 KB each), which affects no verdict.
+3. **If a third algorithm is needed** (FN-DSA once FIPS 206 is final): one more registry row plus one core primitive is a
+   hardfork; the blob layout, the module interface and the signature script template stay as they are.
+
+The consensus side is a separate decision: whether consensus signatures change algorithm, and to which, is stage 3 of the
+consensus roadmap. Both sides share the primitives, so the core needs one hardfork only. The public wording does not
+change: community copy says "the current preference is UOV-Is-pkc; the final choice follows the official announcement".
+
 ### What wallets and the ecosystem must catch up with
 
 * Signatures are no longer 64 bytes. Backends that read the signature field or verify signatures themselves (login,
@@ -501,8 +533,8 @@ how much more state it stores. Prices are set by the platform and are out of sco
 
 | # | Item | Where | Layer |
 |---|---|---|---|
-| 1 | `uovIsPkcVerify` and `mldsa65Verify` in `CryptoLib`, hardfork flag | core (SA branch only) | 0 |
-| 2 | Key registry: `registerPqKey`, `pqVerifyByKeyHash`, `getPqKey`, under the same flag | core (SA branch only) | 0 |
+| 1 | `uovIsPkcVerify` and `mldsa65Verify` in `CryptoLib`, hardfork flag `HF_PostQuantum` (opt-in, shared with consensus stage 3) | core (SA branch only) | 0 |
+| 2 | Key registry: `registerPqKey`, `pqVerifyByKeyHash`, `getPqKey`, under the same flag, in `CryptoLib` (decided; no separate native contract) | core (SA branch only) | 0 |
 | 3 | pqov known-answer tests for UOV-Is-pkc and NIST ACVP vectors for ML-DSA-65 wired into the core tests; registry hash and dispatch tests | core | 0 |
 | 4 | `PQValidator` module + unit and integration tests | `contracts/plugins/validators` | 2 |
 | 5 | PQ signature script builder (key-hash template) + witness tests (replay across transactions and networks, unregistered key) | `sdk`, core tests | 2 |
@@ -516,7 +548,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | 13 | Assess a governed custody-rotation action (no `resetAccount`), shortening migration from "recovery delay + 24 hours unusable" to one governance batch | core | 3 |
 | 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
 | 15 | FN-DSA registry row (once FIPS 206 is final); ACVP vectors | core, modules | 0-2 |
-| 16 | Governance boundary of a post-quantum SA custody address: after a rekey takes effect, an account whose custody is the old address can no longer start freeze and other management calls from it (see the rekey registry specification) | core, docs | 3 |
+| 16 | Relation between a custody address and the rekey registry (settled): `resetAccount` (and the governed custody rotation of item 13, if adopted) refuses a custody address whose `getRekey` returns kind=1 (pending or effective), so an account cannot lose its only management entry; a wallet must warn when a rekey is started for an address in use as custody; the order is rotate custody first, rekey the old custody address afterwards. Specified in section 3.8 of the rekey registry specification | core, docs | 3 |
 
 ## Comparison with other chains (updated 2026-12-04)
 

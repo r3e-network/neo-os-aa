@@ -137,9 +137,11 @@ trigger, not bound by the witness script length); that is an emergency bridge, n
 
 ## Platform changes
 
-Both changes ship under one hardfork flag (called `HF_PQ1` here; the final name is
-assigned with the core release) and are written up as one
-[NEP draft](proposals/nep-cryptolib-post-quantum.mediawiki).
+Both changes ship under one hardfork flag, `HF_PostQuantum`, and are written up as one
+[NEP draft](proposals/nep-cryptolib-post-quantum.mediawiki). The flag is opt-in, like `HF_SmartAccountV1` and
+`HF_ImplicitBlockWitness`, and it is shared with stage 3 of the consensus roadmap: both sides need the same verify
+primitives, and the five methods here are reachable only from contract calls and verification scripts, so they change no
+verdict of any existing transaction.
 
 **Native primitive.** In Neo N3 the native syscall surface for cryptography is the
 `CryptoLib` native contract; a `[ContractMethod]` there is callable from every
@@ -162,8 +164,10 @@ are covered by the pqov known-answer vectors and the NIST ACVP vectors in the co
 address is the hash of that script; so the key and the address are separated: `registerPqKey(schemeId, publicKey)`
 stores the key in the storage of `CryptoLib` and returns `keyHash = SHA-256(U8(schemeId) ‖ publicKey)`;
 `pqVerifyByKeyHash(message, keyHash, signature)` fetches the key by hash and dispatches on the scheme. The registry
-is append-only, anyone may register, and a key is stored once for the whole chain. The witness limits, header and
-consensus witnesses, and the transaction size limit (102400 bytes) do not change.
+is append-only, anyone may register, and a key is stored once for the whole chain. The registry lives in `CryptoLib`
+(decided; no separate native contract): a post-quantum signature script has a single contract call, and only with the
+registry in the same contract does one call look up and verify, with the address derived offline from the script template
+alone. The witness limits, header and consensus witnesses, and the transaction size limit (102400 bytes) do not change.
 
 The behavior of `CheckSig` and the existing hash methods, and the
 RIPEMD160(SHA256(script)) address derivation, do not change.
@@ -283,11 +287,28 @@ CRQC arrives early, the hash-based bridge (at least 500 hash calls per verificat
 validator route) buys time for accounts that have not migrated; it is not a
 destination.
 
+**Custody addresses and the rekey registry.** The rekey registry (adopted, with a core reference implementation) lets a
+standard account change keys while keeping its address. For a smart account the consequence depends on the target kind:
+after a rekey to a smart-account proxy (kind=1) the address's witness is only that account's admission and no longer a
+signature, so as the custody address of any account it can no longer start a freeze, a credential revocation, a
+governance proposal or a recovery request; after a rekey to a verification contract (kind=0) the witness is decided by
+that contract's `verify`, and whether custody still works depends on that contract. The order is therefore rotate custody
+first and rekey the old custody address afterwards, and `resetAccount` refuses a custody address whose `getRekey` returns
+kind=1 (pending or effective). Details are in section 3.8 of the rekey registry specification.
+
+**Risk and exit path.** The primary family, UOV-Is-pkc, is still in NIST additional-signatures round 3 and is not
+standardized. The exit path needs no account migration: ML-DSA-65 enters the core in the same batch, so an account can
+register a `0x02` key with `addKey` at any time and move custody, guardians or its policy to it without changing its
+address; the registry is append-only, so even if UOV-Is-pkc is dropped in the review, registered keys are not invalidated
+and the ledger does not fork; a third algorithm is one more `schemeId` row plus one core primitive, which is a hardfork,
+while the blob layout and the module interface stay as they are. Whether consensus signatures change algorithm is stage 3
+of the consensus roadmap; both sides share the primitives, so the core needs one hardfork only.
+
 ## Roadmap
 
 | Milestone | Delivers | Gate |
 |---|---|---|
-| M0 | `uovIsPkcVerify`, `mldsa65Verify`, key registry, `HF_PQ1`, pqov and ACVP vectors | core unit tests; known-answer vectors pass; registry and witness replay tests |
+| M0 | `uovIsPkcVerify`, `mldsa65Verify`, key registry, `HF_PostQuantum` (opt-in, shared with consensus stage 3), pqov and ACVP vectors | core unit tests; known-answer vectors pass; registry and witness replay tests |
 | M1 | `PQValidator`, PQ signature script builder (key-hash template), key registration and address derivation, profile and ABI registration, blob v1 constants | module unit and integration tests |
 | M2 | SDK: UOV-Is-pkc and ML-DSA-65 signers, blob encoder, hybrid policy builder; wallet two-prompt UX | SDK tests; end-to-end hybrid operation on the local chain |
 | M3 | Re-key runbooks; custody, guardian and recovery migration rehearsed | rehearsal receipt on a mainnet-like settings file |
