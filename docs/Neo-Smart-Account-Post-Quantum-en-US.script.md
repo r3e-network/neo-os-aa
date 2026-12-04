@@ -59,11 +59,11 @@ The two columns compare what changes in the platform and at the account layer. T
 
 In Neo N3 the native surface for cryptography is the CryptoLib native contract. Its methods can be called by any contract and any verification script, which is exactly what a module and a witness need, so no extra ApplicationEngine interop is required.
 
-Two verifiers: UOV-Is-pkc is the primary scheme, with the pqov parameter set, a 66,576-byte public key and a signature of only 96 bytes; ML-DSA-65 is the backup, FIPS 204, a 1952-byte public key and a 3309-byte signature. Putting both into the core is deliberate: the scheme is a property of each key, so moving from UOV to ML-DSA later is a module and wallet matter with no further fork.
+Two verifiers: UOV-Is-pkc is the primary scheme, with the pqov parameter set, a 66,576-byte public key and a signature of only 96 bytes; ML-DSA-65 is the backup, FIPS 204, a 1952-byte public key and a 3309-byte signature. Putting both into the core is deliberate: the scheme is a property of each key, so moving from UOV to ML-DSA later is a module and wallet matter with no further fork. UOV-Is-pkc is not standardized yet, and the exit path is the backup that ships with it: an account moves to 0x02 with addKey, the address does not change and the ledger does not fork.
 
-The second change is the key registry, in the same contract: registerPqKey stores the key and returns its hash; pqVerifyByKeyHash fetches the key by hash and verifies with the right scheme. The registry is append-only, and a key is stored once for the whole chain.
+The second change is the key registry, in the same contract, and this is decided: no separate native contract. A signature script has a single contract call, so only the same contract lets one call look up and verify and keeps the address derivable offline from the script template. registerPqKey stores the key and returns its hash; pqVerifyByKeyHash fetches the key by hash and verifies with the right scheme. The registry is append-only, and a key is stored once for the whole chain.
 
-Activation goes through a hardfork flag in the verifyWithEd25519 pattern. Prices are not fixed in this design; the verifiers are covered by the pqov known-answer vectors and the NIST ACVP vectors.
+Activation goes through the hardfork flag HF_PostQuantum, opt-in and shared with stage 3 of the consensus roadmap, in the verifyWithEd25519 pattern. Prices are not fixed in this design; the verifiers are covered by the pqov known-answer vectors and the NIST ACVP vectors.
 
 ### Page 7 · Witness anatomy (about 80 s)
 
@@ -117,7 +117,7 @@ The order is a deadline: public keys in confirmed transactions remain attackable
 
 On the page, step two is also unfolded as a four-phase timeline: beginRecovery, executeRecovery, the closed window, and the governance batch confirmation. The closed window's length is set by the governance maturity, not by the recovery delay.
 
-Standard accounts are not in these three steps. The protocol-level rekey registry is adopted and its prototype passes the tests on the core: once it ships, an account registers once, waits about a day, keeps its address, and the old key is void. Two points to state: it is a tool for proactive migration, not for recovery from theft; and an address rekeyed to an SA has its fees paid by another address.
+Standard accounts are not in these three steps. The protocol-level rekey registry is adopted and its prototype passes the tests on the core: once it ships, an account registers once, waits about a day, keeps its address, and the old key is void. Two points to state: it is a tool for proactive migration, not for recovery from theft; and an address rekeyed to an SA has its fees paid by another address. One more hard rule on order: rotate custody to the PQ signature script first, then rekey the old custody address. In the other order an address rekeyed to a smart-account proxy is admission only, no longer a signature, and the account loses its management entry; resetAccount therefore refuses custody that points at such an address.
 
 ### Page 13 · Comparison (about 90 s)
 
@@ -141,7 +141,7 @@ Five milestones. M0 is the two core verifiers, the key registry, the hardfork fl
 
 The missing core artifacts are the two platform changes: the two CryptoLib verifiers and the key registry. Everything else is modules, SDK and documentation.
 
-The rekey registry is not in M0 to M4, but it already has a prototype on the core: 19 tests, with the full suite of 1800 passing. Its specification parameters are still to be decided; before launch every node implementation has to carry the same three witness gates, or it will disagree with the C# nodes.
+The rekey registry is not in M0 to M4, but it already has a prototype on the core: 19 tests, with the full suite of 1800 passing. Its specification parameters are still to be decided; before launch every node implementation has to carry the same three witness gates, or it will disagree with the C# nodes. The custody guard is settled: resetAccount refuses an address rekeyed to a smart-account proxy, see section 3.8 of the specification.
 
 ### Page 16 · Closing (about 20 s)
 
@@ -157,7 +157,7 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | `mldsa65Verify` | public key 1952 B · signature 3309 B · validator route only · price out of scope |
 | Key registry | `registerPqKey(schemeId, publicKey) -> keyHash`, keyHash = SHA-256(U8(schemeId) ‖ publicKey); `pqVerifyByKeyHash(message, keyHash, signature)`; append-only, one copy of a key on the chain |
 | Witness script limits | 1024 B invocation, 1024 B verification, unchanged |
-| Activation gate | hardfork flag `HF_PQ1` (placeholder, final name assigned with the core release); before it all five methods fault |
+| Activation gate | hardfork `HF_PostQuantum` (opt-in, shared with consensus stage 3); before it all five methods fault |
 | Signature field limit | 8192 B; operation limit 16384 B = 4096 args + 8192 sig + 4096 proofs |
 | blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = UOV-Is-pkc, 0x02 = ML-DSA-65; 101 B / 3314 B |
 | Signed object | standalone route: operation digest D; under a policy: member digest D_i; witness: U32LE(network) ‖ transaction hash |
@@ -196,7 +196,7 @@ A: In Neo N3 the native surface for cryptography already is the CryptoLib native
 
 **Q: What exactly changes in the platform?**
 
-A: Two things under one hardfork flag, `HF_PQ1`. First, CryptoLib gains two verifiers, `uovIsPkcVerify` and `mldsa65Verify`. Second, the same contract gains a key registry: `registerPqKey` stores a key and returns its hash, and `pqVerifyByKeyHash` fetches the key by hash and verifies. The SmartAccount native contract itself is unchanged; CheckSig and the existing hash methods, the transaction size, address derivation and the witness limits do not move, and prices are out of scope.
+A: Two things under one hardfork, `HF_PostQuantum` (opt-in, shared with consensus stage 3). First, CryptoLib gains two verifiers, `uovIsPkcVerify` and `mldsa65Verify`. Second, the same contract gains a key registry, and it stays in CryptoLib rather than a separate native contract, because a signature script has a single contract call and only the same contract lets one call look up and verify: `registerPqKey` stores a key and returns its hash, and `pqVerifyByKeyHash` fetches the key by hash and verifies. The SmartAccount native contract itself is unchanged; CheckSig and the existing hash methods, the transaction size, address derivation and the witness limits do not move, and prices are out of scope.
 
 **Q: Why a key registry? Are the verifiers not enough?**
 
@@ -206,9 +206,13 @@ A: They are not. A UOV-Is-pkc public key is 66,576 bytes; the verification scrip
 
 A: The design carries no price. The price of a native method is a consensus parameter and every node must agree on it, so the core sets it together with the existing price table when it implements the methods, and ships it with the hard fork. The design stage constrains complexity only: one call, one verification. Whether the execution fee factor and the verification budget follow is left to that release as well.
 
-**Q: What is HF_PQ1 and when does it activate?**
+**Q: What is HF_PostQuantum and when does it activate?**
 
-A: It is a placeholder for the hardfork flag; the final name and the activation height are assigned with the core release. Before the flag both methods fault and a witness script longer than 1024 bytes is still invalid; the rest of CryptoLib is unchanged.
+A: It is the hardfork flag for this change, and it is opt-in: without a configured height it does not activate, and it may sit between two configured hardforks. It is shared with stage 3 of the consensus roadmap, because both sides need the same verify primitives and the five registry methods are reachable only from contract calls and verification scripts, so they change no verdict of any existing transaction. Before the flag all five methods fault and a witness script longer than 1024 bytes is still invalid; the rest of CryptoLib is unchanged. The activation height is assigned with the core release.
+
+**Q: UOV-Is-pkc is not standardized yet. What is the exit path?**
+
+A: The exit path needs no account migration. ML-DSA-65 enters the core in the same batch, so an account can register a 0x02 key at any time and move custody, guardians or its policy to it without changing its address, and keys already registered keep working. The registry is append-only, so even if UOV-Is-pkc is dropped in the review, registered keys are not invalidated and the ledger does not fork; wallets simply stop registering new UOV-Is-pkc keys. A third algorithm is one more schemeId row plus one core primitive, which is a hardfork, while the blob layout, the module interface and the signature script template stay as they are. Whether consensus signatures change algorithm is a separate decision in stage 3 of the consensus roadmap; both sides share the primitives, so the core needs one hardfork only.
 
 **Q: How do I know which numbers are measured?**
 
@@ -298,7 +302,11 @@ A: No. The built-in route is P-256 by construction, and a P-256 custody can stil
 
 **Q: What about users who are not on a smart account?**
 
-A: For now a standard account's address embeds its P-256 public key, so a new key is a new address. Those users transfer assets once to their own SA, or create a new account with a PQ signature script. A protocol-level rekey registry changes this: register once with the old key, wait about a day for it to take effect, and from then on the address's witness is decided by a verification contract or an SA. The old key is void, while the address, assets, votes, domains and whitelisted addresses all stay in place. It has been prototyped and tested on the core, the specification is drafted, and the direction is adopted. It still needs a P-256-signed registration before the quantum computer exists. Two limits should be stated: it is a tool for proactive migration, not for recovery from theft, since the old key keeps working during the waiting period; and an address rekeyed to an SA cannot pay its own fees, so another address pays. Beneficiary addresses hard-coded in contracts need a change path from each contract.
+A: For now a standard account's address embeds its P-256 public key, so a new key is a new address. Those users transfer assets once to their own SA, or create a new account with a PQ signature script. A protocol-level rekey registry changes this: register once with the old key, wait about a day for it to take effect, and from then on the address's witness is decided by a verification contract or an SA. The old key is void, while the address, assets, votes, domains and whitelisted addresses all stay in place. It has been prototyped and tested on the core, the specification is drafted, and the direction is adopted. It still needs a P-256-signed registration before the quantum computer exists. Two limits should be stated: it is a tool for proactive migration, not for recovery from theft, since the old key keeps working during the waiting period; and an address rekeyed to an SA cannot pay its own fees, so another address pays. Beneficiary addresses hard-coded in contracts need a change path from each contract. On order there is one more hard rule: rotate custody to the PQ signature script first, then rekey the old custody address.
+
+**Q: How does the rekey registry relate to a custody address?**
+
+A: Whether a rekeyed address can still be a custody address depends on the target kind. After a rekey to a smart-account proxy (kind=1) the address's witness is only that account's admission and no longer a signature, so as the custody address of any account it can no longer start a freeze, a credential revocation, a governance proposal or a recovery request. After a rekey to a verification contract (kind=0) the witness is decided by that contract's verify, and whether custody still works depends on that contract. The order is therefore rotate custody to the PQ signature script first, then rekey the old custody address. resetAccount refuses custody that points at an address whose getRekey returns kind=1, pending or effective, and a wallet must warn when a rekey is started for an address in use as custody. The rule is specified in section 3.8 of the rekey registry specification.
 
 **Q: What about dBFT consensus?**
 
@@ -306,4 +314,4 @@ A: Out of scope, but aligned: block headers and the dBFT validator multisig are 
 
 **Q: Where can we go now?**
 
-A: M0: the two CryptoLib verifiers, the key registry, the hardfork flag and the test vectors. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.
+A: M0: the two CryptoLib verifiers, the key registry, the hardfork flag HF_PostQuantum and the test vectors. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.
