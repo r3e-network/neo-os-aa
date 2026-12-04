@@ -4,25 +4,35 @@
   Author: <to be assigned before submission>
   Type: Standard
   Status: Draft
+  Requires: 2, 6
 </pre>
 
 ==Abstract==
-This proposal makes a wallet able to tell which elliptic curve a private key belongs to. Today a Neo N3 private key is 32 bytes with no curve marker, and every wallet format the core ships carries no curve identifier: a WIF string is a fixed 34-byte structure and a NEP-2 string is a fixed 39-byte structure, so the same bytes denote two different accounts on secp256r1 and secp256k1. This proposal adds an explicit curve identifier to each of the three places a key is persisted or exchanged, without changing the bytes of any existing key: a one-byte curve identifier in the NEP-2 payload, a distinct version byte in WIF, and a <code>curve</code> field in the NEP-6 wallet account. It also fixes two defects found while specifying this: the NEP-2 importer tries one hard-coded curve, and the NEP-6 account loader accepts an <code>address</code> field that it never checks against the key it decrypts. Nothing in this proposal is a consensus rule. No hard fork, no native contract, no interop service, no limit and no price changes; every change is in wallet and SDK code.
+This proposal supplements two existing final standards with curve identification, and standardizes the curve semantics of a third format that no NEP covers. It does not amend [[nep-2.mediawiki|NEP-2]] or [[nep-6.mediawiki|NEP-6]], both of which are Final; every clause of both stands as written. What it adds is: an optional extended payload form for a NEP-2 record that carries a one-byte curve identifier, while the 39-byte form NEP-2 specifies stays exactly as specified; a curve identifier for the NEP-6 account, placed in the <code>extra</code> object that NEP-6 already defines for implementor data; and a curve assignment for WIF, which has no NEP of its own and whose <code>0x80</code> version byte this proposal records rather than changes. It also specifies two requirements that the existing standards leave open: a NEP-2 importer MUST NOT assume one curve, and a NEP-6 account loader MUST verify the <code>address</code> field against the key it decrypts. Nothing here is a consensus rule. No hard fork, no native contract, no interop service, no limit and no price changes; every change is in wallet and SDK code.
 
 ==Motivation==
 An account address in Neo N3 is the hash of its verification script, and the script for a single-key account is <code>PUSHDATA1 33 &lt;public key&gt; SYSCALL System.Crypto.CheckSig</code>. The script names a system call, not a curve: the core decodes the 33-byte compressed point as secp256r1. The same 32-byte private key therefore yields two unrelated public keys and two unrelated addresses, one per curve, and nothing in the key itself says which one is meant.
 
 That is not a problem while every account uses secp256r1. It becomes one the moment secp256k1 accounts exist, and the core is already able to verify them: <code>CryptoLib.verifyWithECDsa(message, pubkey, signature, NamedCurveHash)</code> accepts <code>secp256k1SHA256</code> (22) from genesis, and <code>recoverSecp256K1</code> has been available since <code>HF_Huyao</code>. A wallet that imports a key without knowing its curve silently derives an address the user does not own, and the user learns about it when a transfer to that address is unrecoverable.
 
-The three formats in question carry no curve information at all:
+NEP-2 and NEP-6 were written when one curve was assumed, so neither says which curve a key is on. They are Final, and a final standard is not amended after the fact; the gap is closed by a supplementing proposal, which is what this is.
 
-* '''WIF''' is <code>0x80 ‖ privateKey(32) ‖ 0x01</code>, Base58Check-encoded. The prefix and the suffix byte are fixed constants, and the Base58Check checksum protects integrity only. A WIF string is ambiguous by construction: both curves accept it.
-* '''NEP-2''' is <code>0x01 0x42 0xe0 ‖ addresshash(4) ‖ encryptedKey(32)</code>, Base58Check-encoded. The 4-byte <code>addresshash</code> is the first four bytes of the double SHA-256 of the account address, and it is the scrypt salt. The address depends on the curve, so the salt depends on the curve, and the same private key exports to two different NEP-2 strings. The information is present but implicit.
-* '''NEP-6''' account JSON carries <code>address</code>, <code>key</code>, <code>label</code>, <code>isDefault</code>, <code>lock</code> and <code>contract</code>. There is no curve field.
+The three formats in question:
 
-This proposal makes the implicit explicit, and states which inferences a wallet may and may not make.
+* '''NEP-2''', ''Passphrase-protected private key'', Final: <code>0x01 0x42 0xe0 ‖ addresshash(4) ‖ encryptedKey(32)</code>, 39 bytes after Base58Check decoding, always a 58-character string starting with <code>6P</code>. The 4-byte <code>addresshash</code> is the first four bytes of the double SHA-256 of the account address, and it is the scrypt salt. The address depends on the curve, so the salt depends on the curve, and the same private key produces two different NEP-2 records. The information is present but implicit.
+* '''NEP-6''', ''Wallet Standard'', Final: the account object carries <code>address</code>, <code>label</code>, <code>isDefault</code>, <code>lock</code>, <code>key</code>, <code>contract</code> and <code>extra</code>. NEP-6 defines <code>extra</code> as "an object that is defined by the implementor of the client for storing extra data", which is where this proposal puts the curve.
+* '''WIF''' has no NEP. The Neo documentation describes it as the 32-byte key with prefix <code>0x80</code> and suffix <code>0x01</code>, Base58Check-encoded. The prefix and the suffix byte are fixed constants, and the Base58Check checksum protects integrity only, so a WIF string is ambiguous by construction: both curves accept it. Because no NEP covers it, this proposal is the first place the curve meaning of its version byte is stated.
 
 ==Specification==
+
+===Relationship to the existing standards===
+This proposal adds to [[nep-2.mediawiki|NEP-2]] and [[nep-6.mediawiki|NEP-6]]; it does not change them.
+
+* No clause of NEP-2 is amended, removed or reinterpreted. A record in the 39-byte form NEP-2 specifies remains a valid NEP-2 record and MUST remain readable by every conforming implementation forever.
+* No clause of NEP-6 is amended, removed or reinterpreted. The curve identifier is carried in the <code>extra</code> object NEP-6 already defines, so the account schema of NEP-6 is unchanged and a file written under this proposal is a conforming NEP-6 file.
+* WIF is not covered by any NEP. This proposal records the curve meaning that implementations already give its version byte, and assigns a second value. It does not alter the 34-byte layout, the suffix byte or the Base58Check encoding that existing implementations use.
+
+An implementation that does not adopt this proposal remains fully conforming to NEP-2 and NEP-6. An implementation that adopts it remains fully conforming to both, and additionally reads and writes the extensions below.
 
 ===Curve identifier===
 The curve identifier is one byte. Values are drawn from the same numbering the native contract already uses for <code>NamedCurveHash</code>, so that one number means one thing across the platform.
@@ -55,26 +65,28 @@ The curve identifier is one byte. Values are drawn from the same numbering the n
 | reserved, see below
 |}
 
-The identifier in a key format names the '''curve''' that derives the public key from the private key. It does not name a message hash function, and it MUST NOT be read as a <code>NamedCurveHash</code> argument. The Keccak-256 variants are listed only because the numbering is shared; a wallet MUST reject <code>0x7A</code> and <code>0x7B</code> in a key format, because a key file cannot express the message-hashing rule an account's verification script applies and guessing it would derive the wrong address. Every other value is invalid and MUST be rejected.
+The identifier in a key format names the '''curve''' that derives the public key from the private key. It does not name a message hash function, and it MUST NOT be read as a <code>NamedCurveHash</code> argument. The Keccak-256 variants are listed only because the numbering is shared; an implementation MUST reject <code>0x7A</code> and <code>0x7B</code> in a key format, because a key record cannot express the message-hashing rule an account's verification script applies and guessing it would derive the wrong address. Every other value is invalid and MUST be rejected.
 
-===NEP-2: one payload byte, format otherwise unchanged===
-A NEP-2 string is <code>0x01 0x42 0xe0 ‖ addresshash(4) ‖ encryptedKey(32)</code> and decodes to 39 bytes. An implementation that also supports this proposal accepts a 40-byte payload:
+===NEP-2: an optional extended payload===
+NEP-2 specifies a 39-byte payload. This proposal defines an '''optional extended payload''' of 40 bytes that carries the curve identifier:
 
 <pre>
-0x01 0x42 0xe0 ‖ curveId(1) ‖ addresshash(4) ‖ encryptedKey(32)
+NEP-2 form, Final, unchanged:   0x01 0x42 0xe0 ‖ addresshash(4) ‖ encryptedKey(32)          = 39 bytes
+Extended form, this proposal:   0x01 0x42 0xe0 ‖ curveId(1) ‖ addresshash(4) ‖ encryptedKey(32) = 40 bytes
 </pre>
 
-The new byte sits between the fixed header and the salt. The encryption is unchanged: the scrypt salt remains the 4-byte <code>addresshash</code>, the derived key is split at 32 bytes, and the private key is XOR-ed with the first half and AES-ECB encrypted under the second. Nothing about the key derivation changes, so a 40-byte payload and a 39-byte payload that differ only by the inserted byte encrypt the same private key under the same passphrase.
+The new byte sits between the flag byte and the salt. The encryption is unchanged: the scrypt salt remains the 4-byte <code>addresshash</code>, the derived key is split at 32 bytes, and the private key is XOR-ed with the first half and AES-ECB encrypted under the second, exactly as NEP-2 specifies. Nothing about the key derivation changes, so an extended payload and a NEP-2 payload that differ only by the inserted byte encrypt the same private key under the same passphrase.
 
 An implementation MUST behave as follows.
 
-* A 39-byte payload is a pre-proposal key. Its curve is not stated. The implementation MUST NOT assume secp256r1 merely because the length is 39; it MUST resolve the curve by the procedure in [[#Curve resolution|curve resolution]] below, and it MUST apply the address cross-check there.
-* A 40-byte payload states its curve. The implementation MUST use <code>curveId</code> and MUST NOT fall back to trying the other curve, even if the stated curve fails the address check. A stated curve that fails the check is a corrupt or hostile key and MUST be rejected.
+* A 39-byte payload is a NEP-2 record. Its curve is not stated, and NEP-2 does not state one. The implementation MUST NOT assume secp256r1 merely because the length is 39; it MUST resolve the curve by the procedure in [[#Curve resolution|curve resolution]] below, and it MUST apply the address cross-check there.
+* A 40-byte payload is an extended record under this proposal. The implementation MUST use <code>curveId</code> and MUST NOT fall back to trying the other curve, even if the stated curve fails the address check. A stated curve that fails the check is a corrupt or hostile record and MUST be rejected.
 * An implementation MUST reject a payload of any other length, and MUST reject a 40-byte payload whose <code>curveId</code> is not <code>0x16</code> or <code>0x17</code>.
 * A 40-byte payload MUST NOT be treated as a 39-byte payload with a shifted salt. The length distinguishes the two forms; there is no other discriminator and none is needed.
+* An implementation MUST NOT write the extended form for a secp256r1 key if a NEP-2-only reader may need to read it. The extended form is for records that a NEP-2-only reader should not be able to misinterpret, which is exactly the secp256k1 case; a secp256r1 record is already unambiguous to every implementation in existence and gains nothing from the extra byte.
 
-===WIF: a distinct version byte, length unchanged===
-A WIF string decodes to 34 bytes: <code>versionByte ‖ privateKey(32) ‖ 0x01</code>. This proposal assigns the version byte by curve and keeps the length at 34 bytes.
+===WIF: a second version byte===
+WIF decodes to 34 bytes: <code>versionByte ‖ privateKey(32) ‖ 0x01</code>. This proposal assigns the version byte by curve and keeps the length at 34 bytes.
 
 {| class="wikitable"
 |-
@@ -84,41 +96,42 @@ A WIF string decodes to 34 bytes: <code>versionByte ‖ privateKey(32) ‖ 0x01<
 |-
 | <code>0x80</code>
 | secp256r1
-| unchanged, every WIF in existence today
+| recorded, not changed: this is what every implementation already does
 |-
 | <code>0x88</code>
 | secp256k1
-| new in this proposal
+| assigned by this proposal
 |}
 
 * An implementation MUST reject a 34-byte payload whose version byte is neither <code>0x80</code> nor <code>0x88</code>, and MUST reject any payload that is not exactly 34 bytes or whose last byte is not <code>0x01</code>.
 * The trailing <code>0x01</code> means the public key is to be encoded compressed. It carries no curve information and MUST NOT be used as one.
 * The length stays at 34 bytes so that the Base58 string length does not change, and so that an implementation that predates this proposal rejects a secp256k1 WIF on the version byte rather than misreading it.
 
-'''The Bitcoin collision.''' Bitcoin mainnet WIF uses <code>0x80</code> for '''secp256k1''', and Bitcoin testnet uses <code>0xEF</code>. Neo N3 inherited the WIF layout and uses <code>0x80</code> for '''secp256r1'''. This is a pre-existing collision in the ecosystem, not one this proposal introduces, and it is the reason secp256k1 gets a new byte rather than a shared one. An implementation MUST NOT treat a WIF string's shape as evidence of its origin chain, and MUST NOT accept <code>0xEF</code>. A user who pastes a Bitcoin WIF into a Neo wallet gets a secp256r1 Neo account derived from that scalar, which is a different account from the Bitcoin one; wallets SHOULD warn when an imported key's derived address has no history on the Neo network, but MUST NOT attempt to detect the origin chain by format.
+'''The Bitcoin collision.''' Bitcoin mainnet WIF uses <code>0x80</code> for '''secp256k1''', and Bitcoin testnet uses <code>0xEF</code>. Neo inherited the WIF layout and uses <code>0x80</code> for '''secp256r1'''. This is a pre-existing collision in the ecosystem, not one this proposal introduces, and it is the reason secp256k1 gets a new byte rather than a shared one. An implementation MUST NOT treat a WIF string's shape as evidence of its origin chain, and MUST NOT accept <code>0xEF</code>. A user who pastes a Bitcoin WIF into a Neo wallet gets a secp256r1 Neo account derived from that scalar, which is a different account from the Bitcoin one; wallets SHOULD warn when an imported key's derived address has no history on the Neo network, but MUST NOT attempt to detect the origin chain by format.
 
-===NEP-6: a curve field, and an address cross-check===
-A NEP-6 account object gains one optional field:
+===NEP-6: the curve in the account's extra object===
+NEP-6 defines an account object whose <code>extra</code> field is "an object that is defined by the implementor of the client for storing extra data". This proposal uses that field and adds no key to the account schema:
 
-{| class="wikitable"
-|-
-! Field
-! Type
-! Meaning
-|-
-| <code>curve</code>
-| string, <code>"secp256r1"</code> or <code>"secp256k1"</code>
-| the curve on which the private key in <code>key</code> derives the public key
-|}
+<pre>
+{
+  "address": "N...",
+  "label": "MyAddress",
+  "isDefault": true,
+  "lock": false,
+  "key": "6P...",
+  "contract": { },
+  "extra": { "curve": "secp256k1" }
+}
+</pre>
 
-* The field is optional. An account without it is a pre-proposal account and its curve MUST be resolved by [[#Curve resolution|curve resolution]].
-* The field MUST be written whenever an implementation writes an account that holds a key. An implementation that reads a <code>curve</code> it does not recognize MUST refuse the account rather than ignore the field, because ignoring it would derive the wrong address.
-* The field names the curve, not a <code>NamedCurveHash</code>. <code>"secp256k1Keccak256"</code> and <code>"secp256r1Keccak256"</code> are not valid values here.
+* <code>extra.curve</code> is optional. An account without it is a NEP-6 account with no curve stated, and its curve MUST be resolved by [[#Curve resolution|curve resolution]].
+* The value MUST be the string <code>"secp256r1"</code> or <code>"secp256k1"</code>. It names the curve, not a <code>NamedCurveHash</code>; <code>"secp256k1Keccak256"</code> and <code>"secp256r1Keccak256"</code> are not valid values here.
+* An implementation SHOULD write <code>extra.curve</code> whenever it writes an account that holds a key. An implementation that reads a value it does not recognize MUST refuse the account rather than ignore the field, because ignoring it would derive the wrong address. An implementation that ignores the whole <code>extra</code> object is conforming to NEP-6 and is exactly the reader the next paragraph is about.
 
-'''The address cross-check.''' The NEP-6 account object carries an <code>address</code> field. An implementation MUST verify that the address derived from the decrypted key on the resolved curve equals the <code>address</code> field, and MUST refuse the account if it does not. This is a required check, not a recommendation: today the loader reads <code>address</code> and decrypts <code>key</code> without ever comparing them, so a wallet file whose <code>address</code> names one account and whose <code>key</code> decrypts to another is accepted, and the wallet then signs for an account the key does not own.
+'''The address cross-check.''' The NEP-6 account object carries an <code>address</code> field. An implementation that adopts this proposal MUST verify that the address derived from the decrypted key on the resolved curve equals the <code>address</code> field, and MUST refuse the account if it does not. This is a required check, not a recommendation: NEP-6 does not state it, and the reference loader reads <code>address</code> and decrypts <code>key</code> without ever comparing them, so a wallet file whose <code>address</code> names one account and whose <code>key</code> decrypts to another is accepted today, and the wallet then signs for an account the key does not own. This proposal supplies the missing check; it does not contradict anything NEP-6 says.
 
-===Curve resolution==
-Curve resolution is the procedure for a key whose format does not state its curve: a 39-byte NEP-2 payload, a <code>0x80</code> WIF, a NEP-6 account with no <code>curve</code> field, or a raw 32-byte scalar handed over by a user.
+===Curve resolution===
+Curve resolution is the procedure for a key whose format does not state its curve: a 39-byte NEP-2 payload, a <code>0x80</code> WIF, a NEP-6 account with no <code>extra.curve</code>, or a raw 32-byte scalar handed over by a user.
 
 # If the format states a curve, use it. Do not try any other curve. If the address check fails, reject.
 # Otherwise derive the candidate account address on secp256k1 and on secp256r1, and compare each against the expected address if one is known.
@@ -126,69 +139,74 @@ Curve resolution is the procedure for a key whose format does not state its curv
 
 An implementation MUST NOT resolve an unstated curve by trying one curve and accepting the first whose 4-byte <code>addresshash</code> matches. See [[#Rationale|Rationale]].
 
-When an expected address is known, the comparison in step 2 is over the full address, not over the 4-byte <code>addresshash</code>. A wallet MUST reject a key for which both candidate addresses fail to match, and MUST reject a key for which the expected address is unreachable on either curve.
+When an expected address is known, the comparison in step 2 is over the full address, not over the 4-byte <code>addresshash</code>. An implementation MUST reject a key for which both candidate addresses fail to match, and MUST reject a key for which the expected address is unreachable on either curve.
 
-===What an implementation MUST NOT do==
+===What an implementation MUST NOT do===
 * MUST NOT infer a curve from a 33-byte compressed public key by attempting to decompress it on each curve. Given an x coordinate and the parity of y, whether the point lies on a given curve is close to a coin flip, so roughly half of all keys decompress successfully on both curves and the attempt proves nothing.
 * MUST NOT infer a curve from a private key. A 32-byte scalar is a valid private key on both curves.
 * MUST NOT infer a curve from a signature. A secp256r1 and a secp256k1 signature are both 64 bytes of <code>r ‖ s</code>.
-* MUST NOT change the length of the WIF payload or the meaning of its trailing byte.
-* MUST NOT change the NEP-2 key derivation, the salt, or the 39-byte layout.
+* MUST NOT change the length of the WIF payload or the meaning of its suffix byte.
+* MUST NOT change the NEP-2 key derivation, the salt, or the 39-byte form.
 
 ==Rationale==
-* '''A payload byte rather than a new NEP-2 version.''' The NEP-2 header <code>0x01 0x42 0xe0</code> is a fixed constant that every implementation checks, and a new header would make every existing key unreadable by every implementation that has not been updated, including keys in cold storage. Inserting one byte makes the payload 40 bytes long, which every existing implementation already rejects on the length check. Existing keys keep working, new keys state their curve, and the failure mode for an old reader is a clear format error rather than a silently wrong address.
+* '''A supplementing proposal rather than an amendment.''' NEP-2 and NEP-6 are Final. A final standard is not rewritten when a new requirement appears; a new proposal states the addition and leaves the existing text intact. That is also what makes the addition safe: an implementation that never hears of this proposal keeps reading every record and file exactly as it does today, and an implementation that adopts it reads everything it read before plus the extensions.
+* '''Why the NEP-2 extension is a payload byte and not a new object identifier.''' NEP-2 fixes the object identifier prefix <code>0x0142</code> and the flag byte <code>0xE0</code>, and every implementation checks both. Changing either would make every existing record unreadable by every implementation that has not been updated, including records in cold storage. Inserting one byte makes the payload 40 bytes long, which every existing implementation already rejects on the length check, and an implementation that predates this proposal has no rule that could make it misread the record. Existing records keep working, new records state their curve, and the failure mode for an old reader is a clear format error rather than a silently wrong address.
+* '''Why <code>extra</code> rather than a new account field.''' NEP-6 already gives an implementor a place to put data, and says so. Adding a top-level <code>curve</code> key to the account object would extend a Final schema even though JSON would tolerate it, and would leave the field outside the extension point the standard itself designates. Using <code>extra.curve</code> leaves NEP-6 untouched in every clause.
 * '''WIF gets a version byte rather than a payload byte.''' WIF already has a version byte whose only current value is <code>0x80</code>, and its trailing <code>0x01</code> is the compressed-point flag, which is a different axis and must not be overloaded. Using the version byte keeps the payload at 34 bytes, keeps the Base58 string the same length, and lets an implementation that predates this proposal reject a secp256k1 WIF by the version check.
-* '''Why the 4-byte <code>addresshash</code> is not a curve oracle.''' The NEP-2 payload's salt is 4 bytes of the double SHA-256 of the address. A private key exists for which the secp256r1 address and the secp256k1 address share the same 4 bytes; finding one takes about 2^32 trials of two scalar multiplications and four hashes, which is ordinary work for a GPU. A key such as that passes a 4-byte check on either curve, so an importer that tries one curve and accepts the first match can be made to import a secp256k1 key as a secp256r1 account, or the reverse, by an attacker who supplies the key. The check is a typo check. It is not, and was never, a curve discriminator.
-* '''Why the address cross-check is the actual defence.''' The cross-check compares full addresses, not 4 bytes. An attacker who wants a key to resolve to a chosen account must produce a collision in the full 160-bit script hash, which is not available. This is why the cross-check is required rather than recommended, and why it applies to every path that has an expected address, including the 40-byte form that already states its curve.
-* '''Why a stated curve is never second-guessed.''' If a 40-byte payload says secp256k1 and the address does not match, trying secp256r1 next would reintroduce exactly the trial-and-match behaviour the format is meant to remove, and would let a hostile key file steer the importer. A stated curve that does not verify is a corrupt key.
+* '''Why the 4-byte <code>addresshash</code> is not a curve oracle.''' The NEP-2 salt is 4 bytes of the double SHA-256 of the address. A private key exists for which the secp256r1 address and the secp256k1 address share the same 4 bytes; finding one takes about 2^32 trials of two scalar multiplications and four hashes, which is ordinary work for a GPU. A key such as that passes a 4-byte check on either curve, so an importer that tries one curve and accepts the first match can be made to import a secp256k1 key as a secp256r1 account, or the reverse, by an attacker who supplies the key. The check is a typo check. It is not, and was never, a curve discriminator.
+* '''Why the address cross-check is the actual defence.''' The cross-check compares full addresses, not 4 bytes. An attacker who wants a key to resolve to a chosen account must produce a collision in the full 160-bit script hash, which is not available. This is why the cross-check is required rather than recommended, and why it applies to every path that has an expected address, including the extended form that already states its curve.
+* '''Why a stated curve is never second-guessed.''' If an extended payload says secp256k1 and the address does not match, trying secp256r1 next would reintroduce exactly the trial-and-match behaviour the extension is meant to remove, and would let a hostile record steer the importer. A stated curve that does not verify is a corrupt record.
 * '''Why the default is no default.''' A wallet that silently assumes secp256r1 for an unstated key will derive the wrong address for every secp256k1 key it ever imports, and the user will not find out until funds are sent to an address they cannot spend from. Refusing to guess converts a silent loss into a question.
 * '''Why key format changes are not a hard fork.''' A key format is read and written by wallets and SDKs, never by a node during verification. A node sees a verification script and a witness. Nothing in this proposal is observable on chain, so no hard fork, no native method and no consensus parameter is involved.
 * '''Why no curve is inferred from a public key.''' A compressed point carries an x coordinate and the parity of y. For each curve independently the x coordinate is on the curve with probability close to one half, so about half of all real keys are valid points on both curves and the decompression succeeds on both, yielding two different points. The attempt is therefore uninformative about half the time, and an implementation that treats a successful decompression as proof of the curve will misidentify keys.
 
 ==Backwards Compatibility==
-This proposal is unpublished and changes no on-chain rule. The compatibility matrix, verified against the reference implementation's parsers:
+This proposal is unpublished and changes no on-chain rule and no clause of NEP-2 or NEP-6. The compatibility matrix, verified against the reference implementation's parsers:
 
 {| class="wikitable"
 |-
 ! Path
 ! Behaviour
 |-
-| Existing 39-byte NEP-2 read by a new implementation
-| Resolved by [[#Curve resolution|curve resolution]], then cross-checked against the account address. Unchanged key, unchanged address.
+| Existing 39-byte NEP-2 record read by an adopting implementation
+| Resolved by [[#Curve resolution|curve resolution]], then cross-checked against the account address. Unchanged record, unchanged address.
 |-
-| New 40-byte NEP-2 read by an old implementation
+| Existing 39-byte NEP-2 record read by a non-adopting implementation
+| Unchanged. Nothing in this proposal affects it.
+|-
+| New 40-byte extended record read by a non-adopting implementation
 | Rejected on the payload length check. A clear format error, not a wrong address.
 |-
-| Existing <code>0x80</code> WIF read by a new implementation
+| Existing <code>0x80</code> WIF read by an adopting implementation
 | secp256r1, unchanged.
 |-
-| New <code>0x88</code> WIF read by an old implementation
+| New <code>0x88</code> WIF read by a non-adopting implementation
 | Rejected on the version-byte check. A clear format error, not a wrong address.
 |-
-| Existing NEP-6 file read by a new implementation
-| No <code>curve</code> field, so resolution applies; the new address cross-check runs and passes for every honest file.
+| Existing NEP-6 file read by an adopting implementation
+| No <code>extra.curve</code>, so resolution applies; the new address cross-check runs and passes for every honest file.
 |-
-| New NEP-6 file read by an old implementation
-| The unknown <code>curve</code> field is ignored, and the old implementation reads the file as it does today. An old implementation therefore reads a secp256k1 account as secp256r1 and derives the wrong address; this is why an implementation that writes <code>curve</code> SHOULD also record the account's address, which the file already does, and why a secp256k1 account MUST NOT be handed to an implementation that predates this proposal.
+| New NEP-6 file read by a non-adopting implementation
+| A conforming NEP-6 file. The <code>extra</code> object is implementor data and is ignored, so the reader derives the secp256r1 address for a secp256k1 account. This is the one case that is not clean, and it is inherent to NEP-6's own extension point.
 |-
 | Raw 32-byte scalar
 | Unchanged and still ambiguous; a user supplying one MUST state the curve.
 |}
 
-The one case that is not clean is the last NEP-6 row: a JSON object with an added field is forward-compatible by construction, so an old reader cannot detect that it is misreading the file. The mitigation is the address cross-check, which an old implementation does not perform. This asymmetry is inherent to JSON and is stated here rather than hidden.
+The asymmetry in the last NEP-6 row is worth stating plainly rather than hiding. NEP-6 made <code>extra</code> ignorable by design, so a reader that predates this proposal cannot detect that it is misreading a secp256k1 account. The mitigations are: the file still carries the account's <code>address</code>, which a user can compare against what the wallet displays; a secp256k1 account SHOULD NOT be handed to an implementation that predates this proposal; and a wallet SHOULD warn when the displayed address does not match the file's <code>address</code> field, which is cheap and catches the mistake even in a non-adopting reader. No layout change can fix this within NEP-6's own design, which is why this proposal does not attempt one.
 
 ==Test Cases==
 Curve identifier tests MUST cover: <code>0x16</code> and <code>0x17</code> are accepted in key formats; <code>0x7A</code>, <code>0x7B</code>, <code>0x00</code> and every other value are rejected.
 
-NEP-2 tests MUST cover: a 39-byte payload still imports and yields the same address as before this proposal; a 40-byte payload with <code>curveId = 0x17</code> and the same salt and ciphertext as that 39-byte payload imports to the same private key and the same address; a 40-byte payload with <code>curveId = 0x16</code> derives the secp256k1 address; a 40-byte payload whose stated curve does not match the address is rejected and the implementation does not try the other curve; a payload of 38, 41 or any other length is rejected; a 40-byte payload with a reserved <code>curveId</code> is rejected; a 40-byte payload is never parsed as a 39-byte payload with a shifted salt.
+NEP-2 tests MUST cover: a 39-byte record still imports and yields the same address as before this proposal; a 40-byte extended record with <code>curveId = 0x17</code> and the same salt and ciphertext as that 39-byte record imports to the same private key and the same address; a 40-byte record with <code>curveId = 0x16</code> derives the secp256k1 address; a 40-byte record whose stated curve does not match the address is rejected and the implementation does not try the other curve; a payload of 38, 41 or any other length is rejected; a 40-byte record with a reserved <code>curveId</code> is rejected; a 40-byte record is never parsed as a 39-byte record with a shifted salt; a 39-byte record and a 40-byte record that differ only by the inserted byte decrypt to the same private key under the same passphrase.
 
 WIF tests MUST cover: a <code>0x80</code> WIF imports as secp256r1 exactly as before; an <code>0x88</code> WIF imports as secp256k1; a WIF with version byte <code>0xEF</code> is rejected; a WIF with any other version byte is rejected; a WIF whose last byte is not <code>0x01</code> is rejected; a WIF payload that is not 34 bytes is rejected; a WIF carrying a Bitcoin mainnet secp256k1 key is rejected rather than silently imported as a Neo secp256r1 account, or, if a wallet chooses to accept it, is imported with an explicit warning and the derived address is stated to the user.
 
-NEP-6 tests MUST cover: an account with <code>curve</code> set to each of the two values imports and the derived address equals the <code>address</code> field; an account with no <code>curve</code> field resolves and cross-checks; an account whose <code>address</code> field disagrees with the key on the stated curve is rejected; an account whose <code>address</code> field disagrees with the key on both curves is rejected; an account with an unrecognized <code>curve</code> value is rejected rather than ignored; an account with <code>curve</code> set to a Keccak-256 variant name is rejected.
+NEP-6 tests MUST cover: an account with <code>extra.curve</code> set to each of the two values imports and the derived address equals the <code>address</code> field; an account with no <code>extra.curve</code> resolves and cross-checks; an account whose <code>address</code> field disagrees with the key on the stated curve is rejected; an account whose <code>address</code> field disagrees with the key on both curves is rejected; an account with an unrecognized <code>extra.curve</code> value is rejected rather than ignored; an account with <code>extra.curve</code> set to a Keccak-256 variant name is rejected; an account carrying <code>extra.curve</code> is a valid NEP-6 file and every field of the NEP-6 account schema is unchanged.
 
 Curve resolution tests MUST cover: an unstated curve with no known expected address is not defaulted to either curve; an unstated curve with a known expected address resolves to the curve that matches and rejects when neither matches; a key that passes the 4-byte <code>addresshash</code> check on both curves is resolved by the full-address comparison, and an implementation MUST NOT accept the first curve whose 4 bytes match. A constructed double-matching key MUST be part of this test, not merely argued: the test generates a private key whose secp256r1 and secp256k1 addresses share their first four double-SHA-256 bytes, and asserts that the importer does not return the wrong account.
 
 Public-key inference tests MUST cover: a compressed public key that decompresses on both curves is not used to infer the curve, and an implementation MUST reject an attempt to infer it.
 
 ==Implementation==
-None. No build contains the 40-byte NEP-2 payload, the <code>0x88</code> WIF version byte, the NEP-6 <code>curve</code> field, the address cross-check or the resolution procedure.
+None. No build contains the 40-byte extended NEP-2 payload, the <code>0x88</code> WIF version byte, the NEP-6 <code>extra.curve</code> value, the address cross-check or the resolution procedure.
