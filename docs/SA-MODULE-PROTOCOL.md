@@ -180,7 +180,7 @@ the binding requirements are auditable against this list):
 | P256Validator | raw P-256 `r‖s` (64 bytes) against the instance's configured key |
 | PQValidator (planned; does not exist in any build yet, see `docs/proposals/SMARTACCOUNT-POST-QUANTUM.md`) | fixed byte layout `keyIndex(1) ‖ signature` (96 or 3309 bytes) against the key stored under `keyIndex`; the scheme id comes from the slot record, not from the blob |
 | DelegatedIdentityValidator | configured P-256 signer signature + identity commitment |
-| built-in (validatorId = 0) | one canonical P-256 custody script and its signature over the operation digest |
+| built-in (validatorId = 0) | one canonical P-256 custody script (40 bytes: `PUSHDATA1 33 <public key> SYSCALL System.Crypto.CheckSig`) and its signature over the operation digest. The core decodes that 33-byte public key as secp256r1, **so the built-in route is not an entry point for any ECDSA curve: a secp256k1 custody script is not recognized by it and must go through an installed validator instance** |
 
 Threshold routing: a threshold policy is a validator instance whose module owns
 the member roster and quorum. During validation the core calls that instance
@@ -683,6 +683,9 @@ with P-256), otherwise `validateUserOp` of the installed validator instance. An
 invalid signature therefore passes the witness check and is rejected at
 execution: the transaction faults, nothing changes, and the fee is still
 burned. Relayers should simulate first.
+The built-in route accepts only the 40-byte shape `Helper.IsSignatureContract`
+recognizes and decodes its 33-byte public key as `ECCurve.Secp256r1`, so a
+secp256k1 custody cannot take `validatorId = 0`.
 
 The core sets no gas limit of its own. There is no per-call budget, no aggregate
 limit, no `System.Contract.CallWithGasLimit` and no `MinimumRequiredFee`. The declared `SystemFee` is the only limit, and Neo burns it in

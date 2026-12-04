@@ -159,7 +159,7 @@ validator 签名格式**必须**在其自身 DTO 内、或通过哈希上述核�
 | P256Validator | 裸 P-256 `r‖s`（64 字节），对实例配置密钥 |
 | PQValidator（计划中；尚不存在于任何构建，见 `docs/proposals/SMARTACCOUNT-POST-QUANTUM.zh-CN.md`） | 固定字节布局 `keyIndex(1) ‖ signature`（96 或 3309 字节），对按 `keyIndex` 存储的密钥；算法编号由槽位记录给出，不在 blob 里 |
 | DelegatedIdentityValidator | 配置 P-256 signer 签名 + 身份承诺 |
-| 内建（validatorId = 0） | 一份规范的 P-256 托管脚本及其对操作摘要的签名 |
+| 内建（validatorId = 0） | 一份规范的 P-256 托管脚本（40 字节 `PUSHDATA1 33 <公钥> SYSCALL System.Crypto.CheckSig`）及其对操作摘要的签名。核心按 secp256r1 解码那 33 字节公钥，**因此内建路由不是「任意 ECDSA 曲线」的入口：secp256k1 托管脚本不被它识别，必须走已安装的 validator 实例** |
 
 阈值路由：`validatorId` 指向阈值政策时，核心在自身调度下逐个直接调用
 成员 validator，批准收据保存在核心调用局部状态；`postCheck` 阶段仅对验证阶段
@@ -514,6 +514,8 @@ SigningModule 拥有消息主体集合与阈值；ThresholdPolicyModule 拥有�
 授权只发生一次，在 `executeUserOp` 内：`validatorId = 0` 走内置签名（对域分隔的 canonical 操作做一次
 SHA-256，用 P-256 验签），否则调用已安装 validator 实例的 `validateUserOp`。因此签名无效的交易能通过
 witness 检查，却在执行时被拒：交易 FAULT，状态不变，手续费照付。中继方应先模拟。
+内建路由只接受 `Helper.IsSignatureContract` 的 40 字节形状，并按 `ECCurve.Secp256r1` 解码其中那 33 字节公钥，
+所以 secp256k1 托管不能走 `validatorId = 0`。
 
 核心自身不设 gas 上限：没有逐调用预算、没有聚合上限、没有 `System.Contract.CallWithGasLimit`， 也没有 `MinimumRequiredFee`。声明的 `SystemFee` 是唯一上限，Neo 全额燃烧。
 钱包按模拟消耗申报。

@@ -44,6 +44,8 @@ The scheme identifier is one byte. The registry is closed; an identifier is neve
 |}
 <code>0x00</code> and <code>0x03</code>-<code>0xFF</code> are invalid. The key and signature byte encodings are those of the pqov reference implementation for UOV-Is-pkc and of FIPS 204 for ML-DSA-65.
 
+The scheme identifier is a separate namespace from <code>NamedCurveHash</code> and from the curve identifier used in wallet key formats. <code>0x01</code> and <code>0x02</code> here select a post-quantum algorithm; 22 and 23 there select an ECDSA curve. An implementation MUST NOT pass a <code>schemeId</code> where a <code>NamedCurveHash</code> is expected, or the reverse.
+
 ===Methods===
 Five <code>[ContractMethod]</code>s are added to <code>CryptoLib</code>. The parameter order of the verify methods follows the existing <code>verifyWithEd25519</code>.
 <pre>

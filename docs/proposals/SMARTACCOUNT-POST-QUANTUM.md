@@ -28,7 +28,7 @@ SA-MODULE-PROTOCOL.
 
 | Term | Meaning |
 |---|---|
-| `schemeId` | The algorithm identifier, 1 byte. `0x01` = UOV-Is-pkc, `0x02` = ML-DSA-65; `0x00` and `0x03`–`0xFF` are invalid. It is an attribute of the **key**, not of the entry point: the same key carries the same identifier whether it is used for consensus, custody, a guardian or a validator slot |
+| `schemeId` | The algorithm identifier, 1 byte. `0x01` = UOV-Is-pkc, `0x02` = ML-DSA-65; `0x00` and `0x03`–`0xFF` are invalid. It is an attribute of the **key**, not of the entry point: the same key carries the same identifier whether it is used for consensus, custody, a guardian or a validator slot. It is a **separate namespace from `NamedCurveHash` and from the curve identifier used in wallet key formats, and the two MUST NOT be interchanged**: `0x01`/`0x02` here select a post-quantum algorithm, 22/23 there select an ECDSA curve |
 | `keyHash` | `SHA-256(U8(schemeId) ‖ publicKey)`, 32 bytes. Scripts and slots carry only this, never the key |
 | Public-key registry | The table in `CryptoLib` storage that holds public keys by `keyHash`: key `0x01 ‖ keyHash`, value `U8(schemeId) ‖ publicKey`. Append-only, anyone may register |
 | blob v1 | The module-defined encoding of the operation signature field (operation field 11): `keyIndex(1) ‖ signature(n)`. The core treats it as opaque bytes. The scheme is not in the blob: the module reads `schemeId` from the slot record it looks up by `keyIndex` |
@@ -634,6 +634,13 @@ announcement".
 * A new post-quantum address needs its key registered first (one transaction, about 66 KB); the address is derived offline
   from the script template and the key hash.
 * The hybrid "P-256 AND PQ" provides no post-quantum security; it gives users and wallets time to adapt.
+* **There is no standard storage format for a post-quantum private key.** The NEP-2 payload is exactly 32 bytes of
+  encrypted key material, and the NEP-6 `key` field is, by NEP-6's own wording, in NEP-2 format; **neither defines any
+  meaning for a post-quantum key** — the `addresshash` salt is undefined for a post-quantum address, and 32 bytes is
+  not a UOV-Is-pkc or ML-DSA-65 private key. Even where an algorithm can rebuild a private key from a 32-byte seed,
+  NEP-2 states no seed-to-key derivation and no place for the algorithm identifier. The curve-identification proposal
+  for wallet key formats covers ECDSA keys only and **does not cover post-quantum keys**. A wallet needs its own
+  post-quantum private key format carrying `schemeId`; this proposal does not define one. See item 17 of the work list.
 
 ## Complexity
 
@@ -670,6 +677,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | 14 | PQ variant of message signing (`SigningModule`) | modules | 2 |
 | 15 | FN-DSA registry row (once FIPS 206 is final); ACVP vectors | core, modules | 0-2 |
 | 16 | Relation between a custody address and the rekey registry (specified, **guard not implemented**): `resetAccount` (and the governed custody rotation of item 13, if adopted) must refuse a custody address whose `getRekey` returns kind=1 (pending or effective), so an account cannot lose its only management entry; a wallet must warn when a rekey is started for an address in use as custody; the order is rotate custody first, rekey the old custody address afterwards. Specified in section 3.8 of the rekey registry specification. `ResetAccount` in `SmartAccount.Modules.cs` currently only calls `RequireAuthorityAddress` and never reads `getRekey`, so the guard and its test still have to be added | core, docs | 3 |
+| 17 | Storage and backup format for a post-quantum private key: the NEP-2 payload is exactly 32 bytes and the NEP-6 `key` field is, by NEP-6's own wording, in NEP-2 format, so neither defines a meaning for a post-quantum key; the curve-identification proposal for wallet key formats covers ECDSA keys only. A separate proposal is needed for the post-quantum private key format: `schemeId`, the source of the salt, and the seed-to-key derivation | wallets / a new NEP | 4 |
 
 ## Comparison with other chains (updated 2026-12-04)
 

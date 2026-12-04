@@ -31,6 +31,8 @@ Neo N3 今天验证的每一个签名都依赖离散对数假设：账户见证�
 
 `0x00` 与 `0x03`–`0xFF` 无效。公钥与签名的字节编码：UOV-Is-pkc 用 pqov 参考实现的编码，ML-DSA-65 用 FIPS 204 的编码。
 
+算法标识与 `NamedCurveHash`、以及钱包密钥格式里的曲线标识是**两个独立的命名空间**。这里的 `0x01` 与 `0x02` 选后量子算法；那里的 22 与 23 选 ECDSA 曲线。实现**不得**把 `schemeId` 传给期望 `NamedCurveHash` 的地方，也不得反向传递。
+
 ### 方法
 
 `CryptoLib` 新增五个 `[ContractMethod]`，验签方法的参数顺序沿用现有的 `verifyWithEd25519`：
