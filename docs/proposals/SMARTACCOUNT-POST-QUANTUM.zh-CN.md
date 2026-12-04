@@ -57,6 +57,14 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 
 范围之外：状态与交易哈希（已是哈希类）、BLS12-381 原生合约（不抗量子，SA 未使用）。
 
+**登记表的状态膨胀边界。** 登记表只增不删且任何人都可以登记，所以它是一个开放的状态写入面：每一把
+UOV-Is-pkc 公钥永久占用约 66 KB 状态。边界由三条既有规则给出，不需要新机制：单笔交易上限
+`Transaction.MaxTransactionSize` = 102,400 字节，一把公钥 66,576 字节，所以一笔交易至多登记一把；
+登记要付的存储价格按字节计（`engine.StoragePrice`，由核心在发布时与其它原生方法一起设定），所以膨胀
+是付费的而不是免费的；条目不可删除只影响已经引用它的地址，攻击者写入的条目不会被任何账户引用，
+因此不改变任何判定。实现侧应当按字节计存储价格，不要给 `registerPqKey` 定价为与公钥长度无关的常数，
+否则这把登记就成了一条廉价的状态写入通道。
+
 ## 复杂度事实
 
 **定价不在本设计范围。** 执行费系数、各原语价格、见证共用的验证上限（`Helper.MaxVerificationGas`）与存储价格
@@ -157,11 +165,12 @@ accountId、`validatorId`、`credentialGeneration`、`authorityEpoch`、`configu
 
 | 叶子 | 传给验签原语的消息 | 平台是否再哈希 | 实际被签的字节 |
 |---|---|---|---|
-| P-256（`P256Validator`） | `preimage`（独立路由是操作原像，策略下是 80 字节 `memberPreimage`） | **是**：`verifyWithECDsa(..., secp256r1SHA256)` 对 `message` 做一次 SHA-256，且没有平台入口验证原始摘要 | `SHA256(preimage)` |
-| 后量子（`PQValidator`） | 32 字节摘要 `D` 或 `D_i` | **否**：纯模式，消息原样进入算法 | `D` 或 `D_i` 本身 |
+| P-256（`P256Validator`） | 32 字节摘要 `D`（独立路由）或 `D_i`（策略下）——`ValidatorPayload.SigningDigest` 两条路都返回摘要，独立路由直接返回 `operationDigest` | **是**：`verifyWithECDsa(..., secp256r1SHA256)` 对 `message` 做一次 SHA-256，且没有平台入口验证原始摘要 | `SHA256(D)` 或 `SHA256(D_i)` |
+| 后量子（`PQValidator`） | 同一个 32 字节摘要 `D` 或 `D_i` | **否**：纯模式，消息原样进入算法 | `D` 或 `D_i` 本身 |
 
-所以后量子签名者签的 32 字节，等于 P-256 签名者所签 preimage 的 SHA-256——两者覆盖同一份语义内容，
-但**签名输入不同**。`ValidatorPayload.cs` 的注释已经写明 P-256 侧「never pass a digest here」：把 32 字节摘要
+所以两个叶子**交给验签原语的是同一串 32 字节**，差别只在平台对 P-256 那一条再哈希一次：后量子签名者签的
+32 字节，等于 P-256 签名者所签的 `SHA256(同一摘要)`——两者覆盖同一份语义内容，但**签名输入不同**。
+`ValidatorPayload.cs` 的注释已经写明 P-256 侧「never pass a digest here」：把 32 字节摘要
 交给 P-256 入口会被二次哈希、拒绝每一个真实签名（有负向向量锁定）。后量子侧反过来：不能把 preimage 交给
 `pqVerifyByKeyHash`，因为纯模式不会再哈希，签名者签的是摘要。混合策略里同一个成员摘要会走出两条不同的
 签名输入，钱包必须按叶子的 `schemeId` 分别构造，不能共用一段待签数据。

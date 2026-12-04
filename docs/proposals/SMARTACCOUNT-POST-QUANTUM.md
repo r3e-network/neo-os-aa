@@ -71,6 +71,16 @@ can be used at either entry point.
 Out of scope: state and transaction hashing (already hash-based), the BLS12-381 native contract
 (not post-quantum, unused by SA).
 
+**The registry's state-bloat boundary.** The registry is append-only and anyone may register, so it is an open
+state-write surface: every UOV-Is-pkc public key occupies about 66 KB of state permanently. Three existing
+rules bound it, and no new mechanism is needed. A transaction is capped at
+`Transaction.MaxTransactionSize` = 102,400 bytes and one key is 66,576 bytes, so one transaction registers at
+most one key. Registration pays the storage price per byte (`engine.StoragePrice`, fixed by the core at
+release together with the other native methods), so growth is paid for rather than free. An entry that cannot
+be deleted only affects addresses that already reference it, and an entry an attacker writes is referenced by
+no account, so it changes no decision. The implementation should price `registerPqKey` per byte and must not
+give it a flat price independent of the key length, or registration becomes a cheap state-write channel.
+
 ## Facts about complexity
 
 **Pricing is out of scope for this design.** The execution fee factor, the price of each primitive, the verification
@@ -194,16 +204,17 @@ bytes, because the platform hashes differently:
 
 | Leaf | Message handed to the verify primitive | Does the platform hash again | Bytes actually signed |
 |---|---|---|---|
-| P-256 (`P256Validator`) | the `preimage` (the operation preimage on a standalone route, the 80-byte `memberPreimage` under a policy) | **yes**: `verifyWithECDsa(..., secp256r1SHA256)` applies one SHA-256 to `message`, and no platform entry verifies a raw digest | `SHA256(preimage)` |
-| Post-quantum (`PQValidator`) | the 32-byte digest `D` or `D_i` | **no**: pure mode, the message enters the algorithm as is | `D` or `D_i` itself |
+| P-256 (`P256Validator`) | the 32-byte digest `D` (standalone route) or `D_i` (under a policy) — `ValidatorPayload.SigningDigest` returns a digest on both routes, returning `operationDigest` unchanged on the standalone one | **yes**: `verifyWithECDsa(..., secp256r1SHA256)` applies one SHA-256 to `message`, and no platform entry verifies a raw digest | `SHA256(D)` or `SHA256(D_i)` |
+| Post-quantum (`PQValidator`) | the same 32-byte digest `D` or `D_i` | **no**: pure mode, the message enters the algorithm as is | `D` or `D_i` itself |
 
-So the 32 bytes a post-quantum signer signs equal the SHA-256 of the preimage a P-256 signer signs — both cover the
-same semantic content, but **the signing input differs**. `ValidatorPayload.cs` already states for the P-256 side
-"never pass a digest here": handing a 32-byte digest to the P-256 entry hashes it a second time and rejects every
-genuine signature (locked by a negative vector). The post-quantum side is the mirror image: do not hand a preimage
-to `pqVerifyByKeyHash`, because pure mode does not hash and the signer signed the digest. Under a hybrid policy one
-member digest therefore produces two different signing inputs, and the wallet must build them per leaf `schemeId`
-rather than sharing one buffer.
+So both leaves **hand the verify primitive the same 32 bytes**, and the difference is only that the platform hashes
+once more on the P-256 path: the 32 bytes a post-quantum signer signs equal `SHA256(that same digest)` as signed by a
+P-256 signer — both cover the same semantic content, but **the signing input differs**. `ValidatorPayload.cs` already
+states for the P-256 side "never pass a digest here": handing a 32-byte digest to the P-256 entry hashes it a second
+time and rejects every genuine signature (locked by a negative vector). The post-quantum side is the mirror image: do
+not hand a preimage to `pqVerifyByKeyHash`, because pure mode does not hash and the signer signed the digest. Under a
+hybrid policy one member digest therefore produces two different signing inputs, and the wallet must build them per
+leaf `schemeId` rather than sharing one buffer.
 
 **Composite envelope.** On a threshold route the signature field is the existing
 member list `[[memberModuleId, blob], ...]` (strictly ascending member ids, 1-10

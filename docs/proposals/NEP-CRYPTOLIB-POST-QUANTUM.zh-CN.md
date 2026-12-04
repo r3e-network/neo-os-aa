@@ -45,7 +45,7 @@ getPqKey(keyHash: ByteString) -> Array
 
 两个验签方法的一致性规则：
 
-* 对 `message` 纯模式验签：方法内部按算法对 `message` 做哈希。没有预哈希变体，也没有上下文串参数。
+* 对 `message` 纯模式验签：只做算法自身的内部哈希，**不得在验签前再对 `message` 哈希一次**。调用方传入的必须就是签名者所签的那串字节；后量子签名者签的是 32 字节摘要本身，再哈希一次会让每一个真实签名都被拒绝。没有预哈希变体，也没有上下文串参数。
 * 严格长度：公钥或签名长度不符时方法必须返回 `false`，不得因输入形状 fault。`message` 可以为空，只受引擎条目大小上限约束。
 * 验签是确定性的，与重算签名的比较是常量时间的，方法不写状态。
 * 任何合约、任何验证脚本都可以调用这两个方法（`System.Contract.Call`）。不新增 `ApplicationEngine` 互操作服务或 syscall 编号。验证脚本的上下文是 `CallFlags.ReadOnly`，而 `CallContractInternal` 会把请求的 flags 与调用方上下文求交集，所以见证脚本模板请求 `CallFlags.ReadOnly`，绝不请求 `CallFlags.None`：走 `System.Storage.Get` 的登记表读取需要 `ReadStates`，在 `None` 下会 fault。实现不得依赖调用方传 `None`。
@@ -114,7 +114,7 @@ verification  PUSHDATA <keyHash>                            ; PUSHDATA1，32 字
 
 ## 测试用例
 
-PQValidator 叶子必须对着 P-256 叶子的签名输入做测试，因为两者不同：平台的 P-256 入口对 `message` 做一次哈希，所以 P-256 签名者签的是 `SHA256(preimage)`；而这两个方法是纯模式，后量子签名者签的就是 32 字节摘要本身。因此必须有测试确认：把 32 字节摘要交给 P-256 入口会被拒绝（已发布的负向向量），把 preimage 交给 `pqVerifyByKeyHash` 也会被拒绝，这样两侧都不会被接到对方的输入上。
+PQValidator 叶子必须对着 P-256 叶子的签名输入做测试，因为两者不同：两个叶子交给验签原语的是同一个 32 字节摘要，但平台的 P-256 入口对 `message` 再做一次哈希，所以 P-256 签名者签的是 `SHA256(摘要)`；而这两个方法是纯模式，后量子签名者签的就是 32 字节摘要本身。因此必须有测试确认：把 32 字节摘要交给 P-256 入口会被拒绝（已发布的负向向量），把 preimage 交给 `pqVerifyByKeyHash` 也会被拒绝，这样两侧都不会被接到对方的输入上。
 
 核心单元测试必须覆盖 UOV-Is-pkc 的 pqov 已知答案向量与 ML-DSA-65 的 NIST ACVP 向量（纯模式），包括：有效签名返回 `true`；翻转签名一位返回 `false`；错误消息返回 `false`；公钥或签名长度不等于严格长度返回 `false`；硬分叉标志之前两个方法 fault、之后成功；两个方法的价格与核心发布时确定的值一致。
 
