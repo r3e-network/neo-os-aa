@@ -37,7 +37,7 @@ Shor's algorithm breaks every elliptic-curve signature, so P-256, custody keys a
 
 SA authenticates a principal in four places: user operations, the custody witness, governance proposers and recovery guardians. The last column of the table shows each path after the scheme: user operations go through the PQ validator module; the other three all use a PQ signature script.
 
-Three things are out of scope: the dBFT validator multisig is a platform matter, and it leans to UOV-Is-pkc as well; state hashing is already hash-based, and SA does not use BLS12-381.
+The key point: consensus and accounts are not two designs but one account system. There is a single address scheme on chain, one public-key registry, one set of schemeId values and one batch of verify primitives; a validator is one kind of account in that system, and a consensus signature is one of its uses. The committee cache holds the 32-byte keyHash and header verification reads that same registry, so once a validator's consensus key is registered, the same keyHash can sign block headers and also serve as an account's custody or guardian key. The registry is therefore on the consensus verdict path and must stay append-only, while authority remains with the committee cache and NextConsensus: registering a key grants nothing.
 
 ### Page 4 · Complexity (about 90 s)
 
@@ -310,7 +310,7 @@ A: Whether a rekeyed address can still be a custody address depends on the targe
 
 **Q: What about dBFT consensus?**
 
-A: Out of scope, but aligned: block headers and the dBFT validator multisig are a Neo platform decision, currently leaning to UOV-Is-pkc as well (see the consensus roadmap), listed as milestone M4; the SA scheme covers the four authentication paths at the account layer. The two scheme registries are closed separately, and a key cannot be used across entry points.
+A: Not two designs, one account system. There is a single public-key registry on chain, one set of schemeId values and one batch of verify primitives: a validator is one kind of account in that system, and a consensus signature is one of its uses. The committee cache holds the 32-byte keyHash and header verification reads that same registry, so once a validator's consensus key is registered, the same keyHash can sign block headers and also serve as an account's custody or guardian key. The registry is therefore on the consensus verdict path and must stay append-only; authority remains with the committee cache and NextConsensus, and registering a key grants nothing. The algorithm choice is one decision as well: consensus and accounts use the same schemeId values, both entry points take the same exit path when the algorithm changes, and the core needs one hardfork only. The protocol and core side is section 11.1 of the consensus roadmap.
 
 **Q: Where can we go now?**
 
