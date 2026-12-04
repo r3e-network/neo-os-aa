@@ -20,6 +20,11 @@
 > `HF_PostQuantum`, is opt-in, and is shared with stage 3 of the consensus roadmap; the exit path for UOV-Is-pkc not being
 > standardized is in "Risk and exit path"; the relation between the rekey registry and a custody address is settled
 > (work-list item 16, specified in section 3.8 of the rekey registry specification).
+> Audited again on 2026-12-04 (evening) against the core sources, correcting this note and every product built from it:/n> the gap between `MaxStorageValueSize` and a UOV-Is-pkc public key is 1,041 bytes ("41" had dropped the "1,0"); a module
+> slot keeps a 32-byte key hash, the 33-byte object being the slot record; two sentences of "Assessment" still put
+> `schemeId` in the blob; the hybrid roster names one of two threshold-eligible P-256 modules; the rekey boundary for
+> consensus addresses is drawn by scope, not by a registration rule (the rekey specification and the reference
+> implementation have no such rule); `registerPqKey` declares the call flags its event needs.
 
 ## Terms
 
@@ -36,7 +41,7 @@ SA-MODULE-PROTOCOL.
 | PQ signature script | One **verification script** per key (not a deployed contract). It embeds the `keyHash`, builds the signed message itself and calls `pqVerifyByKeyHash`; the address is the hash of this script |
 | Validator-only account | An account whose custody is a PQ signature script. `IsSignatureContract` is false, the built-in route (validator 0) refuses it, and every operation takes a validator route |
 | Mandatory validator | Action 7 `[7, validatorId, true]` makes one validator instance the account's only route. With it set, neither the built-in route nor any other standalone route applies |
-| Hybrid policy | A threshold policy whose roster is `[MultiSigValidator(P-256), PQValidator]`. Quorum 2 = AND (both signatures), quorum 1 = OR (either) |
+| Hybrid policy | A threshold policy whose roster is `[MultiSigValidator(P-256), PQValidator]`; a `P256Validator` instance fills the P-256 seat equally, both modules being threshold-eligible. Quorum 2 = AND (both signatures), quorum 1 = OR (either) |
 | Rekey registry | The `ContractManagement` record that says "this address's witness is decided by a target instead". **Not the same thing as the public-key registry**: it changes who decides, and it does not apply to consensus addresses; the public-key registry only supplies key bytes |
 
 ## Goal and threat model
@@ -94,7 +99,7 @@ size) are consensus rules, not prices.
 | `CryptoLib.sha256` on 32 bytes, called from NeoVM, against `System.Crypto.CheckSig` (P-256) | one hash call is about two P-256 verifications (measured ratio) | hashing in a contract is on the same order of work as verifying |
 | `Helper.MaxVerificationGas` | one budget shared by all witnesses of a transaction | platform parameter; the design does not depend on its value |
 | `Witness.MaxInvocationScript`, `Witness.MaxVerificationScript` | 1024 bytes each | the 3309-byte ML-DSA-65 signature does not fit the invocation script; the 96-byte UOV-Is-pkc signature does, so the witness capacity needs no change |
-| `ApplicationEngine.MaxStorageValueSize` | 65,535 bytes | 41 bytes short of a UOV-Is-pkc public key: a contract cannot store the key in one value, so keys live in the native contract's storage (the key registry) |
+| `ApplicationEngine.MaxStorageValueSize` | 65,535 bytes | 1,041 bytes short of a UOV-Is-pkc public key: a contract cannot store the key in one value, so keys live in the native contract's storage (the key registry) |
 | `Transaction.MaxTransactionSize` | 102400 bytes | the largest transaction a node handles is unchanged |
 | Network fee per byte, storage price | platform parameters | out of scope; the byte counts are under "Complexity" |
 
@@ -284,7 +289,7 @@ Configuration commands (`configData` is one of them):
 
 * `["addKey", keyIndex, schemeId, publicKey]` - `keyIndex` 0-15, `schemeId` 1 or
   2, `publicKey` exactly 66,576 or 1952 bytes for the scheme. The module calls `registerPqKey` to put the key in the
-  native key registry and keeps only the 33-byte `keyHash` in the slot; an occupied slot is
+  native key registry and keeps only the 32-byte `keyHash` in the slot (the slot record is 33 bytes: the scheme id and the hash); an occupied slot is
   refused (`SA_OPERATION_MALFORMED`).
 * `["revokeKey", keyIndex]` - clears the slot; the last live key cannot be
   revoked this way (`SA_OPERATION_MALFORMED`). The core's `revokeModuleCredentials`
@@ -364,7 +369,7 @@ that is not derived from the script template alone).
 **Hybrid policy** - the existing `ThresholdPolicyModule` with the roster
 `[MultiSigValidator instance (P-256 key), PQValidator instance]`, weights 1 and
 1. Quorum 2 is an AND (both signatures required); quorum 1 is an OR (either
-key). Both leaves satisfy the core's member rules (validator instance,
+key). A `P256Validator` instance fills the P-256 seat equally; both modules are threshold-eligible, and the Layer-1 table names that one. Both leaves satisfy the core's member rules (validator instance,
 `thresholdMemberEligible`, not a composite layer), so nothing changes in the
 module or the core. An AND holds only when the policy is the single route: the
 same governed batch sets the policy instance as the account's required validator
@@ -541,9 +546,11 @@ the SA contract and its specification stay untouched.
 
 **Boundaries that must be written into the specification.**
 
-- Transactions only. Block header consensus addresses go through the same verification function, so the **rekey registry**
-  must not accept consensus addresses and header verification must not consult it: a rekey changes which subject decides
-  an address's witness, and for a consensus address that subject must always remain the committee. This boundary belongs
+- Transactions only. Block header consensus addresses go through the same verification function, and header verification
+  never consults the rekey registry: a rekey changes which subject decides an address's witness, and for a consensus address
+  that subject must always remain the committee. The boundary is drawn by scope, not by a rule at registration: the rekey
+  specification has no "refuse a consensus address" clause and the reference implementation has no such check, because
+  the committee changes every epoch and cannot be identified reliably when a record is written. This boundary belongs
   to the rekey registry; the **post-quantum key registry has no such limit**, it only supplies key bytes and changes no
   address's deciding subject.
 - Code that bypasses `CheckWitness` and calls `CheckSig` on a hard-coded public key is unaffected; validator candidates
@@ -569,8 +576,8 @@ Conclusion: adopted. Precedent is ample (BNB phase 2, Algorand rekey, Ethereum E
 ### Which algorithm for ordinary users (multi-algorithm support)
 
 **The algorithm is chosen per account; the platform does not fix it for the user.** Each account installs its own
-validator module, keys are registered per slot with a scheme id, and the signature carries the same id, which the module
-dispatches on. One account can hold a UOV-Is-pkc key in one slot and an ML-DSA-65 key in another, and the existing
+validator module, and keys are registered per slot with a scheme id, which the module reads from the slot
+record and dispatches on; the signature itself carries only the slot index. One account can hold a UOV-Is-pkc key in one slot and an ML-DSA-65 key in another, and the existing
 threshold policy module can combine two signatures as an AND or an OR. The boundary is the core: verify primitives exist
 only in `CryptoLib`, so adding a family means every node upgrades, which is a hardfork. Once a primitive is in the core,
 changing algorithm is a module and wallet matter: deploy a validator module with a new code hash, or have the wallet pick
@@ -594,7 +601,7 @@ the consensus roadmap), **ML-DSA-65 as the backup family**, both primitives ente
 | SLH-DSA-SHA2-128s (FIPS 205) | 1 | 32 | 7,856 | Not registered: the backup already has a different security assumption in ML-DSA-65, and this signature is the longest |
 
 **One registry, one set of `schemeId` values, one batch of primitives, and a key usable at either entry point.** The
-`schemeId` in the account-side blob and the `keyHash` in the consensus-side committee cache point at the same key
+`schemeId` in the account-side slot record and the `keyHash` in the consensus-side committee cache point at the same key
 registry in `CryptoLib` and dispatch on the same ids to the same primitives. A validator's consensus key, once
 registered, can sign block headers and also serve as an account's custody key, guardian key or validator-slot key: the
 key is a property of the account, not of the entry point.
@@ -654,7 +661,7 @@ how much more state it stores. Prices are set by the platform and are out of sco
 | hybrid P-256 + UOV-Is-pkc operation | one native verification + one P-256 verification | 177-byte field (measured) | 8192-byte signature field |
 | hybrid UOV-Is-pkc + ML-DSA-65 operation | two native verifications | 3,425-byte field (measured) | both post-quantum families can sign one operation; at most two ML-DSA-65 members (three overflows 8192) |
 | UOV-Is-pkc witness (custody, guardian, authority, sender) | one registry lookup + one native verification + one contract call | 206 bytes of script (verification 108, invocation 98; 208 serialized) | under the current 1024-byte limit; no widening |
-| key registration, once per key | one SHA-256 | 66,576-byte key into the registry (1952 bytes for ML-DSA-65) | permanent; a module slot keeps a 33-byte hash |
+| key registration, once per key | one SHA-256 | 66,576-byte key into the registry (1952 bytes for ML-DSA-65) | permanent; a module slot keeps a 33-byte record (1 byte of scheme id and the 32-byte key hash) |
 | hash-based emergency bridge | at least 500 hash calls per verification | - | validator route only |
 
 ## What is missing (the complete work list)

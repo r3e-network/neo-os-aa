@@ -124,7 +124,7 @@ verification work was measured with the local probe on the core build this branc
 | `Helper.MaxVerificationGas` | one budget shared by all witnesses of a transaction | platform parameter; the design does not depend on its value |
 | Witness invocation / verification script | 1024 / 1024 bytes | the 96-byte UOV-Is-pkc signature fits; the 3309-byte ML-DSA-65 signature does not |
 | Transaction size limit | 102400 bytes | the largest transaction a node handles is unchanged |
-| Contract storage value | 65,535 bytes | 41 bytes short of a UOV-Is-pkc public key: keys can only live in the native registry |
+| Contract storage value | 65,535 bytes | 1,041 bytes short of a UOV-Is-pkc public key: keys can only live in the native registry |
 | Signature field / operation | 8192 / 16384 bytes | both UOV-Is-pkc and ML-DSA-65 objects fit |
 
 A hash-based signature needs at least 500 hash calls with the shortest practical Winternitz parameter, about a thousand

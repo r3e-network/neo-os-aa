@@ -55,7 +55,7 @@ getPqKey(keyHash: ByteString) -> Array
 登记表的规则：
 
 * `keyHash = SHA-256(U8(schemeId) ‖ publicKey)`，32 字节。把标识一起哈希，一把密钥就不会被当成另一个算法的密钥查到。
-* `registerPqKey`：`schemeId` 必须是 `0x01` 或 `0x02`，`publicKey` 必须与算法严格等长，否则方法必须 fault。它把 `U8(schemeId) ‖ publicKey` 存到 `CryptoLib` 的存储键 `0x01 ‖ keyHash` 下，返回 `keyHash`。条目已存在时必须返回同一个 `keyHash`，不写任何东西。任何账户都可以登记。发事件 `PQKeyRegistered(schemeId, keyHash)`；事件里不得含公钥字节。该方法写状态，因此**不得**标为 `Safe`：`Safe` 方法的调用标志会被剥掉 `WriteStates`，登记会 fault。
+* `registerPqKey`：`schemeId` 必须是 `0x01` 或 `0x02`，`publicKey` 必须与算法严格等长，否则方法必须 fault。它把 `U8(schemeId) ‖ publicKey` 存到 `CryptoLib` 的存储键 `0x01 ‖ keyHash` 下，返回 `keyHash`。条目已存在时必须返回同一个 `keyHash`，不写任何东西。任何账户都可以登记。发事件 `PQKeyRegistered(schemeId, keyHash)`；事件里不得含公钥字节。该方法写状态，因此**不得**标为 `Safe`：`Safe` 方法的调用标志会被剥掉 `WriteStates`，登记会 fault。因为它要发事件，必须声明 `RequiredCallFlags = CallFlags.States | CallFlags.AllowNotify`——现有每个「写状态并发事件」的原生方法（`deploy`、`update`、`transfer`、`registerRekey`）都是这样声明的：调用上下文不允许通知时，事件会被拒绝。因此调用方必须同时请求这两个标志，实际就是 `CallFlags.All`；`PQValidator` 模块在 `addKey` 命令里以 `CallFlags.All` 调它。标志不足的调用在写入任何东西之前就 fault。
 * 登记表只增不删。本提案没有任何方法删除或修改条目：一把公钥消失，所有由它的哈希推导出的地址都会失效。
 * 一把密钥是一个存储值。原生合约直接写自己的存储区，不受合约存储单值 65,535 字节的限制；实现不得把密钥分片。
 * `pqVerifyByKeyHash`：`keyHash` 不是 32 字节、没有对应条目、或 `signature` 与该条目算法的严格长度不符时，方法必须返回 `false`。否则必须返回该条目算法的验签方法对 `message` 的结果。它读状态、不写状态，任何合约与验证脚本都可以调用。实现**应当**把它标为 `Safe`，并**应当**直接从引擎快照读登记表而不是经 `System.Storage.Get`，这样它在 `CallFlags.ReadOnly` 之下以及只读调用里都可用。
@@ -122,7 +122,7 @@ PQValidator 叶子必须对着 P-256 叶子的签名输入做测试，因为两�
 
 登记表测试必须覆盖：`registerPqKey` 返回 `SHA-256(U8(schemeId) ‖ publicKey)`，存入的是 `U8(schemeId) ‖ publicKey` 的单个条目；同一把密钥再次登记返回同一个哈希，条目仍只有一个；算法标识不是 1 或 2 时 fault；密钥长度不符时 fault；`registerPqKey` 在只读调用里 fault（锁定它没有被标为 `Safe`）；`pqVerifyByKeyHash` 对已登记密钥的有效签名返回 `true`，对未登记的哈希、不是 32 字节的哈希、长度不符的签名、另一个算法的有效签名返回 `false`；`pqVerifyByKeyHash` 在只读调用里成功；`getPqKey` 对已登记密钥返回键值对，否则返回 `Null`；标志之前五个方法都 fault。
 
-见证测试必须覆盖：用上面的脚本模板见证的交易通过验证；同一签名放到哈希不同的交易上失败；同一交易换一个网络 magic 失败；公钥哈希未登记时失败；同一笔交易里既登记公钥又从该地址花费时失败；先一笔交易登记公钥、后一笔从该地址花费时成功；序列化后的见证是 208 字节，在不改动的 1024 字节上限下被接受；一笔交易里十六个这样的见证通过验证。
+见证测试必须覆盖：用上面的脚本模板见证的交易通过验证；同一签名放到哈希不同的交易上失败；同一交易换一个网络 magic 失败；公钥哈希未登记时失败；同一笔交易里既登记公钥又从该地址花费时失败；先一笔交易登记公钥、后一笔从该地址花费时成功；序列化后的见证是 208 字节，在不改动的 1024 字节上限下被接受；一笔交易里十六个这样的见证，在核心发布时定下的价格与验证预算内通过验证；若该预算容纳不了十六个，测试就固定它实际容纳的数量，并在发布说明里写明（预算属于价格，「定价」一节未给数值，所以这一条记录的是结果，不是设定）。
 
 SmartAccount 层对这两项改动的使用及其验证器模块，在配套的[后量子设计说明](SMARTACCOUNT-POST-QUANTUM.zh-CN.md)里规定，测试用例也在那里。
 

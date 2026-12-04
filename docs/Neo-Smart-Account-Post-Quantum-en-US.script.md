@@ -89,7 +89,7 @@ PQValidator is a validator module and can be a threshold member; there is one in
 
 The core calls validators with the read-only flag, so validation neither writes state nor consumes anything; replay is stopped by the core's nonce channel and the operation digest. Both schemes are stateless, multi-use signatures, so no counter is needed.
 
-Key management uses the standard configure commands. addKey does two things: it registers the key in the core registry and keeps only the 33-byte hash in the slot. The reason is the contract storage value limit of 65,535 bytes, 41 bytes short of a UOV key, so a contract cannot hold it; and the chain stores one copy. One design point: the scheme is a property of the key, one account can mix both; wallets pick the signer by module code hash.
+Key management uses the standard configure commands. addKey does two things: it registers the key in the core registry and keeps only the 32-byte key hash in the slot. The reason is the contract storage value limit of 65,535 bytes, 1,041 bytes short of a UOV key, so a contract cannot hold it; and the chain stores one copy. One design point: the scheme is a property of the key, one account can mix both; wallets pick the signer by module code hash.
 
 ### Page 10 · PQ signature script and hybrid (about 80 s)
 
@@ -172,7 +172,7 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | Hybrid policy | ThresholdPolicyModule with members [MultiSigValidator (P-256), PQValidator], weights 1 / 1; quorum 2 → AND, 1 → OR; the AND requires the policy to be the required validator |
 | Three migration steps | 1 hybrid on → 2 custody to PQ (beginRecovery with two witnesses → executeRecovery → governance batch reconfigures) → 3 guardians to PQ; the address never changes |
 | Cost of step 2 | configuration frozen during the recovery delay (7–90 days); account closed for at least 24 hours after execution |
-| Key enrolment | the public key enters the registry once (UOV-Is-pkc 66,576 B, ML-DSA-65 1952 B); a module slot keeps only the 33-byte keyHash |
+| Key enrolment | the public key enters the registry once (UOV-Is-pkc 66,576 B, ML-DSA-65 1952 B); a module slot keeps only the 32-byte keyHash |
 | Planning horizon | Ethereum Foundation CRQC estimate: 8–12 years from 2026 |
 | Emergency bridge | hash-based module via the validator route, at least 500 hash calls per verification |
 | Evidence grading | measured / read from code / algorithm parameter / design decision / computed / external estimate; prices are out of scope |
@@ -192,7 +192,7 @@ A: UOV-Is-pkc has a 96-byte signature and fast verification, and it is the same 
 
 **Q: Can a user choose the post-quantum algorithm?**
 
-A: Yes. The scheme is a property of each key: registering a key carries a scheme id, the signature carries the same id, and the module dispatches on it. One account can hold a UOV-Is-pkc key in one slot and an ML-DSA-65 key in another, and the existing threshold policy module can combine two signatures as an AND or an OR. The boundary is the core: verify primitives exist only in CryptoLib, so adding a family means every node upgrades, which is a hardfork; once a primitive is in the core, changing algorithm is a module and wallet matter.
+A: Yes. The scheme is a property of each key: each key slot carries a scheme id, which the module reads and dispatches on; the signature itself carries only the slot index. One account can hold a UOV-Is-pkc key in one slot and an ML-DSA-65 key in another, and the existing threshold policy module can combine two signatures as an AND or an OR. The boundary is the core: verify primitives exist only in CryptoLib, so adding a family means every node upgrades, which is a hardfork; once a primitive is in the core, changing algorithm is a module and wallet matter.
 
 **Q: Why not just write a hash-signature validator module and leave the core alone?**
 
@@ -230,7 +230,7 @@ A: The evidence-grading page lists them: the ratio of hash work to verification 
 
 **Q: How does the public key get on chain? Does every operation carry it?**
 
-A: No. When a key is enrolled (one addKey command in initData, or a later configure command), the module calls `registerPqKey` to put the key in the core registry and keeps only its 33-byte hash in the slot; the signature field in the operation is only the fixed layout `schemeId | keyIndex | sig`. The public key never travels with the operation. A UOV-Is-pkc public key is 66,576 bytes and is stored once for the whole chain.
+A: No. When a key is enrolled (one addKey command in initData, or a later configure command), the module calls `registerPqKey` to put the key in the core registry and keeps only its 32-byte hash in the slot; the signature field in the operation is only the fixed layout `keyIndex | sig`. The public key never travels with the operation. A UOV-Is-pkc public key is 66,576 bytes and is stored once for the whole chain.
 
 **Q: How are keys added and revoked? Does custody call them directly?**
 
