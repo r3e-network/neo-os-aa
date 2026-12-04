@@ -6,6 +6,8 @@
 > 下文引用的每一个上限与模块行为都读自这些代码。
 > 2026-12-04 再补充：协议设计阶段不放价格。已删去全部 GAS 金额与定价规则，相关结论改写为复杂度论证；
 > 「gas 估算」一节改为「复杂度」。
+> 2026-12-04 再补充：主算法改为 UOV-Is-pkc（与共识同一算法），ML-DSA-65 为备用族，两个原语同批进入核心；
+> 新增核心公钥登记表（公钥存链上，地址只引用公钥哈希），见证容量不再改动，SLH-DSA 不再登记。
 > 2026-12-04 补充：新增「评估」一节（在 SA 里登记抗量子密钥并由 SA 验证，是否可行、要不要改 `CheckWitness`、
 > 谁能保留地址、给用户选什么算法），「与比特币、以太坊的对比」改写为按当日资料的跨链对比，工作清单增加 13–15 项。
 
@@ -27,7 +29,7 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 本方案里每一个后量子签名签的都是一个 SHA-256 摘要（操作摘要、成员摘要或交易哈希），所以不论用哪个
 算法族，靠碰撞伪造的难度都以 SHA-256 的抗碰撞性为上限（NIST 第 2 类）。
 
-范围之外：区块头与 dBFT 共识（Neo 平台层决策，与 Ethereum 的 leanXMSS 同类）、状态与交易哈希
+范围之外：区块头与 dBFT 共识（Neo 平台层决策，当前倾向同为 UOV-Is-pkc，见共识路线图）、状态与交易哈希
 （已是哈希类）、BLS12-381 原生合约（不抗量子，SA 未使用）。
 
 ## 复杂度事实
@@ -41,7 +43,8 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 |---|---|---|
 | `CryptoLib.sha256`（32 字节输入，从 NeoVM 调用）对比 `System.Crypto.CheckSig`（P-256） | 一次哈希调用约等于两次 P-256 验签（探针实测的相对值） | 在合约里做哈希，代价与验签同一量级 |
 | `Helper.MaxVerificationGas` | 一笔交易的全部见证共用一份验证上限 | 平台参数；设计不依赖它的具体数值 |
-| `Witness.MaxInvocationScript`、`Witness.MaxVerificationScript` | 各 1024 字节 | 任何见证都装不下 3309 字节的签名 |
+| `Witness.MaxInvocationScript`、`Witness.MaxVerificationScript` | 各 1024 字节 | ML-DSA-65 的 3309 字节签名装不进调用脚本；UOV-Is-pkc 的 96 字节签名装得下，所以见证容量不需要改 |
+| `ApplicationEngine.MaxStorageValueSize` | 65,535 字节 | 比 UOV-Is-pkc 的公钥少 41 字节：合约存不下整把公钥，所以公钥只能放在原生合约的存储区（公钥登记表） |
 | `Transaction.MaxTransactionSize` | 102400 字节 | 节点要处理的最大交易不变 |
 | 每字节网络费、存储价格 | 平台参数 | 不在设计范围；对应的字节数见「复杂度」一节 |
 
@@ -49,8 +52,9 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 500 次哈希调用。按上面的比例，一次验签相当于约一千次 P-256 验签，而且每一次都是跨合约边界的系统调用；
 纯 NeoVM 实现 ML-DSA 同样不可行（每一次 Keccak 置换都要成千上万次哈希调用）。由此得到两个结论。第一，
 后量子验签必须是原生原语：价格可以调，复杂度调不掉。第二，只有原语只能保护验证器路由：SA 里对托管、
-守护人与授权方的每一次检查都是 `CheckWitness`，而这个核心上的见证装不下后量子签名，所以见证容量必须在
-同一次硬分叉里一起改。哈希签名模块今天在技术上仍可通过验证器路由安装（经验证器路由的签名在应用触发里
+守护人与授权方的每一次检查都是 `CheckWitness`，走的是见证脚本。本方案不扩见证容量，而是让见证只带签名：
+公钥放进第 0 层的公钥登记表，验证脚本只引用公钥哈希（107 字节），调用脚本只带 96 字节的 UOV-Is-pkc 签名，
+两者都远低于现行的 1024 字节上限。哈希签名模块今天在技术上仍可通过验证器路由安装（经验证器路由的签名在应用触发里
 验证，不受见证脚本长度限制），但每次验签至少 500 次哈希调用，这只适合作为临时应急桥接，
 不能作为设计本身。
 
@@ -58,27 +62,40 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 
 核心可以改。两项改动在同一个硬分叉标志下发布（下文称 `HF_PQ1`；最终名称随核心发布确定），
 两项都写进 NEP 草案：[nep-cryptolib-post-quantum.mediawiki](nep-cryptolib-post-quantum.mediawiki)
-（[中文阅读版](NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md)）。
+（[中文阅读版](NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md)）。见证容量不改（理由见「复杂度事实」）。
 
-**原生原语。** 在 Neo N3 里，密码学的原生 syscall 面就是 `CryptoLib` 原生合约：它上面的
+**原生原语。** 在 Neo N3 里，密码学的原生 syscall 面就是 `CryptoLib` 原生合约：它上的
 `[ContractMethod]` 可以被任何合约、任何验证脚本调用，这正是模块与见证需要的。不额外增加
 `ApplicationEngine` 互操作。
 
+* `uovIsPkcVerify(byte[] message, byte[] publicKey, byte[] signature) -> bool`，
+  UOV-Is-pkc（pqov 参数集，NIST 附加签名第三轮；NIST 类别 1；公钥 66,576 字节，签名 96 字节），
+  对 `message` 纯模式验签。**主族。**
 * `mldsa65Verify(byte[] message, byte[] publicKey, byte[] signature) -> bool`，
-  FIPS 204 ML-DSA-65（NIST 第 3 级；公钥 1952 字节，签名 3309 字节），对 `message` 纯模式验签。
-  C# 实现，确定性验签，常量时间比较。参数顺序沿用现有的 `verifyWithEd25519`。
-* `slhDsaSha2_128sVerify(byte[] message, byte[] publicKey, byte[] signature) -> bool`，FIPS 205，
-  作为安全假设不同的备用族（哈希类；公钥 32 字节，签名 7856 字节）。与主族在同一硬分叉中加入，钱包可以按密钥选择族。
-* 激活沿用 `verifyWithEd25519` / `HF_Echidna` 的模式。标志之前两个方法都 fault；`CryptoLib` 其余部分不变。
+  FIPS 204 ML-DSA-65（NIST 第 3 级；公钥 1952 字节，签名 3309 字节）。**备用族**：安全假设（格）与多变量不同，
+  并且已经标准化。它与主族在同一次硬分叉里进入核心，所以以后从 UOV 换到 ML-DSA 不需要再分叉。
+* 两个方法都是确定性验签、常量时间比较，参数顺序沿用现有的 `verifyWithEd25519`。激活沿用
+  `verifyWithEd25519` / `HF_Echidna` 的模式：标志之前两个方法都 fault；`CryptoLib` 其余部分不变。
 * 定价不在本设计范围。两个方法的价格（`CpuFee`）由核心在实现时与现有价格表一起设定，可随后续发布调整；
   协议只约束复杂度：一次调用完成一次验签，不读状态。
 
-**见证容量。** 对交易见证，`Witness.MaxInvocationScript` 从 1024 提到 8192 字节，
-`Witness.MaxVerificationScript` 从 1024 提到 4096 字节。标志之前，见证脚本超长的交易与今天一样无效。
-`Transaction.MaxTransactionSize`（102400 字节）不改，所以节点要处理的最大交易不变。
+**公钥登记表。** UOV-Is-pkc 的公钥有 66 KB，放不进验证脚本（上限 1024 字节），而 NEO 的地址是验证脚本的哈希，
+所以公钥和地址必须分开：公钥登记一次存在链上，脚本里只放它的哈希。登记表放在 `CryptoLib` 原生合约的存储区
+（前缀 `0x01`；核心开发若倾向单独一个原生合约，只影响名字，不影响下面的协议）：
+
+* `registerPqKey(schemeId, publicKey) -> byte[32]`：`schemeId` 为 1 或 2，`publicKey` 与算法严格等长
+  （66,576 或 1952 字节）。键是 `keyHash = SHA-256(U8(schemeId) ‖ publicKey)`，值是 `[schemeId, publicKey]`。
+  任何人都可以登记；已存在则原样返回同一个 `keyHash`，不重复写。登记表只增不删：删掉一把公钥，会让所有
+  引用它的地址永久失效。发事件 `PQKeyRegistered(schemeId, keyHash)`，事件里不含公钥字节。
+* `pqVerifyByKeyHash(message, keyHash, signature) -> bool`：按 `keyHash` 取公钥，按 `schemeId` 分派到对应的
+  原语；`keyHash` 不在登记表里、或签名与算法长度不符，返回 `false`。不写状态，可以在只读调用里使用。
+* `getPqKey(keyHash) -> [schemeId, publicKey]`：`safe` 方法，供钱包与浏览器读取。
+
+原生合约直接写自己的存储区，不受合约存储单值 65,535 字节的限制，所以一把 66,576 字节的公钥是一个存储值。
+每把登记的公钥永久占约 66 KB 状态（ML-DSA-65 是 1.9 KB），这是选 UOV-Is-pkc 的固定代价。
 
 `CheckSig` 与现有哈希方法的行为、地址推导 RIPEMD160(SHA256(script)) 都不改；价格与验证上限如何随新原语
-调整，不在本设计范围（见「复杂度事实」）。两种签名与两种公钥都在操作限额之内（签名字段 8192 字节，操作 16384 字节），
+调整，不在本设计范围（见「复杂度事实」）。两种签名都在操作限额之内（签名字段 8192 字节，操作 16384 字节），
 所以 SmartAccount 原生合约本身不改。
 
 ## 第 1 层 - 签名blob（操作签名字段的模块自定义编码）
@@ -87,11 +104,11 @@ dBFT 验证人多签。哈希类对象不会被攻破，只会被 Grover 算法�
 
 | 偏移 | 长度 | 字段 | 规则 |
 |---|---|---|---|
-| 0 | 1 | `schemeId` | 1 = ML-DSA-65，2 = SLH-DSA-SHA2-128s；其他值一律拒绝 |
+| 0 | 1 | `schemeId` | 1 = UOV-Is-pkc，2 = ML-DSA-65；其他值一律拒绝 |
 | 1 | 4 | `keyIndex` | 大端，0–15：密钥在验证器实例里的槽位 |
-| 5 | n | `signature` | 与算法严格等长：3309 或 7856 字节 |
+| 5 | n | `signature` | 与算法严格等长：96 或 3309 字节 |
 
-因此一个 blob 是 3314 字节（ML-DSA-65）或 7861 字节（SLH-DSA）。公钥不随操作传输，按 `keyIndex` 每把密钥只存一次。
+因此一个 blob 是 101 字节（UOV-Is-pkc）或 3314 字节（ML-DSA-65）。公钥不随操作传输：每把密钥的公钥在公钥登记表里只存一次，模块按 `keyIndex` 记它的哈希。
 
 **签名对象。** 模块用本算法族的纯模式验签，不预哈希、不加上下文串，消息是 32 字节。在独立路由上
 （`validatorId` 就是 PQValidator 实例），消息是核心传给 `validateUserOp` 的操作摘要 `D`。在策略之下，
@@ -104,12 +121,12 @@ accountId、`validatorId`、`credentialGeneration`、`authorityEpoch`、`configu
 
 **组合信封。** 在门限路由上，签名字段就是现有的成员列表 `[[memberModuleId, blob], ...]`
 （成员 id 严格递增，1–10 条），用 NeoVM 二进制序列化器（`StdLib.serialize`）编码；每个叶子取自己的那一条。
-序列化器每条只多几个字节，所以 P-256 + ML-DSA-65 的字段是 3396 字节，P-256 + SLH-DSA 是 7943 字节，
-两者都装得进 8192 字节的上限。一次操作里同时带 ML-DSA-65 与 SLH-DSA（约 11.2 KB）装不进：策略可以同时
-登记这两个成员，但一次操作只能在 P-256 签名旁边带其中一个。
+序列化器每条只多几个字节，所以 P-256 + UOV-Is-pkc 的字段约 183 字节，P-256 + ML-DSA-65 是 3396 字节，
+UOV-Is-pkc + ML-DSA-65 约 3.4 KB：三种组合都远低于 8192 字节的上限，一次操作可以同时带两个后量子族的签名。
 
-**算法登记表（封闭）。** `0x01` ML-DSA-65，`0x02` SLH-DSA-SHA2-128s；`0x00` 与 `0x03`–`0xFF` 无效。
-新增算法族 = 新登记行 + 新模块代码哈希，blob 布局不变；已分配的 id 绝不重用于另一种算法。
+**算法登记表（封闭）。** `0x01` UOV-Is-pkc，`0x02` ML-DSA-65；`0x00` 与 `0x03`–`0xFF` 无效。
+新增算法族 = 核心里有对应原语（没有就要一次硬分叉）+ 新登记行 + 新模块代码哈希，blob 布局不变；
+已分配的 id 绝不重用于另一种算法。
 
 ## 第 2 层 - 模块与签名脚本
 
@@ -127,49 +144,55 @@ accountId、`validatorId`、`credentialGeneration`、`authorityEpoch`、`configu
 |---|---|---|
 | `onInstall(accountId, moduleId, moduleType, initData)` | 可写 | `initData` 为 `[]` 或一条 `addKey` 命令；保存第一把密钥。没有有效密钥的实例不批准任何操作 |
 | `configure(accountId, moduleId, moduleType, configData)` | 可写，仅核心配置帧 | 下面两条命令；这是唯一的密钥管理面，所以密钥变更与 `P256Validator` 的公钥一样走治理路径 |
-| `validateUserOp(accountId, digest, operation)` | 只读（`CallFlags.ReadOnly`） | 认证核心调用方，并用 `getAuthorizedModuleId` 解析自己的实例（先成员阶段，再验证阶段），与每个已发布的验证器相同；断言 32 字节摘要；在策略之下取自己那一条；解析 blob，断言严格长度与密钥有效，调用第 0 层原语，返回 `bool`；从不写状态 |
+| `validateUserOp(accountId, digest, operation)` | 只读（`CallFlags.ReadOnly`） | 认证核心调用方，并用 `getAuthorizedModuleId` 解析自己的实例（先成员阶段，再验证阶段），与每个已发布的验证器相同；断言 32 字节摘要；在策略之下取自己那一条；解析 blob，断言严格长度与密钥有效，调用第 0 层的 `pqVerifyByKeyHash`，返回 `bool`；从不写状态 |
 | `onUserOpComplete(accountId, operation, result)` | 可写 | 只认证核心调用方；两个算法族都可多次使用，没有东西要消费 |
-| `getKey(accountId, moduleId, keyIndex)` | safe | `[schemeId, publicKey]`，槽位为空时返回空 |
+| `getKey(accountId, moduleId, keyIndex)` | safe | `[schemeId, keyHash]`，槽位为空时返回空；公钥本身用 `getPqKey(keyHash)` 读 |
 | `getKeyIndexes(accountId, moduleId)` | safe | 有效槽位，递增 |
 
 配置命令（`configData` 为其中之一）：
 
 * `["addKey", keyIndex, schemeId, publicKey]`：`keyIndex` 0–15，`schemeId` 1 或 2，`publicKey` 与算法严格等长
-  （1952 或 32 字节）；槽位已占用则拒绝（`SA_OPERATION_MALFORMED`）。
+  （66,576 或 1952 字节）。模块调用 `registerPqKey` 把公钥登记进核心公钥登记表，槽位里只保存 `keyHash`
+  （33 字节）；槽位已占用则拒绝（`SA_OPERATION_MALFORMED`）。
 * `["revokeKey", keyIndex]`：清空槽位；最后一把有效密钥不能这样撤销（`SA_OPERATION_MALFORMED`）。
   要一次性杀死实例的全部密钥，仍然用核心的 `revokeModuleCredentials` 动作。
 * `[]`：逐字节空操作，通用 configure 调用永不 fault。
 
-存储：`0x01 ‖ accountId (20) ‖ moduleId (8，大端) ‖ keyIndex (1) → [schemeId, publicKey]`；实例的密钥由
-`onUninstall` 删除。事件（模块发出，只有元数据，从不含密钥字节）：`PQKeyAdded(accountId, moduleId, keyIndex, schemeId)` 与
+存储：`0x01 ‖ accountId (20) ‖ moduleId (8，大端) ‖ keyIndex (1) → [schemeId, keyHash]`；实例的密钥槽位由
+`onUninstall` 删除。公钥只存在公钥登记表里，不随模块卸载而删除：同一账户的托管地址和验证器密钥可以用同一把
+公钥，全链只存一份。（把公钥直接存进模块存储的做法被否决：合约存储单值上限 65,535 字节，66,576 字节的公钥要
+分片存取，而且每个模块实例各存一份。）事件（模块发出，只有元数据，从不含密钥字节）：`PQKeyAdded(accountId, moduleId, keyIndex, schemeId)` 与
 `PQKeyRevoked(accountId, moduleId, keyIndex)`。`validateUserOp` 里的拒绝返回 `false`，核心报为
 `SA_VALIDATION_REJECTED`；模块不定义自己的错误码。
 
 **PQ 签名脚本**（每把密钥一个；它是验证脚本，不是已部署的合约，也不是模块）。它是 Neo 签名合约的后量子
-对应物：账户地址就是脚本哈希，脚本随见证一起传输，不部署、不存储任何东西。验证脚本内嵌公钥，
-构造平台的签名数据并调用第 0 层原语；调用脚本压入签名：
+对应物：账户地址就是脚本哈希，脚本随见证一起传输，不部署任何东西。脚本里不嵌公钥，只嵌公钥哈希；
+构造平台的签名数据后调用第 0 层的 `pqVerifyByKeyHash`，由它取公钥、验签；调用脚本压入签名：
 
 ```text
-invocation    PUSHDATA2 <signature>
-verification  PUSHDATA <publicKey>
+invocation    PUSHDATA1 <signature>                        ; 96 字节（UOV-Is-pkc）
+verification  PUSHDATA <keyHash>                           ; 32 字节
               SYSCALL System.Runtime.GetNetwork
               PUSHINT64 0x100000000  ADD  PUSH4  LEFT      ; U32LE(network)
               SYSCALL System.Runtime.GetScriptContainer
               PUSH0  PICKITEM                              ; transaction hash
               CAT                                          ; 36-byte sign data
-              PUSH3  PACK                                  ; [message, publicKey, signature]
+              PUSH3  PACK                                  ; [message, keyHash, signature]
               PUSH0                                        ; CallFlags.None
-              PUSHDATA1 "mldsa65Verify" | "slhDsaSha2_128sVerify"
+              PUSHDATA1 "pqVerifyByKeyHash"
               PUSHDATA1 <CryptoLib hash>
               SYSCALL System.Contract.Call
 ```
 
 被签的消息是 `U32LE(network) ‖ transactionHash`，与 P-256 见证签的 36 字节相同，所以一个签名只绑定
-一条网络上的一笔交易，不能重放。消息从不来自见证。脚本长度为 2025 字节（ML-DSA-65）或 112 字节（SLH-DSA）；
-完整见证为 5343 或 7975 字节。`CheckWitness` 对托管、守护人、模块管理员、恢复授权与交易发送方原样接受这个地址。
-每个见证的验证是一次原生验签加一次 `System.Contract.Call`。
-“每把密钥部署一个 `verify` 合约”的方案被否决：多一次部署，公钥要存进状态，合约带有更新与销毁权限，
-而且地址无法离线推导。
+一条网络上的一笔交易，不能重放。消息从不来自见证。验证脚本 107 字节，调用脚本 98 字节，完整见证 207 字节，
+都在现行的 1024 字节上限之内，所以不需要扩见证容量。公钥必须先经 `registerPqKey` 登记并在前一笔交易里确认：
+见证在脚本执行之前验证，登记不能和第一笔使用它的交易放在同一笔里。
+`CheckWitness` 对托管、守护人、模块管理员、恢复授权与交易发送方原样接受这个地址。
+每个见证的验证是一次登记表查找、一次原生验签加一次 `System.Contract.Call`。
+这条脚本只支持 UOV-Is-pkc：ML-DSA-65 的签名 3309 字节超过调用脚本上限，备用族只走验证器路由。
+两种被否决的做法：把公钥嵌进脚本（UOV-Is-pkc 放不下）；每把密钥部署一个 `verify` 合约（多一次部署，链上多一个
+合约，地址不能由脚本模板直接推导）。
 
 **混合策略** - 现有的 `ThresholdPolicyModule`，花名册为 `[MultiSigValidator 实例（P-256 密钥）, PQValidator 实例]`，
 权重 1 与 1。法定人数 2 即为 AND（两个签名都要）；法定人数 1 即为 OR（任一密钥）。两个叶子都满足核心的
@@ -187,7 +210,7 @@ verification  PUSHDATA <publicKey>
 `IsSignatureContract` 为假，内建路由拒绝它；所有操作走验证器路由。管理调用（`createAccount`、冻结、
 凭证撤销、治理提案、恢复请求）仍要求托管见证，PQ 签名脚本满足它。SmartAccount 原生合约不改。
 
-新账户直接以这个形态创建：一次 `createAccount` 调用，带上 PQ 托管地址及其见证，安装动作里包含治理模块、
+新账户直接以这个形态创建：先用一笔交易登记公钥，再一次 `createAccount` 调用，带上 PQ 托管地址及其见证，安装动作里包含治理模块、
 恢复模块，以及以第一把密钥为 `initData` 的 `PQValidator`。内建授权开关初始为开，但对这种托管不起作用；
 之后用一个受治理的动作把它关掉。它不需要迁移。
 
@@ -227,8 +250,8 @@ verification  PUSHDATA <publicKey>
 
 | 提议 | 代码现状 | 需要做什么 |
 |---|---|---|
-| 在 SA 里登记抗量子公钥 | 核心把签名字段当作不透明字节；验证器模块可以在自己的存储里保存任意密钥。现有模块直接保存 33 字节的 P-256 公钥，密钥类型由「装的是哪个模块」隐含，记录里没有算法字段 | 实现第 2 层的 `PQValidator`（公钥存模块存储，不随交易传输） |
-| 用抗量子验签取代 ECDSA | 平台没有任何后量子验签原语；纯 NeoVM 的哈希验签要上千次哈希调用 | 第 0 层的原语。它与共识路线图的「验签原语」阶段是同一件东西 |
+| 在 SA 里登记抗量子公钥 | 核心把签名字段当作不透明字节；验证器模块可以在自己的存储里保存任意密钥。现有模块直接保存 33 字节的 P-256 公钥，密钥类型由「装的是哪个模块」隐含，记录里没有算法字段 | 实现第 2 层的 `PQValidator`（公钥存核心公钥登记表，不随交易传输） |
+| 用抗量子验签取代 ECDSA | 平台没有任何后量子验签原语；纯 NeoVM 的哈希验签要上千次哈希调用 | 第 0 层的原语。共识签名与账户操作当前选的是同一个算法（UOV-Is-pkc），验签原语是同一件东西，入口各自封闭 |
 | 「更新 `CheckWitness`：账户在 SA 就走 SA 的验证」 | **已经是现行规则，不需要改**（依据见下） | 无 |
 | 不换账户、不搬资产 | SA 地址在创建时由 `RIPEMD160(SHA256(域 ‖ 托管 ‖ 盐))` 确定（`SmartAccountProtocol.GetAccountId`），之后换密钥、换模块都不变 | 只对已经是 SA 的账户成立；标准账户见下 |
 
@@ -242,7 +265,7 @@ verification  PUSHDATA <publicKey>
   今天就已经自动进入 SA 的 `verify`。
 * `Runtime.CheckWitness` 对 SA 账户同样落到 `verify`（`SmartAccount.Execution.cs` 的 Application 触发分支）。
   任何合约想判断「这个 SA 账户是否签署了本交易」，不需要任何改动。
-* 真正缺的只有第 0 层的两项。原因在于 `verify` 自己不验签：Verification 触发下它只做准入检查（确认交易脚本
+* 真正缺的只有第 0 层的两项（验签原语与公钥登记表）。原因在于 `verify` 自己不验签：Verification 触发下它只做准入检查（确认交易脚本
   恰好是一次 `executeUserOp`），真正的签名验证在 Application 触发的 `executeUserOp` → `validateUserOp`。
   那里的验签不受见证共用的验证上限约束，但仍然只能调用 `CryptoLib` 已有的方法。
 
@@ -313,23 +336,34 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
 
 结论：已采纳。先例充分（BNB 第 2 阶段、Algorand rekey、以太坊 EIP-7702）。
 
-### 给普通用户选什么算法（与共识不同）
+### 给普通用户选什么算法（多算法兼容）
 
-| 场景 | 链上要存什么 | 每次要传什么 | 偏好 |
+**算法是账户自选的，平台不替用户定死。** 每个账户自己安装验证器模块，密钥按槽位登记，每把密钥带一个算法
+编号；签名里也带同一个编号，模块按编号分派。同一个账户可以一把密钥用 UOV-Is-pkc、另一把用 ML-DSA-65，
+也可以用现有的门限策略模块把两种签名做成「与」或「或」。边界在核心：验签原语只在 `CryptoLib` 里，新加一个
+算法族要所有节点升级，也就是一次硬分叉；原语进了核心之后，换算法只是模块和钱包的事——发一个新代码哈希的
+验证器模块，或钱包直接选已有的编号，老账户登记过的密钥照常可用。
+
+当前选择：**UOV-Is-pkc 为主族**（与共识签名同一个算法、同一组参数，见共识路线图），**ML-DSA-65 为备用族**，
+两个原语在同一次硬分叉里进入核心。
+
+| 场景 | 链上要存什么 | 每次要传什么 | 适合的算法 |
 |---|---|---|---|
-| 共识签名 | 公钥存在状态里，刷新一次用许多个区块 | 只有签名 | 签名越短越好：UOV-Is（公钥 66,576 字节，签名 96 字节） |
-| 用户交易 | 公钥登记一次，存进模块存储 | 签名（混合期再加一个 P-256 签名） | 两者都要小 |
+| 共识签名 | 公钥存在状态里，许多个区块刷新一次 | 只有签名 | UOV-Is-pkc：公钥 66,576 字节，签名 96 字节 |
+| 用户操作（验证器路由） | 公钥登记一次，存在公钥登记表 | 签名（混合期再加一个 P-256 签名） | UOV-Is-pkc；备用 ML-DSA-65 |
+| 见证脚本（托管、守护人、独立的 PQ 地址） | 同上 | 见证：签名加 107 字节的脚本 | 只有 UOV-Is-pkc（ML-DSA-65 的签名超过调用脚本上限） |
 
 | 算法 | 安全级别 | 公钥 | 签名 | 判断 |
 |---|---|---|---|---|
-| ML-DSA-44（FIPS 204） | 2 | 1,312 | 2,420 | BNB 的选择；级别低于本方案的主族 |
-| ML-DSA-65（FIPS 204） | 3 | 1,952 | 3,309 | **本方案主族，保持不变** |
+| UOV-Is-pkc（pqov 参数，NIST 附加签名第三轮） | NIST 类别 1 | 66,576 | 96 | **本方案主族。** 签名最短，验签快（按 2026 年 6 月的公开基准，约为 ML-DSA-44 的 2.4 倍）；公钥大，所以公钥存链上、地址只引用其哈希。尚未完成标准化，所以备用族必须同批进入核心 |
+| ML-DSA-65（FIPS 204） | 3 | 1,952 | 3,309 | **备用族。** 已标准化，安全假设是格，与多变量不同；只走验证器路由 |
+| ML-DSA-44（FIPS 204） | 2 | 1,312 | 2,420 | BNB 的选择；不登记 |
 | FN-DSA-512 / 1024（FIPS 206） | 1 / 5 | 897 / 1,793 | 666 / 1,280 | 体积最小；标准尚未定稿，签名实现（浮点、高斯采样、常量时间）最容易出错。作为下一行候选，待标准定稿后接入 |
-| SLH-DSA-SHA2-128s（FIPS 205） | 1 | 32 | 7,856 | 本方案的备用族：安全假设与格密码不同 |
-| UOV-Is（NIST 附加签名第三轮） | - | 66,576 | 96 | 不适合用户交易：一把公钥 66 KB，是 ML-DSA-65 的 34 倍，每个账户都要存进状态 |
+| SLH-DSA-SHA2-128s（FIPS 205） | 1 | 32 | 7,856 | 不登记：备用族已经有安全假设不同的 ML-DSA-65，而它的签名最长 |
 
-共识与账户用不同的算法没有问题：两者的验签入口不同，算法登记表按入口各自封闭。
-按复杂度算，一次 ML-DSA-65 操作多 3.3 KB 的签名字段，一把公钥 1.9 KB 只在登记时存一次，见「复杂度」一节。
+共识与账户现在同属 UOV 家族，但两边的登记表各自封闭（共识是「带算法标识的密钥格式」，账户是 blob 的
+`schemeId`），一把密钥不能跨入口使用。
+按复杂度算，一次 UOV-Is-pkc 操作只多 101 字节的签名字段，一把公钥约 66 KB 只在登记时存一次，见「复杂度」一节。
 
 ### 钱包与生态需要跟上的地方
 
@@ -337,6 +371,7 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
   blob v1，或者通过 `invokefunction` 调用模块的 `validateUserOp`。
 * 消息签名（`SignerDomain` / `SigningModule`）需要 PQ 变体；现行只有 secp256k1、secp256r1、原生脚本与 DKIM。
 * 交易所的充值地址不变。从 SA 账户发起的提现需要支持混合签名。
+* 新建后量子地址前要先登记公钥（一笔交易，约 66 KB）；地址由「脚本模板 + 公钥哈希」离线推导。
 * 混合期的「P-256 且 PQ」不提供抗量子安全性，只给用户和钱包留出适应时间。
 
 ## 复杂度
@@ -345,33 +380,34 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
 
 | 路径 | 验签 | 字节 | 约束 |
 |---|---|---|---|
-| 独立 ML-DSA-65 操作 | 一次原生验签 | 字段 3314 字节 | 签名字段 8192 字节，操作 16384 字节 |
-| 混合 P-256 + ML-DSA-65 操作 | 一次原生验签 + 一次 P-256 验签 | 字段 3396 字节 | 签名字段 8192 字节 |
-| 混合 P-256 + SLH-DSA 操作 | 一次原生验签 + 一次 P-256 验签 | 字段 7943 字节 | 离字段上限还有 249 字节 |
-| ML-DSA-65 见证（托管、守护人、授权方、发送方） | 一次原生验签 + 一次合约调用 | 5343 字节 | 调用脚本 8192 字节、验证脚本 4096 字节 |
-| SLH-DSA 见证 | 一次原生验签 + 一次合约调用 | 7975 字节 | 同上；十二个这样的见证就填满 102400 字节的交易 |
-| 密钥登记，每把密钥一次 | - | 公钥 1952 字节（SLH-DSA 32 字节）存进 `PQValidator` | 每个实例 16 个槽位 |
+| 独立 UOV-Is-pkc 操作 | 一次登记表查找 + 一次原生验签 | 字段 101 字节 | 签名字段 8192 字节，操作 16384 字节 |
+| 独立 ML-DSA-65 操作（备用族） | 一次登记表查找 + 一次原生验签 | 字段 3314 字节 | 同上 |
+| 混合 P-256 + UOV-Is-pkc 操作 | 一次原生验签 + 一次 P-256 验签 | 字段约 183 字节 | 签名字段 8192 字节 |
+| 混合 UOV-Is-pkc + ML-DSA-65 操作 | 两次原生验签 | 字段约 3.4 KB | 两个后量子族可以同签一次操作 |
+| UOV-Is-pkc 见证（托管、守护人、授权方、发送方） | 一次登记表查找 + 一次原生验签 + 一次合约调用 | 207 字节（验证脚本 107、调用脚本 98） | 低于现行 1024 字节上限，不扩容 |
+| 公钥登记，每把密钥一次 | 一次 SHA-256 | 公钥 66,576 字节进登记表（ML-DSA-65 为 1952 字节） | 永久保存；模块槽位只存 33 字节哈希 |
 | 哈希签名应急桥接 | 每次验签至少 500 次哈希调用 | - | 只走验证器路由 |
 
 ## 还缺什么（完整工作清单）
 
 | # | 事项 | 位置 | 层 |
 |---|---|---|---|
-| 1 | `CryptoLib` 中的 `mldsa65Verify` 与 `slhDsaSha2_128sVerify`、硬分叉标志 | 核心（仅 SA 分支） | 0 |
-| 2 | 同一标志下的见证容量（交易见证 8192 / 4096 字节） | 核心（仅 SA 分支） | 0 |
-| 3 | 把 NIST ACVP 测试向量接入核心测试 | 核心 | 0 |
+| 1 | `CryptoLib` 中的 `uovIsPkcVerify` 与 `mldsa65Verify`、硬分叉标志 | 核心（仅 SA 分支） | 0 |
+| 2 | 公钥登记表：`registerPqKey`、`pqVerifyByKeyHash`、`getPqKey`，同一标志 | 核心（仅 SA 分支） | 0 |
+| 3 | 把 pqov 的 UOV-Is-pkc 已知答案测试与 NIST ACVP 的 ML-DSA-65 向量接入核心测试；登记表的哈希与分派测试 | 核心 | 0 |
 | 4 | `PQValidator` 模块及单元、集成测试 | `contracts/plugins/validators` | 2 |
-| 5 | PQ 签名脚本构造器与见证测试（跨交易、跨网络重放） | `sdk`、核心测试 | 2 |
+| 5 | PQ 签名脚本构造器（公钥哈希模板）与见证测试（跨交易、跨网络重放、未登记公钥） | `sdk`、核心测试 | 2 |
 | 6 | 配置档与 ABI 登记（摘要来自编译后的清单；规范就是上面的第 2 层） | `docs/proposals/smartaccount-module-abis.md`、配置档 schema | 2 |
 | 7 | blob v1 的 SDK 常量（规范文本是上面的第 1 层与 SA-MODULE-PROTOCOL §5） | `sdk` | 1 |
-| 8 | SDK：ML-DSA 签名器、blob 编码器、混合策略构造器 | `sdk` | 4 |
+| 8 | SDK：UOV-Is-pkc 与 ML-DSA-65 签名器、blob 编码器、公钥登记与地址推导、混合策略构造器 | `sdk` | 4 |
 | 9 | 钱包：混合签名交互（两次确认）、密钥导入 | `frontend` | 4 |
 | 10 | 按迁移一节的操作手册，演练托管与守护人换钥 | docs | 4 |
-| 11 | 类主网设置下 PQ 操作的性能基准回执（验签耗时与交易体积） | benchmark receipt | 4 |
-| 12 | dBFT 验证人签名 | Neo 平台，SA 之外 | - |
+| 11 | 类主网设置下 PQ 操作的性能基准回执（登记表查找、公钥展开、验签耗时与交易体积） | benchmark receipt | 4 |
+| 12 | 共识签名换 UOV-Is-pkc | Neo 平台，SA 之外；见共识路线图 | - |
 | 13 | 评估「受治理的换托管」动作（不经过 `resetAccount`），把迁移从「恢复延迟 + 24 小时不可操作」缩短为一个治理批次 | 核心 | 3 |
 | 14 | 消息签名（`SigningModule`）的 PQ 变体 | 模块 | 2 |
 | 15 | FN-DSA 登记行（待 FIPS 206 定稿）；ACVP 向量 | 核心、模块 | 0–2 |
+| 16 | 智能账户抗量子托管地址的治理边界：换钥登记表生效后，以旧地址为托管的账户不能再用旧地址发起冻结等管理调用（详见换钥登记表规范） | 核心、docs | 3 |
 
 ## 与其他链的对比（2026-12-04 更新）
 
@@ -387,10 +423,10 @@ PQ 签名脚本。只登记密钥而不换托管，相当于加了一把新锁�
 | OP / Superchain | 同以太坊 | 同上 | 承诺 2036 年 1 月前弃用 ECDSA 外部账户，全部经 EIP-7702 迁到抗量子智能账户 | 不搬 | 路线图，需治理批准 |
 | BNB Smart Chain | 同以太坊 | 第 2 阶段计划可以 | BEP-713 四阶段：内置验签预编译（BEP-736）配 ERC-4337 智能账户；网络通信（无需硬分叉）；可选登记抗量子密钥并保留地址（硬分叉）；共识投票聚合等（硬分叉）。算法 ML-DSA-44 | 不搬 | 测试网目标 2027 年 1 月前后，主网未定 |
 | Algorand | 账户地址 = 公钥哈希 | 能（rekey） | Falcon-1024：2025 年 11 月主网账户授权；v5.0.0（2026 年 8 月）原生抗量子账户，新地址格式加盐；既有账户 rekey 到抗量子地址；手续费 3 倍 | 不搬 | **已上线** |
-| Neo（本方案） | 地址 = 验证脚本的哈希，与算法无关 | SA 账户能；标准账户在换钥登记表（已采纳）生效后能 | 原生验签原语 + 验证器模块 + 见证容量；标准账户另有换钥登记表 | SA 账户不搬；标准账户现阶段搬一次 | 设计，未实现；换钥登记表已有 C# 参考实现 |
+| Neo（本方案） | 地址 = 验证脚本的哈希，与算法无关 | SA 账户能；标准账户在换钥登记表（已采纳）生效后能 | 原生验签原语 + 公钥登记表 + 验证器模块；标准账户另有换钥登记表 | SA 账户不搬；标准账户现阶段搬一次 | 设计，未实现；换钥登记表已有 C# 参考实现 |
 
-本方案是以太坊与 BNB 的架构：通过账户抽象按账户自愿启用，ML-DSA 为主族，已有 SA 账户不需要强制变更。
+本方案是以太坊与 BNB 的架构：通过账户抽象按账户自愿启用，UOV-Is-pkc 为主族、ML-DSA-65 为备用族，已有 SA 账户不需要强制变更。
 差异在于：结构上对 SA 有利，执行上对别人有利。SA 已经有不透明签名字段和组合策略，所以混合这一步不需要
-新的合约标准；原语是原生合约方法而不是 EVM 预编译；地址格式不变。见证上限（脚本 1024 字节）是以太坊与 BNB 没有的约束，也是平台改动分成两部分的原因。以太坊已有预编译草案与共识计划，BNB 已有
+新的合约标准；原语是原生合约方法而不是 EVM 预编译；地址格式不变。见证上限（脚本 1024 字节）是以太坊与 BNB 没有的约束：公钥登记表让它不用改。以太坊已有预编译草案与共识计划，BNB 已有
 分阶段路线图与测试网时间，Algorand 已经上线；SA 有这份设计和迫使它成形的实测事实。比特币的方向（新输出类型 +
 强制搬迁）不适合 Neo：它的地址本来就与算法无关，没有理由为抗量子引入新地址。

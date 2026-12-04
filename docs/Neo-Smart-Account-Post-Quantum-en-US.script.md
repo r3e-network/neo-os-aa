@@ -11,7 +11,7 @@ Companion deck: `Neo-Smart-Account-Post-Quantum-en-US.pptx` (16 pages, 16:9). Th
 
 ## Three sentences to remember before starting
 
-1. Two platform changes, one hardfork: two native CryptoLib verifiers and the transaction witness capacity.
+1. Two platform changes, one hardfork: two native CryptoLib verifiers and the key registry.
 2. Post-quantum = module + primitive: PQValidator covers operations, the PQ signature script covers witnesses, and the SmartAccount native contract is unchanged.
 3. Migration keeps the address: hybrid first, then custody, then guardians follow.
 
@@ -21,13 +21,13 @@ Companion deck: `Neo-Smart-Account-Post-Quantum-en-US.pptx` (16 pages, 16:9). Th
 
 Hello everyone. Today's topic is the Smart Account post-quantum scheme. This is a design: apart from the measured ratios, nothing is implemented yet.
 
-The scheme fits in one sentence: two changes in the platform, two artifacts at the account layer, and a migration that never changes the address.
+The scheme fits in one sentence: two changes in the platform, two artifacts at the account layer, and a migration that never changes the address. The algorithm chosen for now is UOV-Is-pkc, the same one as for consensus signatures.
 
 ### Page 2 · Three sentences (about 70 s)
 
 Let me state the scheme in three sentences. First, the SA core never reads the signature field and every policy is a module, so post-quantum needs no new account standard; it is a module plus a primitive.
 
-Second, the platform changes in two places, and that conclusion comes from complexity. On the current core one SHA-256 call is about two P-256 verifications of work, and verifying a pure-contract hash signature takes more than five hundred hash calls, about a thousand P-256 verifications, so verification must be a native primitive; a witness script holds 1024 bytes and cannot carry a 3309-byte signature, so the witness capacity has to rise with it.
+Second, the platform changes in two places, and that conclusion comes from complexity. On the current core one SHA-256 call is about two P-256 verifications of work, and verifying a pure-contract hash signature takes more than five hundred hash calls, about a thousand P-256 verifications, so verification must be a native primitive; a UOV-Is-pkc public key is 66 KB against a 1024-byte script limit, so the key goes into an on-chain registry.
 
 Third, migration keeps the address: hybrid first, then custody becomes a post-quantum signature script, then guardians follow. The rest follows that order.
 
@@ -37,63 +37,63 @@ Shor's algorithm breaks every elliptic-curve signature, so P-256, custody keys a
 
 SA authenticates a principal in four places: user operations, the custody witness, governance proposers and recovery guardians. The last column of the table shows each path after the scheme: user operations go through the PQ validator module; the other three all use a PQ signature script.
 
-Three things are out of scope: the dBFT validator multisig is a platform matter, state hashing is already hash-based, and SA does not use BLS12-381.
+Three things are out of scope: the dBFT validator multisig is a platform matter, and it leans to UOV-Is-pkc as well; state hashing is already hash-based, and SA does not use BLS12-381.
 
 ### Page 4 · Complexity (about 90 s)
 
-This page is the foundation of the whole scheme. One point first: the design stage carries no prices. The execution fee factor, primitive prices and the verification budget are platform parameters, adjustable with the implementation, so this page is about complexity only. One SHA-256 call from the NeoVM is about two CheckSig calls of work, measured; verifying a hash-based signature takes at least five hundred hash calls, about a thousand P-256 verifications at that ratio; and the invocation script and the verification script of a witness hold 1024 bytes each.
+This page is the foundation of the whole scheme. One point first: the design stage carries no prices. The execution fee factor, primitive prices and the verification budget are platform parameters, adjustable with the implementation, so this page is about complexity only. One SHA-256 call from the NeoVM is about two CheckSig calls of work, measured; verifying a hash-based signature takes at least five hundred hash calls, about a thousand P-256 verifications at that ratio. The figure on the right is new: a UOV-Is-pkc public key is 66 KB, and a witness script holds 1024 bytes.
 
-Four conclusions follow. The complexity of a hash signature is simply there: a price can be adjusted, that complexity cannot, so verification must be a native primitive. Pure-NeoVM ML-DSA needs thousands of hashes per Keccak permutation, which is infeasible. A hash-signature module on the validator route runs, but every verification is still more than five hundred hash calls, so it is an emergency bridge only.
+Four conclusions follow. The complexity of a hash signature is simply there: a price can be adjusted, that complexity cannot, so verification must be a native primitive. Pure-NeoVM lattice verification needs thousands of hashes per Keccak permutation, which is infeasible. A hash-signature module on the validator route runs, but every verification is still more than five hundred hash calls, so it is an emergency bridge only.
 
-The fourth is the easiest to miss: even with a native verifier, a 3309-byte signature does not fit a 1024-byte witness, and every custody, guardian and recovery-authority check is a witness. So the platform changes in two places, in one hardfork.
+The fourth fixes the shape of the scheme: the key does not fit a verification script, so it lives in an on-chain registry and the address references only its hash. So the platform changes in two places, in one hardfork; the witness limits do not move.
 
 ### Page 5 · Scheme overview (about 70 s)
 
-The scheme has five layers. Layer zero is the platform changes: two CryptoLib verifiers and the witness capacity, hardfork-gated. Layer one is the signature blob encoding. Layer two is the two artifacts: the PQ validator module and the PQ signature script.
+The scheme has five layers. Layer zero is the platform changes: two CryptoLib verifiers plus a key registry, hardfork-gated. Layer one is the signature blob encoding. Layer two is the two artifacts: the PQ validator module and the PQ signature script.
 
 Layer three is routing: post-quantum accounts take the validator route only. Layer four is the SDK and wallet.
 
-The two columns compare what changes in the platform and at the account layer. The platform changes in those two places only; CheckSig and the existing hash methods, the transaction size and address derivation stay, and prices are out of scope. The account layer gains one module and one signature script that needs no deployment; hybrid reuses the existing threshold policy module; the SmartAccount native contract, governance, recovery and time locks are untouched.
+The two columns compare what changes in the platform and at the account layer. The platform changes in those two places only; CheckSig and the existing hash methods, the transaction size, address derivation and the witness limits stay, and prices are out of scope. The account layer gains one module and one signature script that needs no deployment; hybrid reuses the existing threshold policy module; the SmartAccount native contract, governance, recovery and time locks are untouched.
 
 ### Page 6 · Platform changes (about 100 s)
 
 In Neo N3 the native surface for cryptography is the CryptoLib native contract. Its methods can be called by any contract and any verification script, which is exactly what a module and a witness need, so no extra ApplicationEngine interop is required.
 
-Two methods: the ML-DSA-65 verifier, FIPS 204, 1952-byte public key, 3309-byte signature; and the SLH-DSA-SHA2-128s verifier, FIPS 205, 32-byte public key, 7856-byte signature. The price of both methods is not fixed in this design; the core sets it together with the existing price table when it implements them.
+Two verifiers: UOV-Is-pkc is the primary scheme, with the pqov parameter set, a 66,576-byte public key and a signature of only 96 bytes; ML-DSA-65 is the backup, FIPS 204, a 1952-byte public key and a 3309-byte signature. Putting both into the core is deliberate: the scheme is a property of each key, so moving from UOV to ML-DSA later is a module and wallet matter with no further fork.
 
-Witness capacity: for transaction witnesses the invocation script goes from 1024 to 8192 bytes and the verification script from 1024 to 4096 bytes. The 102400-byte transaction limit does not change, so the largest transaction a node handles is the same.
+The second change is the key registry, in the same contract: registerPqKey stores the key and returns its hash; pqVerifyByKeyHash fetches the key by hash and verifies with the right scheme. The registry is append-only, and a key is stored once for the whole chain.
 
-Activation goes through a hardfork flag in the verifyWithEd25519 pattern. Both methods are covered by NIST ACVP vectors.
+Activation goes through a hardfork flag in the verifyWithEd25519 pattern. Prices are not fixed in this design; the verifiers are covered by the pqov known-answer vectors and the NIST ACVP vectors.
 
 ### Page 7 · Witness anatomy (about 80 s)
 
-This page turns the second platform change into a picture. A witness is two scripts: the invocation script pushes the signature onto the stack, and the verification script embeds the public key, builds the signed message and calls the primitive. Concatenated, they are the full witness.
+This page shows how a witness is built. A witness is two scripts: the invocation script pushes the signature onto the stack, and the verification script embeds the key hash, builds the signed message and calls pqVerifyByKeyHash, which fetches the key from the registry. Together they are 207 bytes, far inside the 1024-byte limit, so the witness capacity does not change.
 
-Read the first bar: today the invocation script holds 1024 bytes, while an ML-DSA signature alone is 3312 bytes; the 2288-byte overflow is exactly why custody cannot become PQ. After the hardfork raises the cap to 8192, ML-DSA leaves 4880 bytes spare and SLH-DSA's 7859 bytes also fit, with 333 bytes to spare. The 4096-byte verification cap is roomier still: the ML-DSA verification script is 2025 bytes.
+The comparison bar below shows why UOV only: an ML-DSA-65 signature is 3309 bytes, 3311 in an invocation script, 2287 bytes over the limit. So the backup scheme uses the validator route only, and a custody address uses UOV-Is-pkc.
 
-The last two numbers are bounds: a full witness is 5343 or 7975 bytes, and twelve SLH-DSA witnesses fill the 102400-byte transaction cap. Each witness verifies with one native verification plus one contract call.
+Two points: the key has to be registered, and confirmed before the transaction that uses it, because witnesses are verified before any script runs; and each witness verifies with one registry lookup, one native verification and one contract call.
 
 ### Page 8 · Signature blob (about 70 s)
 
-The core treats field 11 of the operation as opaque bytes; the module defines the blob. It is not a serialized array but a fixed byte layout: a one-byte schemeId, a four-byte big-endian keyIndex, then the exact-length raw signature, so 3314 bytes for ML-DSA and 7861 for SLH-DSA. The public key never travels with the operation; it is stored once per keyIndex when the key is added.
+The core treats field 11 of the operation as opaque bytes; the module defines the blob. It is not a serialized array but a fixed byte layout: a one-byte schemeId, a four-byte big-endian keyIndex, then the exact-length raw signature. A UOV-Is-pkc blob is only 101 bytes; ML-DSA-65 is 3314. The public key never travels with the operation: it is in the registry, and the module records its hash per keyIndex.
 
-What is signed is a 32-byte digest in pure mode: no pre-hash, no context string. On a standalone route it is the operation digest; under a policy it is the member digest, which adds the member's module id and credential generation to the operation digest, exactly as the shipped P-256 leaves do.
+What is signed is a 32-byte digest in pure mode: no pre-hash, no context string. On a standalone route it is the operation digest; under a policy it is the member digest, exactly as the shipped P-256 leaves do.
 
-Under a composite policy the existing envelope is unchanged: member ids plus blobs, in the NeoVM binary serialization, which adds a few bytes per entry. So P-256 plus ML-DSA is 3396 bytes and P-256 plus SLH-DSA is 7943 bytes, and both fit the 8192-byte field. The only thing that does not fit is ML-DSA plus SLH-DSA in one operation, about 11.2 KB.
+Under a composite policy the existing envelope is unchanged, in the NeoVM binary serialization. P-256 plus UOV is about 183 bytes, P-256 plus ML-DSA is 3396, and both post-quantum schemes in one operation are about 3.4 KB; all fit the 8192-byte field.
 
 ### Page 9 · PQValidator (about 80 s)
 
-PQValidator is a validator module and can be a threshold member; there is one instance per account with sixteen key slots. At install, initData is either empty or one addKey command. validateUserOp resolves its own instance, parses the blob, asserts the strict length and a live key, calls the primitive and returns a boolean.
+PQValidator is a validator module and can be a threshold member; there is one instance per account with sixteen key slots. validateUserOp resolves its own instance, parses the blob, asserts the strict length and a live key, calls pqVerifyByKeyHash and returns a boolean.
 
-The core calls validators with the read-only flag, so validation neither writes state nor consumes anything; replay is stopped by the core's nonce channel and the operation digest, not by the module. SLH-DSA is a stateless, multi-use signature, not a one-time one, so neither family needs a counter.
+The core calls validators with the read-only flag, so validation neither writes state nor consumes anything; replay is stopped by the core's nonce channel and the operation digest. Both schemes are stateless, multi-use signatures, so no counter is needed.
 
-Key management uses the standard configure commands, addKey and revokeKey, through the governance path exactly like a P256Validator key change. One ML-DSA public key is 1952 bytes and is stored once, at enrolment. One design point: the profile's capabilities are four closed booleans, the signature family is not a profile field; wallets pick the signer by module code hash, and a changed encoding is a new code hash.
+Key management uses the standard configure commands. addKey does two things: it registers the key in the core registry and keeps only the 33-byte hash in the slot. The reason is the contract storage value limit of 65,535 bytes, 41 bytes short of a UOV key, so a contract cannot hold it; and the chain stores one copy. One design point: the scheme is a property of the key, one account can mix both; wallets pick the signer by module code hash.
 
 ### Page 10 · PQ signature script and hybrid (about 80 s)
 
-Custody, guardians, module admin and recovery authority are all addresses in the core's eyes. The PQ signature script is the post-quantum counterpart of Neo's signature contract: a verification script that embeds one public key, builds the platform's sign data itself, the network number plus the transaction hash, and calls the primitive. The signed message never comes from the witness, so a signature is bound to one transaction on one network and cannot be replayed.
+Custody, guardians, module admin and recovery authority are all addresses in the core's eyes. The PQ signature script is the post-quantum counterpart of Neo's signature contract: a verification script that embeds the key hash, builds the platform's sign data itself, the network number plus the transaction hash, and calls pqVerifyByKeyHash. The signed message never comes from the witness, so a signature is bound to one transaction on one network and cannot be replayed.
 
-Nothing is deployed and nothing is stored; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 5343 or 7975 bytes and verifies with one native verification plus one contract call. A deployed contract was rejected: it needs a deployment, the key has to be stored in state, it carries update and destroy authority, and an address that cannot be derived offline.
+No contract is deployed; the address is the script hash, derivable offline, and CheckWitness accepts it unchanged. A witness is 207 bytes. A deployed contract per key was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the template offline.
 
 The hybrid policy needs no new module: the existing threshold policy module with members P-256 multi-sig validator and PQ validator, one weight each. Quorum two is AND; quorum one is OR. The AND holds on one condition: the policy must be set as the account's required validator, otherwise the built-in route or the PQ leaf alone can authorize an operation.
 
@@ -101,7 +101,7 @@ The hybrid policy needs no new module: the existing threshold policy module with
 
 The built-in route stays P-256 by specification and is not extended. A post-quantum account's custody is a PQ signature script, so IsSignatureContract is false, the built-in route rejects it, and every operation takes the validator route.
 
-Account creation, freeze and credential revocation still require the custody witness, which the PQ signature script satisfies. Same for governance and recovery, with their time locks unchanged. The result is zero change to the SmartAccount native contract itself; post-quantum capability comes from CryptoLib, the witness capacity and the module layer.
+Account creation, freeze and credential revocation still require the custody witness, which the PQ signature script satisfies. Same for governance and recovery, with their time locks unchanged. A new account registers its key in one transaction first, then calls createAccount. The result is zero change to the SmartAccount native contract itself; post-quantum capability comes from CryptoLib, the key registry and the module layer.
 
 ### Page 12 · Migration (about 100 s)
 
@@ -109,37 +109,37 @@ Migration has three steps. Step one turns hybrid on: install the PQ validator, r
 
 Step two makes custody PQ, in three transactions. The core has exactly one way to change custody: the recovery module's resetAccount, after a delay of seven to ninety days. First beginRecovery, with two witnesses: the current custody and the PQ signature script itself, which proves the new key signs. The configuration is frozen during the delay and operations continue under the hybrid policy. After the delay anyone can call executeRecovery.
 
-One fact has to be stated plainly: the recovery module reinstalls the composition with empty install data, so validator keys, the policy roster, the recovery policy and hook settings are all gone. At that point the account is closed, not exposed: no validator holds a key and the built-in route rejects the PQ custody. In the third transaction the PQ custody proposes one governance batch that configures all of it again and confirms it after the 24-hour maturity; from that block the account is PQ-only.
+One fact has to be stated plainly: the recovery module reinstalls the composition with empty install data, so validator keys, the policy roster, the recovery policy and hook settings are all gone. At that point the account is closed, not exposed: no validator holds a key and the built-in route rejects the PQ custody. In the third transaction the PQ custody proposes one governance batch that configures all of it again and confirms it after the 24-hour maturity; from that block the account is PQ-only and the old key is dead as a signer.
 
-Step three moves guardians and recovery authority to their own PQ signature scripts through governed recovery configuration. New accounts skip all of this and are created with PQ custody in one createAccount call.
+Step three moves guardians and recovery authority to their own PQ signature scripts through governed recovery configuration. New accounts skip all of this: register the key, then one createAccount call with PQ custody, and the account never holds a P-256 key.
 
 The order is a deadline: public keys in confirmed transactions remain attackable once a quantum computer exists, and a P-256 custody key is enough to start a recovery, so the first two steps must finish before that. The planning horizon uses the Ethereum Foundation's estimate, eight to twelve years from 2026.
 
 On the page, step two is also unfolded as a four-phase timeline: beginRecovery, executeRecovery, the closed window, and the governance batch confirmation. The closed window's length is set by the governance maturity, not by the recovery delay.
 
-Standard accounts are not in these three steps: their address embeds the P-256 public key, so for now they transfer assets once to an SA. The protocol-level rekey registry is adopted and its prototype passes the tests on the core: once it ships, an account registers once, waits about a day, keeps its address, and the old key is void. Two points to state: it is a tool for proactive migration, not for recovery from theft; and an address rekeyed to an SA has its fees paid by another address.
+Standard accounts are not in these three steps. The protocol-level rekey registry is adopted and its prototype passes the tests on the core: once it ships, an account registers once, waits about a day, keeps its address, and the old key is void. Two points to state: it is a tool for proactive migration, not for recovery from theft; and an address rekeyed to an SA has its fees paid by another address.
 
 ### Page 13 · Comparison (about 90 s)
 
 Start with a question that comes up often: does post-quantum mean new addresses? It depends on whether the address encodes the key type. Bitcoin's address is a script template, so it needs a new output type (BIP-360), everyone moves coins, and BIP-361 proposes a deadline for old signatures; all drafts. An Ethereum EOA address is a public-key hash, so a new key is a new address, and the only way around it is EIP-7702 delegation to a smart account; OP has committed to moving every EOA there by 2036. BNB's BEP-713 does a precompile and smart accounts first, then protocol-level post-quantum key registration for existing addresses, with a testnet in early 2027. Algorand is already live with Falcon-1024; old addresses are kept through rekey, at three times the fee.
 
-A NEO address is the hash of the verification script and never encoded the key type. So there is no new address format, exchanges and explorers change nothing in address parsing, an SA account upgrades in place, a standard account transfers once to an SA for now, and once the protocol-level rekey registry ships it can keep its address and rekey in place. The system's CheckWitness needs no change either: an SA account's witness already goes through the SA's verify; what is missing is the native verify primitive and witness capacity.
+A NEO address is the hash of the verification script and never encoded the key type. So there is no new address format, exchanges and explorers change nothing in address parsing, an SA account upgrades in place, a standard account transfers once to an SA for now, and once the protocol-level rekey registry ships it can keep its address and rekey in place. The system's CheckWitness needs no change either: an SA account's witness already goes through the SA's verify; what is missing is the native verify primitives and the key registry.
 
-SA, Ethereum and BNB share one architecture: account abstraction plus ML-DSA. The difference is that SA is structurally simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address format does not change. In execution the others are ahead: Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date, Algorand is live; we have only the design and the measurements.
+On algorithms we differ from these chains: the primary scheme is UOV-Is-pkc with a 96-byte signature, the same as consensus; ML-DSA-65 is the backup. In architecture SA is in the same family as Ethereum and BNB: account abstraction. The difference is that SA is structurally simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address format does not change. In execution the others are ahead: Ethereum has precompile drafts and a consensus plan, BNB has a phased roadmap and a testnet date, Algorand is live; we have only the design and the measurements.
 
 ### Page 14 · Evidence grading (about 70 s)
 
-Before closing, let me grade the evidence, so it is clear which numbers on the pages can be quoted and which are still promises. Measured: the ratio of one hash call to one CheckSig call, from the gas probe after genesis persistence. Read from code: the witness caps, the transaction cap, the recovery behavior and the hybrid-AND precondition; the source column names the files.
+Before closing, let me grade the evidence, so it is clear which numbers on the pages can be quoted and which are still promises. Measured: the ratio of one hash call to one CheckSig call. Read from code: the witness caps, the transaction cap, the storage value cap, the recovery behavior and the hybrid-AND precondition; the source column names the files. Algorithm parameters: the UOV-Is-pkc key size, signature size and verification speed, from the pqov parameter set and public benchmarks.
 
-Design decision: the witness capacity, the value we propose now. Computed: the witness byte counts, from summing script bytes. External estimate: the eight-to-twelve-year horizon, from the Ethereum Foundation.
+Design decisions: the key registry, and both primitives entering the core together. Computed: the witness and blob byte counts, from summing script bytes. External estimate: the eight-to-twelve-year horizon, from the Ethereum Foundation.
 
-One last note: this design carries no prices. The execution fee factor, primitive prices and the verification budget are set by the platform when the work is implemented. The acronym expansions are on the last page.
+One last note: this design carries no prices. The execution fee factor, primitive prices, the registry storage price and the verification budget are set by the platform when the work is implemented. The acronym expansions are on the last page.
 
 ### Page 15 · Roadmap (about 75 s)
 
-Five milestones. M0 is the two core methods, the witness capacity, the hardfork flag and ACVP vectors. M1 is the PQ validator, the signature script builder, profile registration and the blob constants. M2 is the SDK and wallet. M3 is the re-key runbook and the migration rehearsal. M4 is dBFT, a platform decision.
+Five milestones. M0 is the two core verifiers, the key registry, the hardfork flag and the test vectors. M1 is the PQ validator, the signature script builder, key registration and address derivation, profile registration and the blob constants. M2 is the SDK and wallet. M3 is the re-key runbook and the migration rehearsal. M4 is dBFT, a platform decision, which leans to UOV-Is-pkc as well.
 
-The missing core artifacts are the two platform changes: the two CryptoLib methods and the witness capacity. Everything else is modules, SDK and documentation.
+The missing core artifacts are the two platform changes: the two CryptoLib verifiers and the key registry. Everything else is modules, SDK and documentation.
 
 The rekey registry is not in M0 to M4, but it already has a prototype on the core: 19 tests, with the full suite of 1800 passing. Its specification parameters are still to be decided; before launch every node implementation has to carry the same three witness gates, or it will disagree with the C# nodes.
 
@@ -152,23 +152,24 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 | Item | Value |
 | --- | --- |
 | Hash-to-verification work ratio | one `CryptoLib.sha256` call from the NeoVM ≈ two CheckSig calls (measured in .work/pq-gas-probe) |
-| Witness script limits | today 1024 B invocation, 1024 B verification; after `HF_PQ1` 8192 B / 4096 B for transaction witnesses |
-| `mldsa65Verify` | FIPS 204 · public key 1952 B · signature 3309 B · price out of scope |
-| `slhDsaSha2_128sVerify` | FIPS 205 · public key 32 B · signature 7856 B · price out of scope |
-| Pricing | out of scope: the execution fee factor, primitive prices and the verification budget are set by the platform when the work is implemented |
-| Activation gate | hardfork flag `HF_PQ1` (placeholder, final name assigned with the core release); before it both methods fault and longer witness scripts are invalid |
+| Algorithms | primary UOV-Is-pkc (pqov parameter set, the consensus algorithm); backup ML-DSA-65 (FIPS 204); the scheme is a property of the key |
+| `uovIsPkcVerify` | public key 66,576 B · signature 96 B · price out of scope |
+| `mldsa65Verify` | public key 1952 B · signature 3309 B · validator route only · price out of scope |
+| Key registry | `registerPqKey(schemeId, publicKey) -> keyHash`, keyHash = SHA-256(U8(schemeId) ‖ publicKey); `pqVerifyByKeyHash(message, keyHash, signature)`; append-only, one copy of a key on the chain |
+| Witness script limits | 1024 B invocation, 1024 B verification, unchanged |
+| Activation gate | hardfork flag `HF_PQ1` (placeholder, final name assigned with the core release); before it all five methods fault |
 | Signature field limit | 8192 B; operation limit 16384 B = 4096 args + 8192 sig + 4096 proofs |
-| blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = ML-DSA-65, 0x02 = SLH-DSA-SHA2-128s; 3314 B / 7861 B |
+| blob v1 | fixed byte layout `schemeId(1) | keyIndex(4, BE) | sig`; schemeId 0x01 = UOV-Is-pkc, 0x02 = ML-DSA-65; 101 B / 3314 B |
 | Signed object | standalone route: operation digest D; under a policy: member digest D_i; witness: U32LE(network) ‖ transaction hash |
-| Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + ML-DSA = 3396 B; P-256 + SLH-DSA = 7943 B, both fit; ML-DSA + SLH-DSA ≈ 11.2 KB does not fit |
-| PQ signature script | verification script 2025 B (ML-DSA-65) / 112 B (SLH-DSA); full witness 5343 B / 7975 B; one native verification plus one contract call; nothing deployed, nothing stored |
+| Composite envelope | `[[memberId, blob], ...]` (unchanged, NeoVM binary serialization): P-256 + UOV-Is-pkc ≈ 183 B; P-256 + ML-DSA-65 = 3396 B; UOV-Is-pkc + ML-DSA-65 ≈ 3.4 KB, all fit |
+| PQ signature script | verification script 107 B (embeds the keyHash); full witness 207 B; one registry lookup, one native verification plus one contract call; nothing deployed; UOV-Is-pkc only |
 | Hybrid policy | ThresholdPolicyModule with members [MultiSigValidator (P-256), PQValidator], weights 1 / 1; quorum 2 → AND, 1 → OR; the AND requires the policy to be the required validator |
 | Three migration steps | 1 hybrid on → 2 custody to PQ (beginRecovery with two witnesses → executeRecovery → governance batch reconfigures) → 3 guardians to PQ; the address never changes |
 | Cost of step 2 | configuration frozen during the recovery delay (7–90 days); account closed for at least 24 hours after execution |
-| Key enrolment | one ML-DSA-65 public key is 1952 B, stored once at enrolment |
+| Key enrolment | the public key enters the registry once (UOV-Is-pkc 66,576 B, ML-DSA-65 1952 B); a module slot keeps only the 33-byte keyHash |
 | Planning horizon | Ethereum Foundation CRQC estimate: 8–12 years from 2026 |
 | Emergency bridge | hash-based module via the validator route, at least 500 hash calls per verification |
-| Evidence grading | measured / read from code / design decision / computed / external estimate; prices are out of scope |
+| Evidence grading | measured / read from code / algorithm parameter / design decision / computed / external estimate; prices are out of scope |
 | Milestones | M0 platform changes · M1 artifacts · M2 SDK and wallet · M3 migration rehearsal · M4 dBFT (platform decision) |
 
 ## Appendix B · Questions the audience may ask
@@ -176,6 +177,14 @@ Thank you. Questions are welcome on the platform changes, the complexity and the
 Grouped by topic. Each answer uses only conclusions present in the design note; when asked about something the design does not define, say so and do not improvise.
 
 ### A. Why change the platform
+
+**Q: Why UOV-Is-pkc, and what if we want ML-DSA later?**
+
+A: UOV-Is-pkc has a 96-byte signature and fast verification, and it is the same algorithm and parameter set as the consensus signatures. It is still in round 3 of the NIST additional-signatures process, not yet standardized, so ML-DSA-65 enters the core in the same hardfork as the backup family. Changing algorithm later is a module and wallet matter: deploy a validator module with a new code hash, or have the wallet pick an existing scheme id; no further fork.
+
+**Q: Can a user choose the post-quantum algorithm?**
+
+A: Yes. The scheme is a property of each key: registering a key carries a scheme id, the signature carries the same id, and the module dispatches on it. One account can hold a UOV-Is-pkc key in one slot and an ML-DSA-65 key in another, and the existing threshold policy module can combine two signatures as an AND or an OR. The boundary is the core: verify primitives exist only in CryptoLib, so adding a family means every node upgrades, which is a hardfork; once a primitive is in the core, changing algorithm is a module and wallet matter.
 
 **Q: Why not just write a hash-signature validator module and leave the core alone?**
 
@@ -187,11 +196,11 @@ A: In Neo N3 the native surface for cryptography already is the CryptoLib native
 
 **Q: What exactly changes in the platform?**
 
-A: Two things under one hardfork flag, `HF_PQ1`. First, CryptoLib gains `mldsa65Verify` and `slhDsaSha2_128sVerify`. Second, for transaction witnesses the invocation script limit goes from 1024 to 8192 bytes and the verification script limit from 1024 to 4096 bytes. The SmartAccount native contract itself is unchanged, CheckSig and the existing hash methods, the transaction size and address derivation do not move, and prices are out of scope.
+A: Two things under one hardfork flag, `HF_PQ1`. First, CryptoLib gains two verifiers, `uovIsPkcVerify` and `mldsa65Verify`. Second, the same contract gains a key registry: `registerPqKey` stores a key and returns its hash, and `pqVerifyByKeyHash` fetches the key by hash and verifies. The SmartAccount native contract itself is unchanged; CheckSig and the existing hash methods, the transaction size, address derivation and the witness limits do not move, and prices are out of scope.
 
-**Q: Why touch the witness limits? Are the verifiers not enough?**
+**Q: Why a key registry? Are the verifiers not enough?**
 
-A: They are not. The verifiers alone protect only the validator route, that is, user operations. Every custody, governance proposer, guardian and recovery-authority check is a CheckWitness, and today the invocation and verification scripts of a witness hold 1024 bytes each: not enough for a 3309-byte signature or a 1952-byte public key. The 102400-byte transaction limit does not change, so a node's load does not grow.
+A: They are not. A UOV-Is-pkc public key is 66,576 bytes; the verification script limit is 1024 bytes and the contract storage value limit is 65,535, so neither can hold it. A NEO address is the hash of the verification script, so the key and the address are separated: the key is registered once and stored on chain, the script carries only its 32-byte hash, and the address is still the script hash. The witness carries only the 96-byte signature, 207 bytes in total, so the witness limits do not change.
 
 **Q: How are the two new methods priced?**
 
@@ -203,21 +212,21 @@ A: It is a placeholder for the hardfork flag; the final name and the activation 
 
 **Q: How do I know which numbers are measured?**
 
-A: The evidence-grading page lists them: the ratio of hash work to verification work is a probe measurement; the witness caps, the transaction cap, the recovery behavior and the hybrid precondition are read from core and module sources; the witness capacity is a design decision; the witness byte counts are computed; the eight-to-twelve-year horizon is an external estimate. Prices are out of scope.
+A: The evidence-grading page lists them: the ratio of hash work to verification work is a probe measurement; the witness caps, the transaction cap, the storage value cap, the recovery behavior and the hybrid precondition are read from core and module sources; the key and signature sizes are algorithm parameters; the key registry and both primitives entering together are design decisions; the witness byte counts are computed; the eight-to-twelve-year horizon is an external estimate. Prices are out of scope.
 
 ### B. Artifacts and encoding
 
 **Q: How does the public key get on chain? Does every operation carry it?**
 
-A: No. PQValidator stores schemeId and the public key per keyIndex at install (one addKey command in initData) or later through a configure command; the signature field in the operation is only the fixed layout `schemeId | keyIndex | sig`. The public key never travels with the operation. One ML-DSA-65 public key is 1952 bytes and is stored once, at enrolment.
+A: No. When a key is enrolled (one addKey command in initData, or a later configure command), the module calls `registerPqKey` to put the key in the core registry and keeps only its 33-byte hash in the slot; the signature field in the operation is only the fixed layout `schemeId | keyIndex | sig`. The public key never travels with the operation. A UOV-Is-pkc public key is 66,576 bytes and is stored once for the whole chain.
 
 **Q: How are keys added and revoked? Does custody call them directly?**
 
 A: Through the standard configure commands, exactly like a P256Validator key change: `["addKey", keyIndex, schemeId, publicKey]` and `["revokeKey", keyIndex]`, writable only in a core configure frame, so key changes take the governance path. The last live key cannot be revoked alone; to kill every key of an instance at once, use the core's revokeModuleCredentials.
 
-**Q: Does a 3309-byte ML-DSA signature fit? And SLH-DSA?**
+**Q: How large is a UOV-Is-pkc signature? And ML-DSA-65?**
 
-A: Both fit. The field limit is 8192 bytes, the ML-DSA-65 blob is 3314 bytes and the SLH-DSA blob is 7861 bytes. The composite envelope uses the NeoVM binary serialization, which adds a few bytes per entry: P-256 + ML-DSA is 3396 bytes and P-256 + SLH-DSA is 7943 bytes, both within the limit. The only thing that does not fit is ML-DSA and SLH-DSA in one operation, about 11.2 KB. ML-DSA-65 is the primary family; SLH-DSA is the fallback family with a different security assumption.
+A: A UOV-Is-pkc blob is only 101 bytes and an ML-DSA-65 blob is 3314; the field limit is 8192 bytes, so both fit. The composite envelope uses the NeoVM binary serialization, which adds a few bytes per entry: P-256 + UOV-Is-pkc is about 183 bytes, P-256 + ML-DSA-65 is 3396, and both post-quantum schemes in one operation are about 3.4 KB. UOV-Is-pkc is the primary scheme; ML-DSA-65 is the backup family.
 
 **Q: What exactly does the module sign?**
 
@@ -225,7 +234,7 @@ A: A 32-byte digest, pure mode, no pre-hash and no context string. On a standalo
 
 **Q: What is the PQ signature script, and why not deploy a contract?**
 
-A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds one public key, builds `U32LE(network) ‖ transaction hash` itself and calls the primitive. The address is the script hash and CheckWitness accepts it unchanged. A deployed contract was rejected: it needs a deployment, the key has to be stored in state, it carries update and destroy authority, and there is no offline address; and under the 1024-byte witness limits it could not be used either.
+A: It is the post-quantum counterpart of Neo's signature contract: a verification script that embeds the 32-byte key hash, builds `U32LE(network) ‖ transaction hash` itself and calls `pqVerifyByKeyHash`, which fetches the key from the registry and verifies. The address is the script hash, CheckWitness accepts it unchanged, and a witness is 207 bytes. Embedding the key in the script does not fit; a deployed contract was rejected: it needs a deployment, puts another contract on chain, and its address is not derived from the script template offline.
 
 **Q: Can a witness signature be replayed?**
 
@@ -239,9 +248,9 @@ A: No. The existing ThresholdPolicyModule with members [MultiSigValidator (P-256
 
 A: The profile's capabilities are four closed booleans; the signature family is not a profile field. Wallets pick the signer by module code hash; an encoding change is a new code hash.
 
-**Q: Does validation consume state? Does SLH-DSA need a reuse counter?**
+**Q: Does validation consume state?**
 
-A: No, and it needs none. The core calls validateUserOp with the read-only flag; both families are stateless, multi-use signatures (the one-time ones are LMS/XMSS, not SLH-DSA), and onUserOpComplete only checks the caller. Replay is stopped by the core's nonce channel and the operation digest.
+A: No. The core calls validateUserOp with the read-only flag, `pqVerifyByKeyHash` only reads the registry, both schemes are stateless multi-use signatures (the one-time ones are LMS/XMSS), and onUserOpComplete only checks the caller. Replay is stopped by the core's nonce channel and the operation digest.
 
 ### C. Routes and migration
 
@@ -273,7 +282,7 @@ A: The scheme does not predict; it uses a planning horizon: the Ethereum Foundat
 
 **Q: Is our scheme better than Ethereum's?**
 
-A: The architecture is the same: account abstraction plus ML-DSA. Structurally SA is simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address never changes. In execution Ethereum is ahead: the precompile spec and the consensus plan exist; we have the design and the measurements.
+A: The architecture is the same: account abstraction. The algorithm differs: our primary scheme is UOV-Is-pkc with a 96-byte signature, the same as consensus; Ethereum and BNB go with ML-DSA. Structurally SA is simpler: the platform needs one hardfork, hybrid is expressed directly by an existing module, and the address never changes. In execution Ethereum is ahead: the precompile spec and the consensus plan exist; we have the design and the measurements.
 
 **Q: Against Bitcoin's BIP-360?**
 
@@ -293,8 +302,8 @@ A: For now a standard account's address embeds its P-256 public key, so a new ke
 
 **Q: What about dBFT consensus?**
 
-A: Out of scope. Block headers and the dBFT validator multisig are a Neo platform decision, listed as milestone M4; the SA scheme covers the four authentication paths at the account layer. The 1024-byte limit of header and consensus witnesses is not part of this change either.
+A: Out of scope, but aligned: block headers and the dBFT validator multisig are a Neo platform decision, currently leaning to UOV-Is-pkc as well (see the consensus roadmap), listed as milestone M4; the SA scheme covers the four authentication paths at the account layer. The two scheme registries are closed separately, and a key cannot be used across entry points.
 
 **Q: Where can we go now?**
 
-A: M0: the two CryptoLib methods, the witness capacity, the hardfork flag and NIST ACVP vectors. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.
+A: M0: the two CryptoLib verifiers, the key registry, the hardfork flag and the test vectors. Those two platform changes are the only missing core artifacts; M1–M3 are modules, SDK and documentation.
