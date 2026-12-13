@@ -1,0 +1,729 @@
+{
+  "name": "SmartAccount",
+  "abiVersion": 1,
+  "profileParameterDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "methods": [
+    {
+      "name": "applyThreshold",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "bootstrapAccount",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "cancelRecovery",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "cancelThreshold",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "finalizeRecovery",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getAccount",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getAccountAddress",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Hash160",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getKey",
+      "parameters": [
+        {
+          "name": "keyHash",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getProtocolInfo",
+      "parameters": [],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getRecovery",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getSchemeInfo",
+      "parameters": [
+        {
+          "name": "schemeId",
+          "type": "Integer"
+        }
+      ],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getSessionKey",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionKeyHash",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Array",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "getTxSessionKey",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "returntype": "ByteArray",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "grantSessionKey",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "scopeMode",
+          "type": "Integer"
+        },
+        {
+          "name": "allowedContract",
+          "type": "Hash160"
+        },
+        {
+          "name": "validUntilBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "maxFeePerTx",
+          "type": "Integer"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "initiateRecovery",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "newSchemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "newKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "guardianProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "ByteArray",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "proposeThreshold",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "thresholdM",
+          "type": "Integer"
+        },
+        {
+          "name": "members",
+          "type": "Array"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "ByteArray",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "registerKey",
+      "parameters": [
+        {
+          "name": "schemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "publicKey",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "ByteArray",
+      "safe": false,
+      "callFlags": "States | AllowNotify",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "revokeAllSessions",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "revokeSessionKey",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "rotateCustody",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "newSchemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "newKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "oldAuth",
+          "type": "ByteArray"
+        },
+        {
+          "name": "newSig",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "setGuardians",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "expiryBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "thresholdM",
+          "type": "Integer"
+        },
+        {
+          "name": "guardians",
+          "type": "Array"
+        },
+        {
+          "name": "authProof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Void",
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "verify",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "proof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Boolean",
+      "safe": true,
+      "callFlags": "ReadOnly",
+      "activeIn": "HF_PostQuantum"
+    },
+    {
+      "name": "verifyMessage",
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "appDomain",
+          "type": "ByteArray"
+        },
+        {
+          "name": "payloadHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "proof",
+          "type": "ByteArray"
+        }
+      ],
+      "returntype": "Boolean",
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_PostQuantum"
+    }
+  ],
+  "events": [
+    {
+      "name": "KeyRegistered",
+      "id": 0,
+      "parameters": [
+        {
+          "name": "keyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "schemeId",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "AccountCreated",
+      "id": 1,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "receivingAddress",
+          "type": "Hash160"
+        },
+        {
+          "name": "schemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "keyHash",
+          "type": "ByteArray"
+        }
+      ]
+    },
+    {
+      "name": "CustodyRotated",
+      "id": 2,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "newSchemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "newKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "epoch",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "ThresholdProposed",
+      "id": 3,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "readyHeight",
+          "type": "Integer"
+        },
+        {
+          "name": "endHeight",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "ThresholdApplied",
+      "id": 4,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "epoch",
+          "type": "Integer"
+        },
+        {
+          "name": "rosterGen",
+          "type": "Integer"
+        },
+        {
+          "name": "thresholdM",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "ThresholdCancelled",
+      "id": 5,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        }
+      ]
+    },
+    {
+      "name": "SessionKeyGranted",
+      "id": 6,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "scopeMode",
+          "type": "Integer"
+        },
+        {
+          "name": "allowedContract",
+          "type": "Hash160"
+        },
+        {
+          "name": "validUntilBlock",
+          "type": "Integer"
+        },
+        {
+          "name": "maxFeePerTx",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "SessionKeyRevoked",
+      "id": 7,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionKeyHash",
+          "type": "ByteArray"
+        }
+      ]
+    },
+    {
+      "name": "AllSessionsRevoked",
+      "id": 8,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "sessionEpoch",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "GuardiansUpdated",
+      "id": 9,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "guardianThresholdM",
+          "type": "Integer"
+        },
+        {
+          "name": "guardianGen",
+          "type": "Integer"
+        },
+        {
+          "name": "guardianCount",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "RecoveryInitiated",
+      "id": 10,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "targetSchemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "targetKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "readyHeight",
+          "type": "Integer"
+        },
+        {
+          "name": "endHeight",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "RecoveryFinalized",
+      "id": 11,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        },
+        {
+          "name": "newSchemeId",
+          "type": "Integer"
+        },
+        {
+          "name": "newKeyHash",
+          "type": "ByteArray"
+        },
+        {
+          "name": "epoch",
+          "type": "Integer"
+        }
+      ]
+    },
+    {
+      "name": "RecoveryCancelled",
+      "id": 12,
+      "parameters": [
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        },
+        {
+          "name": "rid",
+          "type": "ByteArray"
+        }
+      ]
+    }
+  ]
+}

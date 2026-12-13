@@ -13,7 +13,7 @@ revision instead of the SmartAccount surface.
 Two independent gates, both additive and never rewriting sources:
 
 * Budget: the SmartAccount-specific line count must stay at or below ``--budget``
-  (default 4,373, the ceiling recorded in the v4.1 remediation plan).
+  (default 4,373).
 * Ownership: module policy belongs to the user-space modules under
   ``contracts/modules`` and ``contracts/plugins``. The native core must not
   1. declare a storage prefix from the module-owned ``0x80..0xFF`` range,
@@ -52,7 +52,6 @@ MODULE_METHODS = (
     "getPendingConfigurationIntentIds",
     "getLastCompletion",
     "beginRecovery",
-    "cancelRecovery",
     "executeRecovery",
     "getRecoveryStatus",
     "getRecoveryPolicySnapshot",
@@ -72,13 +71,13 @@ MODULE_POLICY_TYPES = (
     "RecoveryPolicy",
     "HookAuthority",
     "SigningPolicy",
-    "PolicyExecutionProbe",
-    "SocialRecoveryService",
+    "V5Roster",
+    "V5Seat",
+    "V5SeatPlan",
     "ModuleSupport",
 )
 MODULE_CONSTANTS = (
     "SA_INTENT_",
-    "SA_RECOVERY_",
     "SA_MODULE_LIMIT_THRESHOLD",
     "SA_MODULE_LIMIT_MEMBERS",
 )

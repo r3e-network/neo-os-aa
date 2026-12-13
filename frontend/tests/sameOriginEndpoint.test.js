@@ -73,115 +73,10 @@ test('F-15: the runtime location of the environment is honored when no explicit 
   }
 });
 
-let importCounter = 0;
-async function importWalletService(windowStub) {
-  globalThis.window = windowStub;
-  try {
-    importCounter += 1;
-    const moduleUrl = new URL(
-      `../src/services/walletService.js?same-origin-test=${importCounter}`,
-      import.meta.url,
-    );
-    return await import(moduleUrl.href);
-  } finally {
-    delete globalThis.window;
-  }
-}
-
-test('F-15: relayTransaction refuses a cross-origin relay endpoint BEFORE any fetch', async () => {
-  // Re-verified from code: relayTransaction used to POST the fully-signed
-  // transaction to ANY absolute relayEndpoint supplied in the request. The
-  // guard must throw the machine-readable error and never touch the network.
-  const windowStub = {
-    localStorage: {
-      getItem: () => null,
-      setItem: () => {},
-      removeItem: () => {},
-    },
-    location: { origin: 'https://app.example' },
-  };
-  const { walletService } = await importWalletService(windowStub);
-
-  const originalFetch = globalThis.fetch;
-  let fetchAttempts = 0;
-  globalThis.fetch = async () => {
-    fetchAttempts += 1;
-    throw new Error('fetch must not be reached');
-  };
-
-  try {
-    await assert.rejects(
-      () => walletService.relayTransaction({
-        relayEndpoint: 'https://evil.example/api/relay-transaction',
-        signedTx: '0xdangerous-signed-transaction',
-      }),
-      (error) => {
-        assert.equal(error?.message, 'EC_credential_endpoint_not_same_origin');
-        return true;
-      },
-      'the refusal names the same-origin policy',
-    );
-    assert.equal(fetchAttempts, 0, 'no network call may carry the signed transaction away');
-
-    await assert.rejects(
-      () => walletService.relayTransaction({
-        relayEndpoint: '//evil.example/api/relay-transaction',
-        signedTx: '0xdangerous-signed-transaction',
-      }),
-      (error) => error?.message === 'EC_credential_endpoint_not_same_origin',
-      'protocol-relative endpoints are refused too',
-    );
-    assert.equal(fetchAttempts, 0);
-
-    await assert.rejects(
-      () => walletService.relayTransaction({ signedTx: '0xdangerous-signed-transaction' }),
-      (error) => error?.message === 'EC_credential_endpoint_not_same_origin',
-      'a missing endpoint fails closed, it does not default anywhere',
-    );
-    assert.equal(fetchAttempts, 0);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('F-15: relayTransaction still reaches the default root-relative relay endpoint', async () => {
-  const windowStub = {
-    localStorage: {
-      getItem: () => null,
-      setItem: () => {},
-      removeItem: () => {},
-    },
-    location: { origin: 'https://app.example' },
-  };
-  const { walletService } = await importWalletService(windowStub);
-
-  const originalFetch = globalThis.fetch;
-  let fetchAttempts = 0;
-  globalThis.fetch = async () => {
-    fetchAttempts += 1;
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, txid: '0xabc' }),
-    };
-  };
-
-  try {
-    const payload = await walletService.relayTransaction({
-      relayEndpoint: '/api/relay-transaction',
-      signedTx: '0xlegitimate',
-    });
-    assert.equal(fetchAttempts, 1, 'the same-origin path is fetched exactly once');
-    assert.equal(payload.ok, true);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('F-15: didService and notificationService guard the idToken-carrying endpoints before any fetch', () => {
-  // didService/notificationService import through the '@/' vite alias, so their
-  // guard wiring is pinned from source: the same-origin check must run BEFORE
-  // the fetch that ships the idToken, using the shared guard + EC code.
+test('F-15: didService guards the idToken-carrying endpoint before any fetch', () => {
+  // didService imports through the '@/' vite alias, so its guard wiring is
+  // pinned from source: the same-origin check must run BEFORE the fetch
+  // that ships the idToken, using the shared guard + EC code.
   const didSource = fs.readFileSync(
     path.resolve('src/services/didService.js'),
     'utf8',
@@ -193,14 +88,4 @@ test('F-15: didService and notificationService guard the idToken-carrying endpoi
   assert.ok(didGuard < didFetch, 'the origin check runs BEFORE the idToken is sent');
   assert.match(didSource, /credentialEndpointNotSameOrigin/, 'refusal uses the shared EC error code');
 
-  const notificationSource = fs.readFileSync(
-    path.resolve('src/services/notificationService.js'),
-    'utf8',
-  );
-  const notifyGuard = notificationSource.indexOf('resolveSameOriginApiEndpoint');
-  const notifyFetch = notificationSource.indexOf('await fetchWithTimeout(endpoint');
-  assert.ok(notifyGuard >= 0, 'notificationService verifies the endpoint origin');
-  assert.ok(notifyFetch >= 0, 'notificationService still performs the notification fetch');
-  assert.ok(notifyGuard < notifyFetch, 'the origin check runs BEFORE the idToken is sent');
-  assert.match(notificationSource, /credentialEndpointNotSameOrigin/, 'refusal uses the shared EC error code');
 });

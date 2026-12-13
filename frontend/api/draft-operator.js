@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { DRAFT_METADATA_HISTORY_LIMITS } from '../src/features/operations/constants.js';
+import { isArchiveLinkMutation } from '../src/features/operations/archiveLinkMutations.js';
 import {
   canonicalizeOperatorMutationPayload,
   importOperatorPublicKey,
@@ -8,16 +8,6 @@ import {
 } from './operatorMutationHelpers.js';
 import { attachRequestId, beginDurableRequest, completeDurableRequest, failDurableRequest } from './requestDurability.js';
 import { checkRateLimit, resolveClientIp, resolveRateLimitFailure } from './rateLimiter.js';
-
-const OPERATOR_ACTIVITY_TYPES = new Set([
-  'signature_added',
-  'draft_created',
-  'relay_preflight',
-  'broadcast_client',
-  'broadcast_relay',
-  'collaborator_link_rotated',
-  'operator_link_rotated',
-]);
 
 function getServiceSupabaseClient() {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
@@ -40,24 +30,6 @@ function createScopedPath(shareSlug, slug) {
 
 function clone(value) {
   return value == null ? value : JSON.parse(JSON.stringify(value));
-}
-
-function trimEventList(items = [], limit = DRAFT_METADATA_HISTORY_LIMITS.activity) {
-  const list = Array.isArray(items) ? items.map((item) => clone(item)) : [];
-  return list
-    .sort((left, right) => String(left.createdAt).localeCompare(String(right.createdAt)))
-    .slice(Math.max(0, list.length - limit));
-}
-
-function trimReceiptList(items = [], limit = DRAFT_METADATA_HISTORY_LIMITS.submissionReceipts) {
-  const list = Array.isArray(items) ? items.map((item) => clone(item)) : [];
-  return list
-    .sort((left, right) => String(left.createdAt).localeCompare(String(right.createdAt)))
-    .slice(Math.max(0, list.length - limit));
-}
-
-function resolveOperatorAccessScope(draft = {}, accessSlug = '') {
-  return draft?.operator_slug && accessSlug === draft.operator_slug ? 'operate' : 'read';
 }
 
 function serializeDraft(draft = {}, { accessScope = 'read' } = {}) {
@@ -115,13 +87,6 @@ function nextScopedSlug(...reserved) {
     candidate = globalThis.crypto?.randomUUID?.() || `share-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   }
   return candidate;
-}
-
-function assertOperatorActivityAllowed(payload = {}) {
-  const type = String(payload?.type || '').trim();
-  if (!OPERATOR_ACTIVITY_TYPES.has(type)) {
-    throw new Error('draft_activity_scope_not_allowed');
-  }
 }
 
 function sendJson(res, statusCode, payload, requestId) {
@@ -201,30 +166,9 @@ async function handleMutation({ supabase, shareSlug, accessSlug, mutation, paylo
     throw new Error('invalid_operator_signature');
   }
 
-  const metadata = clone(draft.metadata || {});
   const patch = {};
 
   switch (mutation) {
-    case 'setStatus':
-      patch.status = String(payload?.status || '').trim() || draft.status;
-      break;
-    case 'setRelayPreflight':
-      patch.metadata = {
-        ...metadata,
-        relayPreflight: clone(payload?.relayPreflight ?? null),
-      };
-      break;
-    case 'appendSubmissionReceipt': {
-      const nextReceipts = trimReceiptList([...(metadata.submissionReceipts || []), clone(payload?.receipt || {})]);
-      patch.metadata = { ...metadata, submissionReceipts: nextReceipts };
-      break;
-    }
-    case 'appendActivity': {
-      assertOperatorActivityAllowed(payload?.event || {});
-      const nextActivity = trimEventList([...(metadata.activity || []), clone(payload?.event || {})]);
-      patch.metadata = { ...metadata, activity: nextActivity };
-      break;
-    }
     case 'rotateCollaboratorLink': {
       const nextCollaboration = nextScopedSlug(draft.share_slug, draft.collaboration_slug, draft.operator_slug);
       patch.collaboration_slug = nextCollaboration;
@@ -263,11 +207,24 @@ async function handleMutation({ supabase, shareSlug, accessSlug, mutation, paylo
 
 export default async function handler(req, res) {
   const requestPayload = req.body || {};
+  const action = String(requestPayload.action || '').trim();
+  const mutation = String(requestPayload.mutation || '').trim();
+  if (req.method !== 'POST') {
+    res.setHeader?.('Allow', 'POST');
+    return sendJson(res, 405, { error: 'method_not_allowed' });
+  }
+  if (action === 'mutate' && !isArchiveLinkMutation(mutation)) {
+    res.setHeader?.('Cache-Control', 'no-store');
+    return sendJson(res, 410, {
+      error: 'draft_transaction_mutation_retired',
+      message: 'Archived drafts only support access-link management. Signing, simulation and submission are unavailable.',
+    });
+  }
   const durable = await beginDurableRequest({
     req,
     routeName: 'draft_operator',
     payload: requestPayload,
-    replay: String(requestPayload.action || '').trim() !== 'claim',
+    replay: action !== 'claim',
     fingerprint: {
       method: req.method,
       action: requestPayload.action || '',
@@ -301,11 +258,6 @@ export default async function handler(req, res) {
     }
   }
 
-  if (req.method !== 'POST') {
-    await failDurableRequest(durable.context, { statusCode: 405, error: 'method_not_allowed', phase: 'method' });
-    return sendJson(res, 405, { error: 'method_not_allowed' }, requestId);
-  }
-
   const clientIp = resolveClientIp(req);
   const rateLimit = await checkRateLimit(clientIp);
 
@@ -325,7 +277,6 @@ export default async function handler(req, res) {
     return sendJson(res, 501, { error: 'operator_mutation_not_configured', message: 'Signed operator mutations require SUPABASE_SERVICE_ROLE_KEY on the server.' }, requestId);
   }
 
-  const action = String(requestPayload?.action || '').trim();
   const shareSlug = String(requestPayload?.shareSlug || '').trim();
   const accessSlug = String(requestPayload?.accessSlug || '').trim();
 
@@ -350,7 +301,7 @@ export default async function handler(req, res) {
         supabase,
         shareSlug,
         accessSlug,
-        mutation: String(requestPayload?.mutation || '').trim(),
+        mutation,
         payload: requestPayload?.payload || {},
         counter: requestPayload?.counter,
         signature: String(requestPayload?.signature || ''),
@@ -365,7 +316,7 @@ export default async function handler(req, res) {
     const message = error?.message || String(error);
     const status = /not_configured/.test(message)
       ? 501
-      : /missing_operator_access|unsupported_operator_action|draft_activity_scope_not_allowed/.test(message)
+      : /missing_operator_access|unsupported_operator_action/.test(message)
         ? 400
         : /draft_not_found/.test(message)
           ? 404

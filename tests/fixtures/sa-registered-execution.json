@@ -1,0 +1,311 @@
+{
+  "originalAccount": {
+    "type": "Array",
+    "value": [
+      {
+        "type": "Boolean",
+        "value": true
+      },
+      {
+        "type": "Integer",
+        "value": "4"
+      },
+      {
+        "type": "ByteString",
+        "value": "UWTfsQhJ1+J1sFvn5Lq+xHyfXLtmbfjtVgDnzNtgfic="
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Integer",
+        "value": "1"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Array",
+        "value": []
+      },
+      {
+        "type": "Any"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      }
+    ]
+  },
+  "originalKey": {
+    "type": "Array",
+    "value": [
+      {
+        "type": "Integer",
+        "value": "4"
+      },
+      {
+        "type": "ByteString",
+        "value": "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"
+      }
+    ]
+  },
+  "protocol": {
+    "type": "Array",
+    "value": [
+      {
+        "type": "Integer",
+        "value": "1"
+      },
+      {
+        "type": "Integer",
+        "value": "860833102"
+      },
+      {
+        "type": "ByteString",
+        "value": "FXyo2pGimVhvX6rEJnx9d+xroHk/jZt7XqpvpO8dTR8="
+      },
+      {
+        "type": "ByteString",
+        "value": "hIAVDDk3mc7VPlPF+n59IvDDjTk="
+      },
+      {
+        "type": "ByteString",
+        "value": "ZtRCzkt6TtVUtpUVQToVrb3DDaaEAhUJS0vIZHd+NtY="
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Array",
+        "value": [
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "1"
+              },
+              {
+                "type": "Integer",
+                "value": "1"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "2"
+              },
+              {
+                "type": "Integer",
+                "value": "1"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "3"
+              },
+              {
+                "type": "Integer",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "4"
+              },
+              {
+                "type": "Integer",
+                "value": "1"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "5"
+              },
+              {
+                "type": "Integer",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "6"
+              },
+              {
+                "type": "Integer",
+                "value": "0"
+              }
+            ]
+          },
+          {
+            "type": "Array",
+            "value": [
+              {
+                "type": "Integer",
+                "value": "7"
+              },
+              {
+                "type": "Integer",
+                "value": "0"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Integer",
+        "value": "100000"
+      },
+      {
+        "type": "Integer",
+        "value": "32768"
+      }
+    ]
+  },
+  "genesisHash": "0x1f4d1defa46faa5e7b9b8d3f79a06bec777d7c26c4aa5f6f5899a291daa87c15",
+  "proxy": {
+    "type": "ByteString",
+    "value": "gtymWJFpXB0GgcdgkaGOz8SrY4I="
+  },
+  "openingLog": {
+    "txid": "0x08047d898a28b804c4a3d03c7a430b431ead2c5107548983dd43ab3f556d7823",
+    "executions": [
+      {
+        "trigger": "Application",
+        "vmstate": "HALT",
+        "notifications": [
+          {
+            "contract": "0x398dc3f0227d7efac5533ed5ce9937390c158084",
+            "eventname": "KeyRegistered",
+            "state": {
+              "type": "Array",
+              "value": [
+                {
+                  "type": "ByteString",
+                  "value": "UWTfsQhJ1+J1sFvn5Lq+xHyfXLtmbfjtVgDnzNtgfic="
+                },
+                {
+                  "type": "Integer",
+                  "value": "4"
+                }
+              ]
+            }
+          },
+          {
+            "contract": "0x398dc3f0227d7efac5533ed5ce9937390c158084",
+            "eventname": "AccountCreated",
+            "state": {
+              "type": "Array",
+              "value": [
+                {
+                  "type": "ByteString",
+                  "value": "UWTfsQhJ1+J1sFvn5Lq+xHyfXLs="
+                },
+                {
+                  "type": "ByteString",
+                  "value": "gtymWJFpXB0GgcdgkaGOz8SrY4I="
+                },
+                {
+                  "type": "Integer",
+                  "value": "4"
+                },
+                {
+                  "type": "ByteString",
+                  "value": "UWTfsQhJ1+J1sFvn5Lq+xHyfXLtmbfjtVgDnzNtgfic="
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "rotatedAccount": {
+    "type": "Array",
+    "value": [
+      {
+        "type": "Boolean",
+        "value": true
+      },
+      {
+        "type": "Integer",
+        "value": "1"
+      },
+      {
+        "type": "ByteString",
+        "value": "q8nyRUHvFIfIDimlz3Oy07eHcR2kIIqInlYAgg5jsE8="
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Integer",
+        "value": "2"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      },
+      {
+        "type": "Array",
+        "value": []
+      },
+      {
+        "type": "Any"
+      },
+      {
+        "type": "Integer",
+        "value": "0"
+      }
+    ]
+  },
+  "rotatedKey": {
+    "type": "Array",
+    "value": [
+      {
+        "type": "Integer",
+        "value": "1"
+      },
+      {
+        "type": "ByteString",
+        "value": "A1FaAVBSNKhepfV3pV7D7zgPHB/2gxpfmyhlop1BAp3O"
+      }
+    ]
+  }
+}

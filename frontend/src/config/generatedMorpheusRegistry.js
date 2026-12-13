@@ -1,6 +1,6 @@
 /* eslint-disable */
-// Generated from neo-os-services/scripts/export-public-network-registry.mjs.
-// Do not edit manually; re-export from the Morpheus canonical oracle workspace.
+// AA projection of neo-os-services/scripts/export-public-network-registry.mjs; excludes retired SmartAccount entries.
+// Do not edit manually; run scripts/sync_morpheus_registry.mjs against the reviewed checkout.
 
 export const MORPHEUS_PUBLIC_REGISTRY = {
   "mainnet": {
@@ -29,26 +29,12 @@ export const MORPHEUS_PUBLIC_REGISTRY = {
       "neoDidServiceDid": "did:morpheus:neo_n3:service:neodid"
     },
     "contracts": {
-      "saCore": "0x0268a387913b250166ddec032b03332690a1ef78",
-      "saWeb3AuthVerifier": "0xf5c452cd4ba29dcdc47026383568c0d8b38d9272",
-      "saSessionKeyVerifier": "0x3ba8333406e59f9fd83cf378b33706a33d9f3755",
-      "saSocialRecoveryVerifier": "0x198b3a9cec9bccc2110d19bd929b10374a9d034d",
-      "saAddressMarket": "0xae7afe3a85ab08bfd1d4907b35ae8b80c75b3a69",
-      "saPaymaster": "0xa0defa2bc6d7a71ba1e237149287c8ca4ff46caf",
       "morpheusOracle": "0xf54d8584ef82315c1800373272ab08ae0db2d5ef",
       "oracleCallbackConsumer": "0xe1226268f2fe08bea67fb29e1c8fda0d7c8e9844",
       "morpheusDatafeed": "0x03013f49c42a14546c8bbe58f9d434c3517fccab",
       "morpheusNeoDid": "0xb81f31ea81e279793b30411b82c2e82078b63105"
     },
     "domains": {
-      "sa": "smartwallet.neo",
-      "saAlias": "sa.morpheus.neo",
-      "saCore": "core.smartwallet.neo",
-      "saWeb3AuthVerifier": "web3auth.smartwallet.neo",
-      "saSessionKeyVerifier": "sessionkey.smartwallet.neo",
-      "saSocialRecoveryVerifier": "recovery.smartwallet.neo",
-      "saAddressMarket": "market.smartwallet.neo",
-      "saPaymaster": "paymaster.smartwallet.neo",
       "oracle": "oracle.morpheus.neo",
       "callbackConsumer": "callback.morpheus.neo",
       "datafeed": "pricefeed.morpheus.neo",
@@ -81,26 +67,12 @@ export const MORPHEUS_PUBLIC_REGISTRY = {
       "neoDidServiceDid": "did:morpheus:neo_n3:service:neodid"
     },
     "contracts": {
-      "saCore": "0xdbf38e7b2117186bf7a5e17ead702322c0c5b6f2",
-      "saWeb3AuthVerifier": "0x1111f5b6b046a964c75d208998c13945ce172e85",
-      "saSessionKeyVerifier": "0xed44c88535650b4dd6b8d59776e6ed045462cab6",
-      "saSocialRecoveryVerifier": "",
-      "saAddressMarket": "0x6b979cdd246cc6491a20000a2a822e497c92c23b",
-      "saPaymaster": "",
       "morpheusOracle": "0xf54d8584ef82315c1800373272ab08ae0db2d5ef",
       "oracleCallbackConsumer": "0x0ac1fa9cdcb66c1672f0642f62d767902f460f2b",
       "morpheusDatafeed": "0x9bea75cf702f6afc09125aa6d22f082bfd2ee064",
       "morpheusNeoDid": ""
     },
     "domains": {
-      "sa": "",
-      "saAlias": "",
-      "saCore": "",
-      "saWeb3AuthVerifier": "",
-      "saSessionKeyVerifier": "",
-      "saSocialRecoveryVerifier": "",
-      "saAddressMarket": "",
-      "saPaymaster": "",
       "oracle": "",
       "callbackConsumer": "",
       "datafeed": "",

@@ -1,15 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 
-import { getRuntimeConfig, DEFAULT_RELAY_ENDPOINT } from '../src/config/runtimeConfig.js';
+import { getRuntimeConfig } from '../src/config/runtimeConfig.js';
 import { getOperationsRuntime } from '../src/config/operationsRuntime.js';
 import { createSupabaseBrowserClient, resetSupabaseClientForTests } from '../src/lib/supabaseClient.js';
 
-test('getRuntimeConfig exposes Supabase and relay settings', () => {
+test('getRuntimeConfig exposes independent Supabase settings', () => {
   const config = getRuntimeConfig({
-    VITE_SA_HASH: '0x1111111111111111111111111111111111111111',
     VITE_SA_RPC_URL: 'https://rpc.example.org',
     VITE_SUPABASE_URL: 'https://example.supabase.co',
     VITE_SUPABASE_ANON_KEY: 'public-anon-key',
@@ -17,22 +14,13 @@ test('getRuntimeConfig exposes Supabase and relay settings', () => {
 
   assert.deepEqual(config, {
     morpheusNetwork: 'mainnet',
-    smartAccountHash: '1111111111111111111111111111111111111111',
-    smartAccountDomain: 'smartwallet.neo',
     rpcUrl: 'https://rpc.example.org',
     networkMagic: 860833102,
     supabaseUrl: 'https://example.supabase.co',
     supabaseAnonKey: 'public-anon-key',
-    relayEndpoint: DEFAULT_RELAY_ENDPOINT,
-    relayRpcUrl: 'https://rpc.example.org',
-    relayMetaEnabled: false,
-    relayRawEnabled: false,
     explorerBaseUrl: 'https://neotube.io/tx/',
     matrixContractHash: '',
-    addressMarketHash: 'ae7afe3a85ab08bfd1d4907b35ae8b80c75b3a69',
-    paymasterHash: 'a0defa2bc6d7a71ba1e237149287c8ca4ff46caf',
     n3IndexApiBaseUrl: 'https://api.n3index.dev',
-    saReadApiBaseUrl: '',
     n3IndexNetwork: 'mainnet',
     neoNnsContractHash: '50ac1c37690cc2cfc594472833cf57505d5f46de',
     web3AuthClientId: '',
@@ -57,7 +45,6 @@ test('getRuntimeConfig exposes Supabase and relay settings', () => {
       'neodid.bind',
       'neodid.action_ticket',
       'neodid.recovery_ticket',
-      'paymaster.authorize',
     ],
     morpheusTopology: {
       ingressPlane: 'edge_gateway',
@@ -93,10 +80,7 @@ test('getRuntimeConfig switches implicit defaults to testnet when selected', () 
     VITE_SUPABASE_ANON_KEY: 'public-anon-key',
   });
 
-  assert.equal(config.smartAccountHash, 'dbf38e7b2117186bf7a5e17ead702322c0c5b6f2');
-  assert.equal(config.smartAccountDomain, '');
   assert.equal(config.rpcUrl, 'https://api.n3index.dev/testnet');
-  assert.equal(config.relayRpcUrl, 'https://api.n3index.dev/testnet');
   assert.equal(config.n3IndexNetwork, 'testnet');
   assert.equal(config.neoDidDomain, '');
   assert.equal(config.morpheusNetwork, 'testnet');
@@ -111,16 +95,12 @@ test('getRuntimeConfig switches implicit defaults to testnet when selected', () 
   );
 });
 
-test('getOperationsRuntime derives collaboration and relay flags', () => {
+test('getOperationsRuntime derives collaboration for the archive', () => {
   const runtime = getOperationsRuntime({
     morpheusNetwork: 'testnet',
     networkMagic: 894710606,
     supabaseUrl: 'https://example.supabase.co',
     supabaseAnonKey: 'anon',
-    relayEndpoint: '/api/relay-transaction',
-    relayRpcUrl: 'https://rpc.example.org',
-    relayMetaEnabled: true,
-    relayRawEnabled: false,
     explorerBaseUrl: 'https://testnet.ndoras.com/transaction',
     matrixContractHash: '994c3cbe0d8641b9c911452c37191de8dd9f5f4e',
     n3IndexApiBaseUrl: 'https://api.n3index.dev',
@@ -130,13 +110,8 @@ test('getOperationsRuntime derives collaboration and relay flags', () => {
 
   assert.deepEqual(runtime, {
     collaborationEnabled: true,
-    relayEnabled: true,
     morpheusNetwork: 'testnet',
     networkMagic: 894710606,
-    relayEndpoint: '/api/relay-transaction',
-    relayRpcUrl: 'https://rpc.example.org',
-    relayMetaEnabled: true,
-    relayRawEnabled: false,
     explorerBaseUrl: 'https://testnet.ndoras.com/transaction',
     matrixContractHash: '994c3cbe0d8641b9c911452c37191de8dd9f5f4e',
     n3IndexApiBaseUrl: 'https://api.n3index.dev',
@@ -144,35 +119,10 @@ test('getOperationsRuntime derives collaboration and relay flags', () => {
     neoNnsContractHash: '50ac1c37690cc2cfc594472833cf57505d5f46de',
     supabaseUrl: 'https://example.supabase.co',
     supabaseAnonKey: 'anon',
-    broadcastModes: ['client', 'relay'],
   });
 });
 
 test('createSupabaseBrowserClient returns null when Supabase env is missing', () => {
   resetSupabaseClientForTests();
   assert.equal(createSupabaseBrowserClient({ supabaseUrl: '', supabaseAnonKey: '' }), null);
-});
-
-test('relay transaction function exists and guards missing relay env and invalid payloads', () => {
-  const relayPath = path.resolve('api/relay-transaction.js');
-  assert.equal(fs.existsSync(relayPath), true, 'expected relay transaction function to exist');
-  const source = fs.readFileSync(relayPath, 'utf8');
-
-  assert.match(source, /method_not_allowed/);
-  assert.match(source, /relay_not_configured/);
-  assert.match(source, /raw_relay_not_enabled/);
-  assert.match(source, /missing_raw_transaction/);
-  assert.match(source, /invalid_raw_transaction/);
-  assert.match(source, /missing_meta_invocation|invalid_meta_invocation/);
-  assert.match(source, /SA_RELAY_WIF|relay_signer_not_configured/);
-  assert.match(source, /relay_meta_invocation_not_allowed|sanitizeMetaInvocationForRelay/);
-  assert.match(source, /CalledByEntry/);
-  assert.doesNotMatch(source, /return Array\.isArray\(invocation\.signers\)/);
-  assert.match(source, /raw_relay_not_enabled/);
-  assert.doesNotMatch(source, /patch_aa_draft_metadata/);
-  assert.match(source, /simulate|simulation_not_supported_for_raw|relay_simulation_fault/);
-  assert.match(source, /sendrawtransaction/);
-  assert.match(source, /import \{ sanitizeHex \} from '\.\.\/src\/utils\/hex\.js';/);
-  assert.match(source, /paymaster_authorization_failed/);
-  assert.match(source, /phase: failurePhase/);
 });

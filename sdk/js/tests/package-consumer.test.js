@@ -10,12 +10,14 @@ const sdkRoot = path.resolve(__dirname, '..');
 
 function run(command, args, cwd) {
   const env = { ...process.env };
-  // A consumer must not find SDK dependencies through the developer's shell.
   delete env.NODE_PATH;
   delete env.NODE_OPTIONS;
   const result = spawnSync(command, args, {
-    cwd, env, encoding: 'utf8', timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
-    // Windows resolves npm as npm.cmd, which CreateProcess cannot launch directly.
+    cwd,
+    env,
+    encoding: 'utf8',
+    timeout: 120_000,
+    maxBuffer: 4 * 1024 * 1024,
     shell: process.platform === 'win32' && /\.cmd$/i.test(command),
   });
   assert.ifError(result.error);
@@ -61,36 +63,29 @@ test('the real npm tarball is a self-contained, reproducible production package'
   await fs.writeFile(path.join(consumer, 'package.json'), JSON.stringify({ name: 'sdk-consumer', private: true }));
   npm(['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', tarball], consumer);
 
-  await t.test('CommonJS and ESM consumers execute the shared runtime graph without workspace access', () => {
+  await t.test('CommonJS and ESM consumers execute the SmartAccount runtime graph without workspace access', () => {
     const exportedNames = JSON.parse(run(process.execPath, ['--input-type=commonjs', '-e', `
       const assert = require('node:assert/strict');
       const sdk = require('@r3e-network/neo-smart-account');
-      const client = new sdk.NativeSmartAccountClient({ rpcUrl: 'http://127.0.0.1:9', networkMagic: 894710606, contractHash: '11'.repeat(20) });
-      const identity = client.deriveIdentity({ custodyAddress: '22'.repeat(20), salt: '33'.repeat(32) });
-      assert.match(identity.accountId, /^[0-9a-f]{40}$/);
-      assert.equal(client.proxyAddress(identity.accountId).length, 40);
-      // A v4 registration is a plan the same client prepares and signs.
-      const registration = client.buildCreateAccountScript({ custodyAddress: '22'.repeat(20), salt: '33'.repeat(32), recoveryTimelockMs: 604800000 });
-      assert.equal(registration.kind, 'registration');
-      assert.equal(client.prepare(registration), registration);
-      const operation = {
-        targetContract: '44'.repeat(20), method: 'transfer', args: [], nonce: '1',
-        nonceSubkey: '00'.repeat(32), deadline: '2000000000000', validatorId: '0',
-        credentialGeneration: '1', authorityEpoch: '0', configurationNonce: '0', signature: 'ab'.repeat(64),
-      };
-      const plan = client.buildExecutionScript({ accountId: identity.accountId, operation });
-      assert.equal(plan.method, 'executeUserOp');
-      assert.equal(plan.operation.targetContract, '44'.repeat(20));
-      // The 13-field operation is the operand the transfer rules read back.
-      assert.deepEqual(sdk.findFailedTransferInInvocation({
-        invocation: { operation: 'executeUserOp', args: [{ type: 'ByteString', value: 'aa'.repeat(20) }, sdk.codec.operationValue(operation)] },
-        stack: [{ type: 'Boolean', value: false }],
-      }), [0]);
-      assert.equal(typeof sdk.simulateUserOperation, 'function');
-      const native = new sdk.NativeSmartAccountClient({rpcUrl:'http://127.0.0.1:9',networkMagic:12345});
-      assert.equal(sdk.NATIVE_ABI_VERSION,4);
-      assert.equal(native.deriveIdentity({custodyAddress:'22'.repeat(20),salt:'33'.repeat(32)}).accountId.length,40);
-      assert.equal(sdk.nativeCodec.composeNonce(3n,5n),(3n<<64n)|5n);
+      const explicit = require('@r3e-network/neo-smart-account/native');
+      assert.equal(sdk, explicit);
+      assert.equal(sdk.PROTOCOL_VERSION, 1);
+      assert.equal(sdk.ABI_VERSION, 1);
+      assert.equal(sdk.RECORD_SCHEMA_VERSION, 1);
+      assert.equal(sdk.THRESHOLD_DELAY_BLOCKS, 40320);
+      assert.equal(sdk.RECOVERY_WINDOW_BLOCKS, 40320);
+      assert.equal(sdk.PROOF_TAG_BOOTSTRAP_THRESHOLD, 4);
+      assert.equal(sdk.NativeSmartAccountClient, undefined, 'no legacy client');
+      assert.equal(sdk.encodeOperation, undefined, 'no legacy UserOperation codec');
+      const accountId = Uint8Array.from({ length: 20 }, () => 42);
+      assert.deepEqual(sdk.fromDisplayHash160(sdk.toDisplayHash160(accountId)), accountId);
+      assert.equal(sdk.proxyScript(accountId).length, 60);
+      assert.deepEqual(sdk.resolveAccountIdentity({ accountId }).verificationScript, sdk.proxyScript(accountId));
+      assert.equal(sdk.proxyAddress(accountId).length, 20);
+      assert.equal(sdk.bootstrapPrefixScript(accountId).length, 70);
+      const txHash = new Uint8Array(32).fill(7);
+      assert.equal(sdk.nativeDigest(860833102, txHash, 4).length, 32);
+      assert.equal(sdk.txDigest(860833102, accountId, 1n, 0n, txHash).length, 32);
       for (const [key, value] of Object.entries(sdk)) assert.notEqual(value, undefined, key);
       process.stdout.write(JSON.stringify(Object.keys(sdk).sort()));
     `], consumer));
@@ -99,45 +94,75 @@ test('the real npm tarball is a self-contained, reproducible production package'
       import assert from 'node:assert/strict';
       import sdk from '@r3e-network/neo-smart-account';
       import * as namedExports from '@r3e-network/neo-smart-account';
+      import explicit from '@r3e-network/neo-smart-account/native';
       import { createRequire } from 'node:module';
       const require = createRequire(import.meta.url);
-      assert.deepEqual(Object.keys(sdk).sort(), Object.keys(require('@r3e-network/neo-smart-account')).sort());
-      assert.equal(typeof sdk.NativeSmartAccountClient, 'function');
+      assert.equal(sdk, explicit);
+      assert.equal(sdk, require('@r3e-network/neo-smart-account'));
       for (const key of Object.keys(sdk)) assert.equal(namedExports[key], sdk[key], key);
     `], consumer);
   });
 
-  await t.test('installed package builds v4 plans, session-key commands and member digests offline', () => {
-    run(process.execPath, ['--input-type=commonjs', '-e', `
-      const assert = require('node:assert/strict');
-      const { NativeSmartAccountClient, codec, thresholdTools, buildSessionKeyInstallCommand } = require('@r3e-network/neo-smart-account');
-      const client = new NativeSmartAccountClient({ rpcUrl: 'http://127.0.0.1:9', networkMagic: 894710606, contractHash: '11'.repeat(20) });
-      const accountId = '22'.repeat(20);
-      const operation = {
-        targetContract: '44'.repeat(20), method: 'transfer', args: [], nonce: '1',
-        nonceSubkey: '00'.repeat(32), deadline: '2000000000000', validatorId: '0',
-        credentialGeneration: '1', authorityEpoch: '0', configurationNonce: '0', signature: 'ab'.repeat(64),
-      };
-      // The operation digest is the §4.3 preimage hashed: stable, and 32 bytes.
-      const context = { networkMagic: 894710606, coreContractHash: '11'.repeat(20), accountId };
-      const digest = codec.operationDigest(context, operation);
-      assert.match(digest, /^[0-9a-f]{64}$/);
-      assert.equal(digest, codec.operationDigest(context, operation));
-      assert.equal(thresholdTools.memberDigest(digest, '1', '1').length, 64);
-      // A session-key command is operation operands, not a registration blob.
-      const command = buildSessionKeyInstallCommand({ publicKeyHex: '02' + '22'.repeat(32), targetContract: '33'.repeat(20), method: 'transfer', validUntilMs: '1900000000000', spendingLimitDatoshi: '1000' });
-      assert.equal(command.length, 7);
-      for (const entry of command) assert.ok(['ByteString', 'Integer'].includes(entry.type), entry.type);
-      const step = { method: 'installModule', moduleType: 1, moduleContractHash: '33'.repeat(20),
-        profileDigest: '55'.repeat(32), initData: command };
-      const script = client.buildConfigurationBatchScript({ accountId, actions: [step] });
-      const expected = codec.dynamicCall(context.coreContractHash, 'applyConfigurationActions', [
-        codec.hashValue(accountId), { type: 'Array', value: [{ type: 'Array', value: [
-          codec.integerValue(1), codec.integerValue(1), codec.hashValue(step.moduleContractHash),
-          codec.byteStringValue(step.profileDigest), { type: 'Array', value: command }
-        ] }] }
+  await t.test('installed package builds Track A, bootstrap, rotation, and threshold proofs offline', () => {
+    run(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { p256 } from '@noble/curves/nist.js';
+      import {
+        keyHash, accountIdFromKeyHash, proxyAddress, resolveAccountIdentity, nativeUnifiedScript, nativeUnifiedInvocation,
+        nativeDigest, txDigest, rotateDigest, proposeThresholdDigest, cancelThresholdDigest,
+        buildSingleProof, buildBootstrapProof, buildThresholdProof, smartAccountInvocation,
+        checkPqQuorumCompleteness, verifySignature, parseThresholdProof,
+      } from '@r3e-network/neo-smart-account/native';
+
+      const sk = new Uint8Array(32).fill(0x42);
+      const pk = p256.getPublicKey(sk);
+      const kh = keyHash(1, pk);
+      const accountId = accountIdFromKeyHash(kh);
+      assert.deepEqual(resolveAccountIdentity({ accountId }).receivingAddress, proxyAddress(accountId));
+      assert.equal(proxyAddress(accountId).length, 20);
+      assert.equal(nativeUnifiedScript(new Uint8Array(32).fill(1)).length, 39);
+
+      const txHash = new Uint8Array(32).fill(9);
+      const dNat = nativeDigest(42, txHash, 1);
+      const sigNat = p256.sign(dNat, sk, { prehash: false });
+      assert.equal(verifySignature(1, dNat, sigNat, pk), true);
+      assert.equal(nativeUnifiedInvocation(1, pk, sigNat).length, 102);
+
+      const dBoot = txDigest(42, accountId, 0n, 0n, txHash);
+      const sigBoot = p256.sign(dBoot, sk, { prehash: false });
+      const bootBlob = buildBootstrapProof(1, pk, sigBoot);
+      assert.equal(smartAccountInvocation(bootBlob).length, bootBlob.length + 2);
+
+      const sigSingle = p256.sign(txDigest(42, accountId, 1n, 0n, txHash), sk, { prehash: false });
+      assert.equal(buildSingleProof(sigSingle, 1).length, 65);
+
+      const m1 = new Uint8Array(32).fill(0x11);
+      const m2 = new Uint8Array(32).fill(0x22);
+      const rot = rotateDigest(42, accountId, 1n, 0n, 4, m1, 500);
+      const prop = proposeThresholdDigest(42, accountId, 1n, 0n, 500, 2, [m2, m1]);
+      const canc = cancelThresholdDigest(42, accountId, 1n, 0n, prop);
+      assert.notDeepEqual(rot, prop);
+      assert.notDeepEqual(prop, canc);
+
+      const roster = [m1, m2];
+      const tBlob = buildThresholdProof([
+        { keyHash: m2, schemeId: 1, signature: sigSingle },
+        { keyHash: m1, schemeId: 1, signature: sigSingle },
+      ], roster);
+      const parsed = parseThresholdProof(tBlob, roster, new Map([
+        [Buffer.from(m1).toString('hex'), 1],
+        [Buffer.from(m2).toString('hex'), 1],
+      ]));
+      assert.deepEqual(parsed.entries.map(e => Buffer.from(e.keyHash).toString('hex')), [
+        Buffer.from(m1).toString('hex'),
+        Buffer.from(m2).toString('hex'),
       ]);
-      assert.equal(script, expected);
+
+      const status = checkPqQuorumCompleteness({
+        exists: true, custodySchemeId: 4, custodyKeyHash: m1, mode: 1, epoch: 2n, rosterGen: 1n,
+        thresholdM: 2, members: [m1, m2],
+      }, new Map([[Buffer.from(m1).toString('hex'), 4], [Buffer.from(m2).toString('hex'), 1]]));
+      assert.equal(status.pqProtected, true);
     `], consumer);
   });
 
@@ -158,18 +183,19 @@ test('the real npm tarball is a self-contained, reproducible production package'
       }
     }
     const files = await filesBelow(packageRoot);
-    for (const [sourceRoot, installedRoot] of [
-      [path.join(sdkRoot, 'src'), path.join(packageRoot, 'dist/sdk/js/src')],
-      [path.resolve(sdkRoot, '../../shared'), path.join(packageRoot, 'dist/shared')],
-    ]) {
-      for (const sourceFile of await filesBelow(sourceRoot)) {
-        if (!/\.(?:js|mjs|d\.ts)$/.test(sourceFile)) continue;
-        assert.deepEqual(
-          await fs.readFile(path.join(installedRoot, path.relative(sourceRoot, sourceFile))),
-          await fs.readFile(sourceFile),
-          `canonical source bytes preserved: ${sourceFile}`,
-        );
-      }
+    const canonicalFiles = [
+      'sdk/js/src/index.js', 'sdk/js/src/index.d.ts', 'sdk/js/src/native/smartAccount.js', 'sdk/js/src/native/smartAccount.d.ts',
+      'shared/nativeSmartAccount.mjs', 'shared/nativeDiscovery.mjs', 'shared/nativeManifest.mjs', 'shared/pqKeystore.mjs', 'LICENSE',
+    ];
+    assert.deepEqual(packed.files.map((file) => file.path).sort(), [
+      'PACKAGING.md', 'package.json', 'dist/index.mjs', 'dist/native.mjs', ...canonicalFiles.map((file) => `dist/${file}`),
+    ].sort(), 'the tarball contains only the SmartAccount SDK and package metadata');
+    for (const file of canonicalFiles) {
+      assert.deepEqual(
+        await fs.readFile(path.join(packageRoot, 'dist', file)),
+        await fs.readFile(path.resolve(sdkRoot, '../..', file)),
+        `canonical source bytes preserved: ${file}`,
+      );
     }
     for (const file of files) {
       if (!/\.(?:js|mjs|cjs)$/.test(file)) continue;
@@ -183,7 +209,7 @@ test('the real npm tarball is a self-contained, reproducible production package'
         await fs.access(resolved);
       }
     }
-    for (const forbidden of ['@cityofzion/neon-js', 'typescript']) {
+    for (const forbidden of ['@cityofzion/neon-js', '@noble/post-quantum', 'ethers', 'typescript']) {
       await assert.rejects(fs.access(path.join(consumer, 'node_modules', forbidden)), { code: 'ENOENT' });
     }
     for (const file of packed.files) {
@@ -192,14 +218,22 @@ test('the real npm tarball is a self-contained, reproducible production package'
   });
 
   await t.test('TypeScript resolves shipped declarations with no repository path aliases', async () => {
-    await fs.copyFile(path.join(__dirname, 'types', 'consumer.ts'), path.join(consumer, 'consumer.cts'));
-    await fs.copyFile(path.join(__dirname, 'types', 'consumer.ts'), path.join(consumer, 'consumer.mts'));
+    for (const file of ['consumer', 'consumer-native']) {
+      for (const ext of ['cts', 'mts']) {
+        await fs.copyFile(path.join(__dirname, 'types', `${file}.ts`), path.join(consumer, `${file}.${ext}`));
+      }
+    }
     await fs.writeFile(path.join(consumer, 'tsconfig.json'), JSON.stringify({
       compilerOptions: {
-        target: 'ES2020', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true,
-        noEmit: true, skipLibCheck: false, types: [],
+        target: 'ES2020',
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: false,
+        types: [],
       },
-      files: ['consumer.cts', 'consumer.mts'],
+      files: ['consumer.cts', 'consumer.mts', 'consumer-native.cts', 'consumer-native.mts'],
     }));
     const typescriptManifestPath = require.resolve('typescript/package.json');
     const typescriptManifest = JSON.parse(await fs.readFile(typescriptManifestPath, 'utf8'));

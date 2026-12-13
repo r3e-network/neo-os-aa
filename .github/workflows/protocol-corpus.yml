@@ -1,0 +1,32 @@
+name: SmartAccount specification, NEPs, materials and formal model
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-corpus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Coq 8.18 and Python JCS/materials verifiers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y coq
+          python3 -m venv "$RUNNER_TEMP/sa-verify"
+          "$RUNNER_TEMP/sa-verify/bin/pip" install rfc8785==0.1.4 python-pptx==1.0.2 pymupdf==1.25.5
+      - name: Verify normative specification, NEPs, materials, ABI, purity, and formal Coq proofs
+        run: |
+          py="$RUNNER_TEMP/sa-verify/bin/python"
+          "$py" protocol/verify_protocol.py
+          "$py" -m unittest protocol.test_nep_publication
+          "$py" scripts/check_native_smartaccount_abi.py
+          "$py" scripts/check_requirement_ids.py
+          "$py" scripts/native_purity.py
+          "$py" scripts/native_source_budget.py
+          "$py" scripts/build_materials.py --check
+          "$py" -m unittest scripts/test_native_smartaccount_abi.py scripts/test_native_purity.py scripts/test_native_source_budget.py scripts/test_materials.py formal/test_verify.py
+          "$py" formal/verify.py --model-only --output "$RUNNER_TEMP/sa-formal-check"

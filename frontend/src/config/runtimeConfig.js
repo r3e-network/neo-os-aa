@@ -25,21 +25,12 @@ export const DEFAULT_MORPHEUS_TOPOLOGY = { ...MORPHEUS_RUNTIME_TOPOLOGY };
 export const DEFAULT_MORPHEUS_RISK_ACTIONS = [...MORPHEUS_RISK_ACTIONS];
 export const DEFAULT_MORPHEUS_AUTOMATION_TRIGGER_KINDS = [...MORPHEUS_AUTOMATION_TRIGGER_KINDS];
 
-// Neo N3 network magic per network. The v4 operation digest commits this value
-// through the EIP-712 domain chainId the validators check on-chain, so signing
-// must use the magic of the *connected* network rather than a hardcoded constant.
+// These defaults select the independent identity and N3 read services, not a native SmartAccount endpoint.
 export const DEFAULT_NETWORK_MAGIC = MAINNET_REGISTRY.networkMagic;
 export const DEFAULT_NETWORK_MAGIC_TESTNET = TESTNET_REGISTRY.networkMagic;
 
-export const DEFAULT_SMART_ACCOUNT_HASH = stripHexPrefix(MAINNET_REGISTRY.contracts.saCore);
-export const DEFAULT_SMART_ACCOUNT_HASH_TESTNET = stripHexPrefix(TESTNET_REGISTRY.contracts.saCore);
-export const DEFAULT_SA_ADDRESS_MARKET_HASH = stripHexPrefix(MAINNET_REGISTRY.contracts.saAddressMarket);
-export const DEFAULT_SA_ADDRESS_MARKET_HASH_TESTNET = stripHexPrefix(TESTNET_REGISTRY.contracts.saAddressMarket);
-export const DEFAULT_SA_PAYMASTER_HASH = stripHexPrefix(MAINNET_REGISTRY.contracts.saPaymaster);
-export const DEFAULT_SA_PAYMASTER_HASH_TESTNET = stripHexPrefix(TESTNET_REGISTRY.contracts.saPaymaster);
 export const DEFAULT_RPC_URL = MAINNET_REGISTRY.rpcUrl;
 export const DEFAULT_RPC_URL_TESTNET = TESTNET_REGISTRY.rpcUrl;
-export const DEFAULT_RELAY_ENDPOINT = '/api/relay-transaction';
 export const DEFAULT_EXPLORER_BASE_URL = 'https://neotube.io/tx/';
 // Matrix NameService is network-scoped; each hash comes from the reviewed
 // Morpheus registry, never from the other network's fallback.
@@ -54,7 +45,6 @@ export const DEFAULT_WEB3AUTH_CHAIN_ID = '0x1';
 export const DEFAULT_WEB3AUTH_RPC_TARGET = 'https://rpc.ankr.com/eth';
 export const DEFAULT_WEB3AUTH_PROJECT_NAME = 'DID.Morpheus';
 export const DEFAULT_DID_PROVIDER = 'web3auth';
-export const DEFAULT_SMART_ACCOUNT_DOMAIN = MAINNET_REGISTRY.domains.sa;
 export const DEFAULT_NEODID_DOMAIN = MAINNET_REGISTRY.domains.neodid;
 export const DEFAULT_MORPHEUS_EDGE_BASE_URL = stripNetworkSuffix(MAINNET_REGISTRY.morpheus.edgeUrl);
 export const DEFAULT_MORPHEUS_CONTROL_PLANE_BASE_URL = MAINNET_REGISTRY.morpheus.controlPlaneBaseUrl;
@@ -72,10 +62,6 @@ export const DEFAULT_MORPHEUS_NEODID_SERVICE_DID = MAINNET_REGISTRY.morpheus.neo
 
 export const MORPHEUS_NETWORK_DEFAULTS = {
   mainnet: {
-    smartAccountHash: DEFAULT_SMART_ACCOUNT_HASH,
-    smartAccountDomain: MAINNET_REGISTRY.domains.sa,
-    addressMarketHash: DEFAULT_SA_ADDRESS_MARKET_HASH,
-    paymasterHash: DEFAULT_SA_PAYMASTER_HASH,
     rpcUrl: MAINNET_REGISTRY.rpcUrl,
     networkMagic: DEFAULT_NETWORK_MAGIC,
     n3IndexNetwork: 'mainnet',
@@ -83,10 +69,6 @@ export const MORPHEUS_NETWORK_DEFAULTS = {
     morpheusApiBaseUrl: MAINNET_REGISTRY.morpheus.publicApiUrl,
   },
   testnet: {
-    smartAccountHash: DEFAULT_SMART_ACCOUNT_HASH_TESTNET,
-    smartAccountDomain: TESTNET_REGISTRY.domains.sa,
-    addressMarketHash: DEFAULT_SA_ADDRESS_MARKET_HASH_TESTNET,
-    paymasterHash: DEFAULT_SA_PAYMASTER_HASH_TESTNET,
     rpcUrl: TESTNET_REGISTRY.rpcUrl,
     networkMagic: DEFAULT_NETWORK_MAGIC_TESTNET,
     n3IndexNetwork: 'testnet',
@@ -108,12 +90,6 @@ export function resolveRuntimeNetwork(env = import.meta.env ?? {}) {
 export function resolveNetworkMagic(value, fallback = DEFAULT_NETWORK_MAGIC) {
   const normalized = Number.parseInt(String(value ?? '').trim(), 10);
   return Number.isFinite(normalized) && normalized > 0 ? normalized : fallback;
-}
-
-export function resolveSmartAccountHash(value, fallback = DEFAULT_SMART_ACCOUNT_HASH) {
-  const normalized = sanitizeHex(value);
-  if (!/^[0-9a-f]{40}$/.test(normalized)) return fallback;
-  return normalized;
 }
 
 export function resolveRpcUrl(value, fallback = DEFAULT_RPC_URL) {
@@ -157,14 +133,6 @@ export function getRuntimeConfig(env = import.meta.env ?? {}) {
   const networkDefaults = MORPHEUS_NETWORK_DEFAULTS[runtimeNetwork];
   return {
     morpheusNetwork: runtimeNetwork,
-    smartAccountHash: resolveSmartAccountHash(
-      env.VITE_SA_HASH || env.VITE_SMART_ACCOUNT_HASH,
-      networkDefaults.smartAccountHash
-    ),
-    smartAccountDomain: resolveOptionalUrl(
-      env.VITE_SA_DOMAIN || env.VITE_SMART_ACCOUNT_DOMAIN,
-      networkDefaults.smartAccountDomain
-    ),
     rpcUrl: resolveRpcUrl(
       env.VITE_SA_RPC_URL || env.VITE_NEO_RPC_URL,
       networkDefaults.rpcUrl
@@ -179,22 +147,6 @@ export function getRuntimeConfig(env = import.meta.env ?? {}) {
     supabaseAnonKey: resolveOptionalToken(
       env.VITE_SUPABASE_ANON_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY
     ),
-    relayEndpoint: resolveOptionalUrl(
-      env.VITE_SA_RELAY_URL || env.VITE_RELAY_ENDPOINT,
-      DEFAULT_RELAY_ENDPOINT
-    ),
-    relayRpcUrl: resolveOptionalUrl(
-      env.VITE_SA_RELAY_RPC_URL || env.VITE_NEO_RPC_URL || env.VITE_SA_RPC_URL,
-      networkDefaults.rpcUrl
-    ),
-    relayMetaEnabled: resolveOptionalBoolean(
-      env.VITE_SA_RELAY_META_ENABLED || env.VITE_RELAY_META_ENABLED,
-      false
-    ),
-    relayRawEnabled: resolveOptionalBoolean(
-      env.VITE_SA_RELAY_RAW_ENABLED || env.VITE_RELAY_RAW_ENABLED,
-      false
-    ),
     explorerBaseUrl: resolveOptionalUrl(
       env.VITE_SA_EXPLORER_BASE_URL || env.VITE_EXPLORER_BASE_URL,
       DEFAULT_EXPLORER_BASE_URL
@@ -204,30 +156,15 @@ export function getRuntimeConfig(env = import.meta.env ?? {}) {
         || env.VITE_SA_MATRIX_CONTRACT_HASH || env.VITE_MATRIX_CONTRACT_HASH,
       runtimeNetwork === 'testnet' ? DEFAULT_MATRIX_CONTRACT_HASH_TESTNET : DEFAULT_MATRIX_CONTRACT_HASH
     ),
-    addressMarketHash: resolveOptionalHash(
-      env.VITE_SA_MARKET_HASH || env.VITE_SA_ADDRESS_MARKET_HASH,
-      networkDefaults.addressMarketHash
-    ),
-    paymasterHash: resolveOptionalHash(
-      env.VITE_SA_PAYMASTER_HASH || env.VITE_SA_PAYMASTER_CONTRACT_HASH,
-      networkDefaults.paymasterHash
-    ),
     n3IndexApiBaseUrl: resolveOptionalUrl(
       env.VITE_SA_N3INDEX_API_BASE_URL || env.VITE_N3INDEX_API_BASE_URL,
       DEFAULT_N3INDEX_API_BASE_URL
-    ),
-    // SA wallet account discovery has its own explicit read API base URL. Unlike
-    // the shared key above it has no compiled-in public default, so a stack that
-    // sets nothing fails closed instead of silently listing accounts from the
-    // public production read API.
-    saReadApiBaseUrl: resolveOptionalUrl(
-      env.VITE_SA_N3INDEX_API_BASE_URL || env.VITE_N3INDEX_API_BASE_URL
     ),
     n3IndexNetwork: resolveOptionalNetwork(
       env.VITE_SA_N3INDEX_NETWORK || env.VITE_N3INDEX_NETWORK,
       networkDefaults.n3IndexNetwork
     ),
-    neoNnsContractHash: resolveSmartAccountHash(
+    neoNnsContractHash: resolveOptionalHash(
       env.VITE_SA_NEO_NNS_CONTRACT_HASH || env.VITE_NEO_NNS_CONTRACT_HASH,
       DEFAULT_NEO_NNS_CONTRACT_HASH
     ),

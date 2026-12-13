@@ -30,26 +30,9 @@ import { loadIgnoreRules } from "./lib/gitignore-rules.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("NeoDID cross-repo artifact resolution stays on the pinned services vendor tree", () => {
-  // verify_repo.sh used to plumb NEOOS_SERVICES_CONTRACT_BUILD into the custom contract
-  // suite. That suite was retired with the custom track, so the native gate must not
-  // carry the cross-repo artifact plumbing; the resolution lives on in the standalone
-  // validators and the runtime harness below.
+test("the native gate does not resolve retired custom NeoDID artifacts", () => {
   const script = fs.readFileSync(path.join(repoRoot, "scripts", "verify_repo.sh"), "utf8");
-  assert.equal(
-    script.includes("neo-os-services/contracts/build"),
-    false,
-    "the retired services contracts/build default must not return to the native gate",
-  );
-  const integrationTest = fs.readFileSync(
-    path.join(repoRoot, "tests", "SmartAccount.Contracts.Tests", "NeoDidActionTicketIntegrationRuntimeTests.cs"),
-    "utf8",
-  );
-  assert.ok(integrationTest.includes('"neo-os-services", "vendor", "neo-os-did", "contracts", "build"'));
-  assert.equal(integrationTest.includes('"neo-os-services", "contracts", "build"'), false);
-  const validator = fs.readFileSync(path.join(repoRoot, "scripts", "neoexpress_validate.py"), "utf8");
-  assert.ok(validator.includes('"neo-os-services" / "vendor" / "neo-os-did" / "contracts" / "build"'));
-  assert.equal(validator.includes('"neo-os-services" / "contracts" / "build"'), false);
+  assert.doesNotMatch(script, /NEOOS_SERVICES_CONTRACT_BUILD|neo-os-services\/contracts\/build/);
 });
 
 // SA stays on GitHub-hosted runners, including default-branch pushes and manual
@@ -138,11 +121,13 @@ const MUST_BE_IGNORED = [
   "sdk/js/node_modules/pkg/index.js",
   "scripts/node_modules/pkg/index.js",
   // .NET and nccs build output at every depth.
-  "contracts/bin/public/SmartAccount.nef",
+  "contracts/bin/ThresholdPolicyModule.nef",
   "contracts/obj/project.assets.json",
-  "contracts/plugins/verifiers/bin/sc/SessionKeyVerifier.nef",
+  "contracts/plugins/hooks/bin/sc/WhitelistHook.nef",
   "tests/SmartAccount.Contracts.Tests/bin/Release/net10.0/SmartAccount.Contracts.Tests.dll",
   "tests/SmartAccount.Contracts.Tests/obj/project.assets.json",
+  "tests/localchain/out/rpc-local.json",
+  "scripts/localchain/__pycache__/source_build.cpython-314.pyc",
   // JavaScript build, coverage and test output at every depth.
   "dist/index.js",
   "frontend/dist/index.html",
@@ -190,18 +175,18 @@ const MUST_NOT_BE_IGNORED = [
   "frontend/.env.example",
   "sdk/js/.env.example",
   ".codegraph/.gitignore",
-  "contracts/build/SmartAccount.nef",
-  "contracts/build/SmartAccount.manifest.json",
-  "contracts/native/Neo.csproj",
   "Directory.Build.props",
   "nuget.config",
   "contracts/native/packages.lock.json",
-  "tests/SmartAccount.Contracts.Tests/packages.lock.json",
+  "tests/SmartAccount.Native.Tests/packages.lock.json",
   "frontend/package.json",
   "sdk/js/package.json",
   "scripts/verify_repo.sh",
   ".github/workflows/ci.yml",
-  "docs/reports/sa-native-validator-benchmark-20261130.json",
+  "formal/coq/SmartAccountWitnessFirst.v",
+  "protocol/NEO_SmartAccount_Protocol.md",
+  "protocol/profile.json",
+  "tests/fixtures/native-smartaccount.manifest.json",
 ];
 
 // A developer's global excludes file must not decide the outcome: only the

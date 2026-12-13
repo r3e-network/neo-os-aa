@@ -1,55 +1,32 @@
-# Operations Manual
+# SmartAccount operations
 
-The protocol is in design and has no public deployment. Every procedure in this
-book runs on a local tree, a local build or a private chain. A passing local run is
-evidence for the source and artifacts it names, nothing more.
-
-## Contents
-
-1. [Local validation](#local-validation)
-2. [Generated and pinned files](#generated-and-pinned-files)
-3. [Evidence rules](#evidence-rules)
+[中文](OPERATIONS.zh-CN.md) · [Index](INDEX.md) · [Normative protocol spec](../protocol/NEO_SmartAccount_Protocol.md)
 
 ## Local validation
 
-Run these from the repository root unless a different directory is named. A
-change that touches a listed input must leave its check green.
+Run these checks from the repository root with Python 3.11+, .NET 10 SDK, and Node.js 22.12+:
 
-| Check | Command | Covers |
-| --- | --- | --- |
-| Core unit tests (`neo-native-core`) | `dotnet test tests/Neo.UnitTests --filter "FullyQualifiedName~SmartAccount"` | The compiled native contract with its standard modules |
-| Native profile CI | `python scripts/test_native_profile_ci.py` | The profile parameters, fixture manifest and core copy against the IDL |
-| Module interface check | `python scripts/check_module_neps.py` | Named module interfaces against the NEP drafts |
-| Repository checks | `bash scripts/verify_repo.sh` | Formatting, packaging and the contract test suites |
-| JS SDK | `cd sdk/js && npm test` | Client encoding, routing and ABI guards |
-| Frontend and docs | `cd frontend && npm test` | The workspace, generated help pages and the documentation guards |
-| Formal verification (WSL) | `python3 formal/verify.py` | Bounded models and the source lock |
+```sh
+python protocol/verify_protocol.py
+python scripts/check_native_smartaccount_abi.py
+python scripts/check_requirement_ids.py
+python scripts/native_purity.py
+python scripts/native_source_budget.py
+dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release -p:WarningsNotAsErrors=NU1903 --nologo
+node scripts/sync-frontend-docs.mjs --check
+node --test tests/localchain/native-rpc-transport.test.mjs
+```
+
+Also run `npm run build && npm test && npm run types:check && npm run test:package` inside `sdk/js/`, `npm test && npm run build` inside `frontend/`, and `python -m unittest discover -s formal -p 'test_*.py'`. With `coqc` and `coqchk` installed, run `python formal/verify.py --model-only`. Follow the [formal checks](../formal/README.md) to compare compiled instructions separately.
 
 ## Generated and pinned files
 
-- **Fixture manifest.** `tests/fixtures/native-smartaccount.manifest.json` must
-  equal the manifest the core emits. Regenerate it by running the core
-  `UT_SmartAccount` tests with `SMARTACCOUNT_MANIFEST_FIXTURE=<output path>`, then
-  copy the file with LF line endings to both `neo-os-aa` and `neo-native-core`.
-- **Client mirror.** `frontend/src/shared/nativeSmartAccountClient.mjs` is a byte
-  copy of `shared/nativeSmartAccountClient.mjs`.
-- **Help pages.** The pages under `frontend/src/assets/docs/` are generated from
-  the books in `docs/`. Run `node scripts/sync-frontend-docs.mjs` after editing a
-  book; `--check` fails when a copy is stale.
-- **Protocol parameter digest.** A change to
-  `docs/proposals/smartaccount-native-profile-parameters.json` changes the
-  parameter digest. Re-pin it in the core contract, its core copy, the IDL, both
-  client copies, the fixture manifests and `formal/source-lock.json`, then
-  regenerate the fixture.
-- **Source lock.** `formal/source-lock.json` pins the reviewed sources. A change
-  to a pinned file requires a re-pin and a matching update of the documentation
-  guard that pins the lock's content digest.
+Keep `protocol/NEO_SmartAccount_Protocol.md`, `protocol/profile.json`, `protocol/smartaccount-native.abi.json`, and `tests/fixtures/native-smartaccount.manifest.json` aligned. Regenerate frontend help pages with `node scripts/sync-frontend-docs.mjs` and verify zero drift via `--check`.
+
+## Scheme transitions
+
+`Retiring` permits eligible existing signatures. During a loss of trust, distinguish historical origin keys from credentials with live authority. Record the network, height, status and affected roles. Suspend new openings and grants relying on an untrusted scheme. See [origin keys and scheme trust](SECURITY.md).
 
 ## Evidence rules
 
-- A receipt names the commit, artifacts and runtime it measured. It is never a
-  statement about a later tree.
-- A returned transaction ID means submitted. Confirmation requires reading back
-  the transaction and its application result.
-- A local or private-chain run proves nothing about a public network, and no
-  public network is configured.
+`HF_PostQuantum` enables the shared scheme registry. Track A requires `PostQuantumWitnessHeight >= HF_PostQuantum`. Track B is enabled by default with `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height cannot precede the hardfork. If `SmartAccountEnabled` is false, omit the height. The two tracks may start in either order or at the same height. Before activation, `getProtocolInfo()` may be unavailable. If the call fails or a gateway reports `activationHeight = -1`, stop SmartAccount operations. Check Track A independently. The v1 response has ten fields. Its `schemeStatuses` list holds 7 to 255 entries. Refresh `storagePrice` for each quote. See [Verification and gates](engineering/VERIFICATION-AND-GATES.md) for current scope vs open gates.

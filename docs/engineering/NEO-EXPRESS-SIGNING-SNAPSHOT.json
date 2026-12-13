@@ -1,0 +1,405 @@
+{
+  "express": "3.10.1.18+3373db93dd.local",
+  "neoAssemblySha256": "e6d51d5c2ea7ddf9287d66683d76fae58165146dea6dcc4b3a7d8a9f14fde207",
+  "hostAssemblySha256": "69afcb6e04d85a5643980dfd0fc8dc8b7152c929844834f3aff27df7228b308f",
+  "consensusNodes": 1,
+  "networkMagic": 3054547264,
+  "genesisHash": "0x2a6b62fe72b5ea688990a57d4d7b92ef0505ea8cb3ab983e8fae270acff4eb64",
+  "signingReads": [
+    {
+      "stage": "opening",
+      "separate": 4,
+      "batched": 1,
+      "ledgerIndex": 3
+    },
+    {
+      "stage": "payment",
+      "separate": 5,
+      "batched": 1,
+      "ledgerIndex": 4
+    },
+    {
+      "stage": "rotation",
+      "separate": 5,
+      "batched": 1,
+      "ledgerIndex": 5
+    },
+    {
+      "stage": "rotatedPayment",
+      "separate": 5,
+      "batched": 1,
+      "ledgerIndex": 6
+    }
+  ],
+  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "coreHash": "0x398dc3f0227d7efac5533ed5ce9937390c158084",
+  "accountId": "0x0285a16966d09c3ff7fdabcdb1144007734355f4",
+  "proxy": "NPs28m3grPtqUztrcEguRy1CZrugQmnPMN",
+  "recipient": "NhAK8thxYw3e25NHx7H6fkQnvsU5ywCnvm",
+  "verificationScript": "0c14f4554373074014b1cdabfdf73f9cd06669a1850212c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
+  "funding": {
+    "txid": "0x5fd48980583ac65c366169cb8055242bbc700997a47f97f92315b5dfd2f30494",
+    "height": 3,
+    "blockHash": "0x4dbb0845a804393438627e55b6841209b82381db83ee5f2301172072b673a7ef",
+    "datoshi": "6000000000"
+  },
+  "amounts": "datoshi",
+  "results": [
+    {
+      "stage": "opening",
+      "txid": "0x371010fe965c6237696494fb307b5e965702616e9136d5980605a2a77aaddfcc",
+      "height": 4,
+      "blockHash": "0x1125cec7888aff0f0da6adf79143163c2de35a9c15f58d40e32201f6d16acd4a",
+      "vmState": "HALT",
+      "signingScheme": 4,
+      "custodyScheme": 4,
+      "epoch": 1,
+      "txBytes": 5450,
+      "invocationBytes": 5266,
+      "scriptBytes": 70,
+      "systemFee": "300000000",
+      "networkFee": "15280922",
+      "signedNetworkQuote": "15280922",
+      "gasConsumed": "222530866",
+      "payerBalance": "5684719078",
+      "recipientBalance": "0",
+      "events": [
+        "KeyRegistered",
+        "AccountCreated"
+      ]
+    },
+    {
+      "stage": "payment",
+      "txid": "0xee236c0884a8cbc410b9bc6359432c0b47969845c2f1f2a32362e20fa128fd06",
+      "height": 5,
+      "blockHash": "0x320d8d202e563b2bad284cf5d0252b665c05cc5f4a322bca82519dea9eeea4d5",
+      "vmState": "HALT",
+      "signingScheme": 4,
+      "custodyScheme": 4,
+      "epoch": 1,
+      "txBytes": 3518,
+      "invocationBytes": 3313,
+      "scriptBytes": 91,
+      "systemFee": "25000000",
+      "networkFee": "13348922",
+      "signedNetworkQuote": "13348922",
+      "gasConsumed": "9915909",
+      "payerBalance": "5546370156",
+      "recipientBalance": "100000000",
+      "events": [
+        "Transfer"
+      ]
+    },
+    {
+      "stage": "rotation",
+      "txid": "0x54e8c8f0191d48860bea7ce7dde1a68debff6d54ff317073e3181b7eb0974eaa",
+      "height": 6,
+      "blockHash": "0x9c684b41a37e18b7568f8b4537652a5f21c736599ececc5ba31b5114adcf3763",
+      "vmState": "HALT",
+      "signingScheme": 4,
+      "custodyScheme": 1,
+      "epoch": 2,
+      "txBytes": 3679,
+      "invocationBytes": 3313,
+      "scriptBytes": 252,
+      "systemFee": "25000000",
+      "networkFee": "13509922",
+      "signedNetworkQuote": "13509922",
+      "gasConsumed": "13716577",
+      "payerBalance": "5507860234",
+      "recipientBalance": "100000000",
+      "events": [
+        "KeyRegistered",
+        "CustodyRotated"
+      ]
+    },
+    {
+      "stage": "rotatedPayment",
+      "txid": "0xeab3bd2523ce7493e889fdcdaf9a3caec5a153698bd651a8319300d5ec457c3a",
+      "height": 7,
+      "blockHash": "0xbf4f1ee9d6ceda784942780e23ab8daf977172f3a81938c8d44b82510c68d632",
+      "vmState": "HALT",
+      "signingScheme": 1,
+      "custodyScheme": 1,
+      "epoch": 2,
+      "txBytes": 270,
+      "invocationBytes": 67,
+      "scriptBytes": 91,
+      "systemFee": "25000000",
+      "networkFee": "3219642",
+      "signedNetworkQuote": "3219642",
+      "gasConsumed": "9915909",
+      "payerBalance": "5379640592",
+      "recipientBalance": "200000000",
+      "events": [
+        "Transfer"
+      ]
+    }
+  ],
+  "optimized": {
+    "networkMagic": 3054547264,
+    "genesisHash": "0x2a6b62fe72b5ea688990a57d4d7b92ef0505ea8cb3ab983e8fae270acff4eb64",
+    "signingReads": [
+      {
+        "stage": "opening",
+        "separate": 4,
+        "batched": 1,
+        "ledgerIndex": 10
+      },
+      {
+        "stage": "payment",
+        "separate": 5,
+        "batched": 1,
+        "ledgerIndex": 11
+      },
+      {
+        "stage": "rotation",
+        "separate": 5,
+        "batched": 1,
+        "ledgerIndex": 12
+      },
+      {
+        "stage": "rotatedPayment",
+        "separate": 5,
+        "batched": 1,
+        "ledgerIndex": 13
+      }
+    ],
+    "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+    "coreHash": "0x398dc3f0227d7efac5533ed5ce9937390c158084",
+    "accountId": "0x13ae37b53ae320f0b974e47cbef26d0789e1864e",
+    "proxy": "Niug6Ekb4USsNr1BNZdeGGL7GQx5jkBqr3",
+    "recipient": "NTTZfcxfJNSwSTtQRzj8h5vq1ArSxBDbQR",
+    "verificationScript": "0c144e86e189076df2be7ce474b9f020e33ab537ae1312c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
+    "funding": {
+      "txid": "0x230ffa2e72f998cef7f786e8f66967a28d5bc79a79b59cf6d879dba1c1df11f1",
+      "height": 10,
+      "blockHash": "0x33cd591dfb69bc7f78a16896cafe7e1ed00fc83896a45b9100fa626fdc113b7f",
+      "datoshi": "6000000000"
+    },
+    "amounts": "datoshi",
+    "results": [
+      {
+        "stage": "opening",
+        "txid": "0xf2072f122b9939aced064f904fcea10d6a4151fbf9bdd9240db81d4628c92368",
+        "height": 11,
+        "blockHash": "0x06419902a49018944389553ef4a01417aa4adde2bf9e8d46d452a8c11bde2032",
+        "vmState": "HALT",
+        "signingScheme": 4,
+        "custodyScheme": 4,
+        "epoch": 1,
+        "txBytes": 5450,
+        "invocationBytes": 5266,
+        "scriptBytes": 70,
+        "systemFee": "233657410",
+        "networkFee": "15280922",
+        "signedNetworkQuote": "15280922",
+        "gasConsumed": "222530866",
+        "payerBalance": "5751061668",
+        "recipientBalance": "0",
+        "events": [
+          "KeyRegistered",
+          "AccountCreated"
+        ]
+      },
+      {
+        "stage": "payment",
+        "txid": "0x0a73d03322dd3a9a0d208d7a8362d86b0289fb842a48776dee9344353bfc08c6",
+        "height": 12,
+        "blockHash": "0x11cd81265647fa0423bf2cd88c7efcb64586a2e25e49cba4809d55d35018cf2e",
+        "vmState": "HALT",
+        "signingScheme": 4,
+        "custodyScheme": 4,
+        "epoch": 1,
+        "txBytes": 3518,
+        "invocationBytes": 3313,
+        "scriptBytes": 91,
+        "systemFee": "10411705",
+        "networkFee": "13348922",
+        "signedNetworkQuote": "13348922",
+        "gasConsumed": "9915909",
+        "payerBalance": "5627301041",
+        "recipientBalance": "100000000",
+        "events": [
+          "Transfer"
+        ]
+      },
+      {
+        "stage": "rotation",
+        "txid": "0x6ef9eafe4c26785ef40524fa27b173405cf07daa87c6ca0ca43b196cd7c0ffb7",
+        "height": 13,
+        "blockHash": "0x70851c34138a66e28a042c309a07e71bd68214f3673d9e1bce012b4919f9d5b2",
+        "vmState": "HALT",
+        "signingScheme": 4,
+        "custodyScheme": 1,
+        "epoch": 2,
+        "txBytes": 3679,
+        "invocationBytes": 3313,
+        "scriptBytes": 252,
+        "systemFee": "14402406",
+        "networkFee": "13509922",
+        "signedNetworkQuote": "13509922",
+        "gasConsumed": "13716577",
+        "payerBalance": "5599388713",
+        "recipientBalance": "100000000",
+        "events": [
+          "KeyRegistered",
+          "CustodyRotated"
+        ]
+      },
+      {
+        "stage": "rotatedPayment",
+        "txid": "0x38d01d9764a9cef5740f180cb95ac105bca3289bf9c9653efa4021981b0323a6",
+        "height": 14,
+        "blockHash": "0xfc7e4d32e9f0ae8751a76b2d1aa26af9d021d2003750bad1ee18d3886569248b",
+        "vmState": "HALT",
+        "signingScheme": 1,
+        "custodyScheme": 1,
+        "epoch": 2,
+        "txBytes": 270,
+        "invocationBytes": 67,
+        "scriptBytes": 91,
+        "systemFee": "10411705",
+        "networkFee": "3219642",
+        "signedNetworkQuote": "3219642",
+        "gasConsumed": "9915909",
+        "payerBalance": "5485757366",
+        "recipientBalance": "200000000",
+        "events": [
+          "Transfer"
+        ]
+      }
+    ]
+  },
+  "combined": {
+    "networkMagic": 3054547264,
+    "genesisHash": "0x2a6b62fe72b5ea688990a57d4d7b92ef0505ea8cb3ab983e8fae270acff4eb64",
+    "signingReads": [
+      {
+        "stage": "openingPayment",
+        "separate": 4,
+        "batched": 1,
+        "ledgerIndex": 19
+      },
+      {
+        "stage": "rotation",
+        "separate": 5,
+        "batched": 1,
+        "ledgerIndex": 20
+      },
+      {
+        "stage": "rotatedPayment",
+        "separate": 5,
+        "batched": 1,
+        "ledgerIndex": 21
+      }
+    ],
+    "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+    "coreHash": "0x398dc3f0227d7efac5533ed5ce9937390c158084",
+    "accountId": "0xd80fa02d3ef43cb98df9bbf8bea651778550c865",
+    "proxy": "Na85rCVy33a41z92aYY5DLKUKesmdu3tT5",
+    "recipient": "NMY3FfcqRXpykhPEVUEmx4E3azYgb2josk",
+    "verificationScript": "0c1465c850857751a6bef8bbf98db93cf43e2da00fd812c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
+    "funding": {
+      "txid": "0x15710cf72c0d4d7cddadb45967ad5da73cef99ec07a4c2494e2f2fd070c9adba",
+      "height": 19,
+      "blockHash": "0x86e056d79aac5657cc7c3819a36b4918ca6f4417486b20d3b5ff93604eeb1a3e",
+      "datoshi": "6000000000"
+    },
+    "amounts": "datoshi",
+    "results": [
+      {
+        "stage": "openingPayment",
+        "txid": "0x83e87d38b9b4c72ae053f92f36399a5a8be3b63c736fdec7fa7a93f7226a8d20",
+        "height": 20,
+        "blockHash": "0x65b2438acc3b192291601aec9a339d6efc31491f3be7aca0ca19c0921b99c14d",
+        "vmState": "HALT",
+        "signingScheme": 4,
+        "custodyScheme": 4,
+        "epoch": 1,
+        "txBytes": 5541,
+        "invocationBytes": 5266,
+        "scriptBytes": 161,
+        "systemFee": "244069114",
+        "networkFee": "15371922",
+        "signedNetworkQuote": "15371922",
+        "gasConsumed": "232446774",
+        "payerBalance": "5640558964",
+        "recipientBalance": "100000000",
+        "events": [
+          "KeyRegistered",
+          "AccountCreated",
+          "Transfer"
+        ]
+      },
+      {
+        "stage": "rotation",
+        "txid": "0xa3ca804d6b922dd7a6dc4182f68354dfaf2175a8c77ffce9d66e16be878c3d05",
+        "height": 21,
+        "blockHash": "0xc410d4229934b6396a61f854db5705d5f70445f235673fa59feb3175d05ee254",
+        "vmState": "HALT",
+        "signingScheme": 4,
+        "custodyScheme": 1,
+        "epoch": 2,
+        "txBytes": 3679,
+        "invocationBytes": 3313,
+        "scriptBytes": 252,
+        "systemFee": "14402406",
+        "networkFee": "13509922",
+        "signedNetworkQuote": "13509922",
+        "gasConsumed": "13716577",
+        "payerBalance": "5612646636",
+        "recipientBalance": "100000000",
+        "events": [
+          "KeyRegistered",
+          "CustodyRotated"
+        ]
+      },
+      {
+        "stage": "rotatedPayment",
+        "txid": "0xa95e6f8f0784e6d0ac492b31f57af81de9c66421318f7182a4e2868f0b937d30",
+        "height": 22,
+        "blockHash": "0xbc5174f453a59da3fb767f3f48fd1c38d94a4d43d9da5b60f651ed00736ba923",
+        "vmState": "HALT",
+        "signingScheme": 1,
+        "custodyScheme": 1,
+        "epoch": 2,
+        "txBytes": 270,
+        "invocationBytes": 67,
+        "scriptBytes": 91,
+        "systemFee": "10411705",
+        "networkFee": "3219642",
+        "signedNetworkQuote": "3219642",
+        "gasConsumed": "9915909",
+        "payerBalance": "5499015289",
+        "recipientBalance": "200000000",
+        "events": [
+          "Transfer"
+        ]
+      }
+    ]
+  },
+  "comparison": {
+    "control": {
+      "systemFee": "375000000",
+      "networkFee": "45359408",
+      "fees": "420359408",
+      "gasConsumed": "256079261",
+      "txBytes": 12917
+    },
+    "optimized": {
+      "systemFee": "268883226",
+      "networkFee": "45359408",
+      "fees": "314242634",
+      "gasConsumed": "256079261",
+      "txBytes": 12917
+    },
+    "combined": {
+      "systemFee": "268883225",
+      "networkFee": "32101486",
+      "fees": "300984711",
+      "gasConsumed": "256079260",
+      "txBytes": 9490
+    }
+  }
+}

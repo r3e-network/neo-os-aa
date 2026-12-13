@@ -10,13 +10,8 @@ export function normalizeNetwork(value) {
   return trim(value).toLowerCase() === 'testnet' ? 'testnet' : 'mainnet';
 }
 
-// AA-08: which network pays for a relay (which operator WIF signs, mainnet vs testnet) is a
-// server-side operator decision, not a client choice — otherwise an anonymous caller can
-// pass `morpheus_network` to make the MAINNET operator fund their testnet relay (or vice
-// versa). Client-supplied selection (query/body/header) is therefore IGNORED unless the
-// operator explicitly opts in via SA_RELAY_ALLOW_CLIENT_NETWORK=1, and that override is
-// itself ignored in production (fail closed — default safe, explicit dev opt-in, production
-// ignores the override, mirroring the morpheus sandbox guard).
+// Client network selection is available only for explicitly opted-in local
+// integration tests. Production uses the server's configured network.
 function allowsClientNetworkSelection() {
   if (isProductionDeployment()) return false;
   return envFlagEnabled(process.env.SA_RELAY_ALLOW_CLIENT_NETWORK || '');
@@ -72,11 +67,6 @@ function getRegistryRuntimeDefaults(network) {
   return MORPHEUS_PUBLIC_REGISTRY[normalizeNetwork(network)].morpheus;
 }
 
-function resolveWorkflowRoute(workflowId) {
-  const workflow = MORPHEUS_PUBLIC_RUNTIME_CATALOG.workflows.find((item) => item.id === trim(workflowId));
-  return trim(workflow?.route || '');
-}
-
 export function resolveMorpheusWorkflowIds() {
   return MORPHEUS_PUBLIC_RUNTIME_CATALOG.workflows.map((item) => item.id);
 }
@@ -106,28 +96,11 @@ export function resolveMorpheusRuntimeBase(req, networkOverride = '') {
   return '';
 }
 
-export function resolveMorpheusPaymasterEndpoint(networkInput) {
-  const network = normalizeNetwork(networkInput);
-  const upper = network === 'testnet' ? 'TESTNET' : 'MAINNET';
-  const explicit = normalizeUrl(
-    process.env[`MORPHEUS_PAYMASTER_${upper}_ENDPOINT`]
-      || process.env.MORPHEUS_PAYMASTER_ENDPOINT
-      || process.env.SA_PAYMASTER_ENDPOINT
-      || ''
-  );
-  if (explicit) return explicit;
-  const base = resolveMorpheusRuntimeBase({}, network);
-  const paymasterRoute = resolveWorkflowRoute('paymaster.authorize') || '/paymaster/authorize';
-  return base ? `${base}${paymasterRoute}` : '';
-}
-
 export function resolveMorpheusOracleCvmId(networkInput) {
   const network = normalizeNetwork(networkInput);
   const upper = network === 'testnet' ? 'TESTNET' : 'MAINNET';
   return trim(
-    process.env[`MORPHEUS_${upper}_PAYMASTER_APP_ID`]
-      || process.env[`MORPHEUS_${upper}_ORACLE_CVM_ID`]
-      || process.env.MORPHEUS_PAYMASTER_APP_ID
+    process.env[`MORPHEUS_${upper}_ORACLE_CVM_ID`]
       || process.env.MORPHEUS_ORACLE_CVM_ID
       || MORPHEUS_PUBLIC_RUNTIME_CATALOG.networks?.[network]?.morpheus?.oracleCvmId
       || ''

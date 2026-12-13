@@ -1,22 +1,12 @@
-## Repository: neo-os-sa
+## Repository: Neo N3 SmartAccount Witness-First
 
-This is the NeoOS SA (Smart Account) repository - Neo N3 account abstraction (ERC-4337 equivalent).
+The canonical specification is [protocol/NEO_SmartAccount_Protocol.md](protocol/NEO_SmartAccount_Protocol.md), with parameters at `protocol/profile.json` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`), native ABI v1 (23 methods / 13 events at `protocol/smartaccount-native.abi.json`), record schema 1, 5 signing domains (`Dnative`, `DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`), built-in M-of-N key threshold with 4 separated block-height timelocks (`40,320` 15 s floor -> `201,600` at 3 s MainNet) plus direct `0x04` threshold genesis (`proposeThreshold` / `applyThreshold` / `cancelThreshold` using unified Mode 1 quorum authority), dual-mode scoped delegation / `PolicyGuard` (`0x59`/`0x03` with `DirectContract`/`CalledByGuard`, `maxFeePerTx`, `getTxSessionKey`, `revokeAllSessions`), native non-reentrant social recovery (`0x5A`/`0x5B`), ERC-1271 `verifyMessage`, zero-allocation codecs, and zero on-chain `UserOperation` / module / rekey baggage.
 
-Primary responsibilities:
-- C03 account: sole authority for account abstraction - user operations, proxy verification, and recovery (protocol-sa-core)
-- SA decides whether an actor authorized an operation and nothing more
-- SmartAccount: protocol v4, deterministic accounts keyed by a 20-byte accountId derived from a custody key and salt
-- Validator module authorization: Web3Auth, TeeKey, P-256, session keys, subscription, delegated identity, witness, multisig
-- Hook module policy enforcement: daily limits, token restrictions, credential gates, in a core-owned hook order
-- Configuration intents: every module install, uninstall, re-bind or re-configure matures after 24 hours and expires seven days later
-- Backup-owner escape hatch with an installed recovery service
-- On-chain paymaster for trustless gasless execution
-
-This repo should NOT:
-- Grant DID eligibility, hold network identity, or select signers
-- Have dependency on the DID registry - operation-policy layer composes SAAuthorization with independently verified EligibilityProof
-- Replace wallet confirmation - relay can package and pay, but cannot authorize on behalf of account
-- Make paymaster sponsorship replace the installed validator or backup-owner witness
+- **Overlay boundary:** All native SmartAccount contract and consensus changes (`SmartAccount/*.cs` and `Runtime/*.cs`) live inside `contracts/native/` overlays compiled against `SmartAccount.sln`. **NEVER** modify the sibling `d:\Git\neo-os\neo-native-core` checkout directly.
+- **Three-layer decoupled tracks:** Layer 0 (`HF_PostQuantum`) initializes the extensible signature scheme registry; Track A (`System.Crypto.CheckSigGeneric`, 39 B unified `VerificationScript` with unified `C = keyHash = SHA256(U8(schemeId) || publicKey)`, gated independently by `PostQuantumWitnessHeight >= HF_PostQuantum`) verifies ordinary post-quantum accounts statelessly without reading `0x60`; Track B (`SmartAccount.verify(accountId, proof)` via 60 B `proxyScript`, gated independently by `SmartAccountEnabled`, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`, `H_SA >= HF_PostQuantum`) provides address-invariant rotation (`rotateCustody`), direct `0x04` threshold genesis, built-in M-of-N bitmask threshold authorization (`0x00`/`0x01`/`0x02`/`0x04`), scoped delegation (`0x03`), and `verifyMessage`.
+- **Schemes `01`–`07`:** Baseline Active (`HF_PostQuantum`) = `01` (`secp256r1`), `02` (`secp256k1`), `04` (`ML-DSA-65`). Reserved at launch = `03` (`UOV-Is-pkc`), `05` (`FN-DSA-512`), `06` (`Falcon-padded-512`), `07` (`SLH-DSA-SHA2-128s`, FIPS 205 hash-based).
+- **NEP suite & wallet standards:** Eight drafts under [protocol/neps/README.md](protocol/neps/README.md). Ordinary witness `nep-pq-native-witness.md`. SmartAccount service `nep-smartaccount.md` and proxy `nep-smartaccount-verification-script.md`. Wallet derivation `nep-pq-key-derivation.md`, encryption `nep-pq-keystore.md` (no node-side PQ keystore or PQ seeds in NEP-2), NEP-6 envelope `nep-pq-wallet.md`, runtime `nep-smartaccount-client-interop.md` (mandatory identity backup, live login, PQ quorum checks and external guards), and device transport `nep-pq-hardware-signer.md`. Optional `neo-sa-origin/v1` derives registration identity independently of the daily signer. Recovery always checks current authority.
+- **Operational bans:** NEVER kill or restart WPS/`wpp.exe`; NEVER `git commit` or `push` without explicit user authorization.
 
 # Global Claude Code Rules
 

@@ -1,3 +1,4 @@
+import { computed } from 'vue';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,6 +20,16 @@ function createMemoryStorage() {
     },
   };
 }
+
+test('a cold Chinese deep link updates already rendered headings after dictionary load', async () => {
+  const storage = createMemoryStorage();
+  storage.setItem('sa_locale', 'zh-CN');
+  const controller = createI18nController({ storage, forceNew: true });
+  const heading = computed(() => controller.t('nav.pageNotFound'));
+  assert.ok(heading.value.length > 0, 'use the English dictionary while loading');
+  await controller.setLocale('zh-CN');
+  assert.equal(heading.value, '页面未找到');
+});
 
 test('i18n controller defaults to English and persists Chinese selection', async () => {
   const storage = createMemoryStorage();

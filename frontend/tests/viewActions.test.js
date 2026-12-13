@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import {
   copyTextToClipboard,
-  createDraftInteractionHandlers,
   downloadJsonFile,
   runDraftActivityAction,
   runDraftSummaryAction,
@@ -133,67 +132,4 @@ test('downloadJsonFile creates and revokes a temporary URL', async () => {
   assert.equal(await createdBlob.text(), '{"ok":true}');
   assert.deepEqual(clicks, ['clicked']);
   assert.deepEqual(revoked, ['blob:relay']);
-});
-
-
-test('createDraftInteractionHandlers skips empty relay stack copies', async () => {
-  const messages = [];
-  const writes = [];
-  const handlers = createDraftInteractionHandlers({
-    getRelayCheck: () => ({ stack: [] }),
-    getRelayRequest: () => null,
-    setStatus: (message) => messages.push(message),
-    clipboard: { writeText: async (value) => { writes.push(value); } },
-  });
-
-  assert.equal(await handlers.copyRelayStack(), false);
-  assert.deepEqual(writes, []);
-  assert.deepEqual(messages, []);
-});
-
-test('createDraftInteractionHandlers shares relay copy export and action handlers', async () => {
-  const writes = [];
-  const messages = [];
-  const clicks = [];
-  const revoked = [];
-
-  const handlers = createDraftInteractionHandlers({
-    getRelayCheck: () => ({
-      level: 'ready',
-      label: 'Relay Check Passed',
-      detail: 'ok',
-      stack: [{ type: 'Integer', decoded: '1' }],
-    }),
-    getRelayRequest: () => ({ relayEndpoint: '/api/relay-transaction', simulate: true }),
-    setStatus: (message) => messages.push(message),
-    clipboard: { writeText: async (value) => { writes.push(value); } },
-    documentRef: {
-      createElement: () => ({ click: () => clicks.push('clicked') }),
-      getElementById: () => ({ scrollIntoView: () => messages.push('scrolled') }),
-    },
-    urlApi: {
-      createObjectURL: () => 'blob:relay',
-      revokeObjectURL: (url) => revoked.push(url),
-    },
-  });
-
-  assert.equal(await handlers.copyRelayPayload(), true);
-  assert.equal(await handlers.copyRelayStack(), true);
-  assert.equal(handlers.exportRelayPreflight(), true);
-  assert.equal(await handlers.handleSummaryAction({ action: { label: 'Copy Account', value: 'NXabc' } }), true);
-  assert.equal(await handlers.handleActivityAction({ action: { id: 'copy-share', value: 'https://example.org/tx/demo' } }), true);
-
-  assert.match(writes[0], /relayEndpoint/);
-  assert.match(writes[1], /Integer/);
-  assert.equal(writes[2], 'NXabc');
-  assert.equal(writes[3], 'https://example.org/tx/demo');
-  assert.deepEqual(clicks, ['clicked']);
-  assert.deepEqual(revoked, ['blob:relay']);
-  assert.deepEqual(messages, [
-    'Relay payload copied to clipboard.',
-    'Decoded relay stack copied to clipboard.',
-    'Relay preflight JSON exported.',
-    'Copy Account copied to clipboard.',
-    'Share link copied to clipboard.',
-  ]);
 });

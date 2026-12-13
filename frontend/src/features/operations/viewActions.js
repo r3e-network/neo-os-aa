@@ -1,9 +1,3 @@
-import {
-  buildRelayPreflightExport,
-  serializeRelayPreflightPayload,
-  serializeRelayPreflightStack,
-} from './relayPreflightActions.js';
-
 export async function copyTextToClipboard(value, { clipboard = globalThis.navigator?.clipboard } = {}) {
   if (!value || !clipboard?.writeText) return false;
   await clipboard.writeText(String(value));
@@ -105,58 +99,4 @@ export async function runDraftActivityAction(
   }
 
   return false;
-}
-
-export function createDraftInteractionHandlers({
-  getRelayCheck,
-  getRelayRequest,
-  setStatus,
-  t,
-  clipboard = globalThis.navigator?.clipboard,
-  documentRef = globalThis.document,
-  urlApi = globalThis.URL,
-  windowRef = globalThis.window,
-} = {}) {
-  return {
-    async copyRelayPayload() {
-      const payload = serializeRelayPreflightPayload(getRelayRequest?.());
-      const copied = await copyTextToClipboard(payload, { clipboard });
-      if (!copied) return false;
-      setStatus?.(t ? t('operations.relayPayloadCopied', 'Relay payload copied to clipboard.') : 'Relay payload copied to clipboard.');
-      return true;
-    },
-    async copyRelayStack() {
-      const stackItems = getRelayCheck?.()?.stack || [];
-      if (!Array.isArray(stackItems) || stackItems.length === 0) return false;
-      const stack = serializeRelayPreflightStack(stackItems);
-      const copied = await copyTextToClipboard(stack, { clipboard });
-      if (!copied) return false;
-      setStatus?.(t ? t('operations.relayStackCopied', 'Decoded relay stack copied to clipboard.') : 'Decoded relay stack copied to clipboard.');
-      return true;
-    },
-    exportRelayPreflight() {
-      const json = JSON.stringify(
-        buildRelayPreflightExport({
-          relayCheck: getRelayCheck?.(),
-          relayRequest: getRelayRequest?.(),
-        }),
-        null,
-        2,
-      );
-      const exported = downloadJsonFile(json, {
-        filename: 'relay-preflight.json',
-        documentRef,
-        urlApi,
-      });
-      if (!exported) return false;
-      setStatus?.(t ? t('operations.relayPreflightExported', 'Relay preflight JSON exported.') : 'Relay preflight JSON exported.');
-      return true;
-    },
-    async handleSummaryAction({ action } = {}) {
-      return runDraftSummaryAction(action, { clipboard, windowRef, setStatus, t });
-    },
-    async handleActivityAction({ action } = {}) {
-      return runDraftActivityAction(action, { clipboard, documentRef, windowRef, setStatus, t });
-    },
-  };
 }

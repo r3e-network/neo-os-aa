@@ -1,8 +1,8 @@
 export function normalizeTransactionId(value = '') {
   const text = String(value || '').trim();
   if (!text) return '';
-  const normalized = text.startsWith('0x') ? text : `0x${text}`;
-  return /^0x[0-9a-f]{64}$/i.test(normalized) ? normalized : '';
+  const digits = text.replace(/^0x/i, '');
+  return /^[0-9a-f]{64}$/i.test(digits) ? `0x${digits}` : '';
 }
 
 export function buildTransactionExplorerUrl(baseUrl = '', txid = '') {

@@ -1,32 +1,36 @@
 {
   "id": "native-smart-account",
-  "version": 4,
   "kind": "native-protocol-submission",
   "status": "draft-unactivated",
   "implementationVerified": false,
-  "protocolVersion": 4,
-  "protocolParameters": "docs/proposals/smartaccount-native-profile-parameters.json",
-  "description": "The unpublished SmartAccount protocol: its native contract, standard modules, SDK and wallet.",
+  "protocolVersion": 1,
+  "abiVersion": 1,
+  "recordSchemaVersion": 1,
+  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "protocolParameters": "protocol/profile.json",
+  "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
+  "normativeParameters": "protocol/profile.json",
+  "description": "SmartAccount Witness-First protocol: Neo N3 Layer-0 PQ scheme registry (HF_PostQuantum), independent native unified post-quantum witness (Track A with unified keyHash commitment), native proxy account abstraction with direct 0x04 threshold genesis, compact bitmask M-of-N key threshold, separated 4-timelock height delays/windows, dual-mode scoped delegation & PolicyGuard (+ maxFeePerTx + revokeAllSessions), native non-reentrant social recovery, and verifyMessage (Track B), JS SDK, and read-only explorer.",
+  "targetGeneration": {
+    "hardfork": "HF_PostQuantum",
+    "preferredPqcSchemeId": 4,
+    "postQuantum": "Track A (System.Crypto.CheckSigGeneric) and Track B (SmartAccount) share active schemes 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65); schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) start Reserved and require a coordinated hardfork plus 4-part cryptographic review."
+  },
   "canonicalSourceRoots": [
+    "protocol",
     "contracts/native",
-    "contracts/plugins/native-profile",
     "frontend/src/features/native",
-    "frontend/src/shared/nativeSmartAccount.mjs",
-    "frontend/src/shared/nativeSmartAccountClient.mjs",
-    "frontend/src/shared/nativeTransactionArtifact.mjs",
-    "frontend/src/shared/nativeWalletWitness.mjs",
     "sdk/js/src/native",
     "shared/nativeSmartAccount.mjs",
-    "shared/nativeSmartAccountClient.mjs",
-    "shared/nativeTransactionArtifact.mjs",
-    "shared/nativeWalletWitness.mjs"
+    "shared/nativeDiscovery.mjs",
+    "shared/nativeManifest.mjs",
+    "shared/pqKeystore.mjs"
   ],
   "excludedSourceRoots": [
     "frontend/src/features/operations"
   ],
   "compatibilityPaths": [
     "contracts/native",
-    "contracts/plugins/native-profile",
     "frontend/src/features/native",
     "frontend/src/shared",
     "sdk/js/src/native",
@@ -35,87 +39,79 @@
   "entrypoints": [
     "SmartAccount.sln",
     "contracts/native/Neo.csproj",
-    "contracts/plugins/native-profile/profiles.json",
+    "protocol/smartaccount-native.abi.json",
     "tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj",
     "frontend/src/features/native/NativeAccountWorkspace.vue",
-    "sdk/js/src/native/client.js",
-    "shared/nativeSmartAccountClient.mjs"
+    "sdk/js/src/native/smartAccount.js",
+    "shared/nativeDiscovery.mjs"
   ],
   "artifactRoots": [
-    "docs/reports"
+    "tests/fixtures/native-smartaccount.manifest.json",
+    "protocol/vectors.json",
+    "formal/coq/SmartAccountWitnessFirst.v"
   ],
   "verification": {
     "profile": "native",
     "commands": [
-      "./scripts/verify_repo.sh --profile native --contracts-only",
-      "cd frontend && npm run test:native:browser"
+      "python protocol/verify_protocol.py",
+      "dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --nologo",
+      "python scripts/check_native_smartaccount_abi.py",
+      "python scripts/check_requirement_ids.py",
+      "python scripts/native_purity.py",
+      "python scripts/native_source_budget.py",
+      "cd sdk/js && npm run build && npm test && npm run types:check && npm run test:package",
+      "cd frontend && npm test && npm run build"
     ]
   },
   "externalBoundaries": [
-    "neo-project/neo: the native VM enforcement and the generated SmartAccount copies carried by the core checkout are maintained outside this repository; contracts/native/SmartAccount/ here is the only editable true source, and the SHA-pinned core is kept in sync by scripts/sync_native_smartaccount.py --check in the native CI lane",
-    "Acceptance of the current SmartAccount specification by Neo is external to this repository.",
-    "Hardfork activation, node integration, formal refinement and public-network readback remain required before native status can change"
+    "All native contract and consensus changes live inside contracts/native/ overlays compiled against the pinned sibling Neo checkout; external maintainer acceptance and hardfork scheduling remain outside this repository.",
+    "Abstract Coq theorems (formal/coq/SmartAccountWitnessFirst.v) do not establish machine-checked C# / NeoVM compiler refinement.",
+    "Public-network activation, hardware-wallet signing integration, and live multi-validator operational drills remain open before production release."
   ],
   "openGates": [
     {
-      "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
-      "owner": "external",
-      "evidence": "A tracked receipt that deploys the digest-pinned native build, reads the deployed script and manifest bytes back from the network and binds them to the packaged NEF and manifest digests. Local VM probes and the packaging receipt do not establish it."
-    },
-    {
       "id": "EXTERNAL-PROTOCOL-ACCEPTANCE",
       "owner": "external",
-      "evidence": "Recorded acceptance of the SmartAccount specification and parameter set (profileVersion 4, abiVersion 4) by the Neo N3 maintainers, with the accepted revision pinned here. Local tests cannot substitute for it."
-    },
-    {
-      "id": "FORMAL-NEOVM-COMPILER-REFINEMENT",
-      "owner": "repo",
-      "evidence": "A reviewed refinement from the formal/coq models to the nccs-compiled bytecode and NeoVM execution of the native core. Until then the models are handwritten and the correspondence rests on runtime tests and source pins."
-    },
-    {
-      "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
-      "owner": "repo",
-      "evidence": "Formal fee and resource bounds for the complete operation path (fee estimation, execution limits, maximum roster cost) proved against the native implementation. The current models bound only selected callbacks."
+      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6) by Neo N3 maintainers."
     },
     {
       "id": "PUBLIC-HARDFORK-ACTIVATION",
       "owner": "external",
-      "evidence": "The Neo N3 hardfork that activates the native SmartAccount VM and storage semantics, with the activated height or protocol revision recorded here. The profile stays draft-unactivated until then."
+      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, Track A PostQuantumWitnessHeight >= HF_PostQuantum, and Track B SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
     },
     {
-      "id": "GOVERNANCE-CALLBACK-RESOURCE-CORRESPONDENCE",
-      "owner": "repo",
-      "evidence": "Proof or exhaustive VM evidence that every governance callback path and its resource charging in the native build corresponds to the modelled core configuration batches and callback ordering. See localGovernedPolicies."
+      "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
+      "owner": "external",
+      "evidence": "Independent public-network RPC readback verifying getcontractstate manifest abiVersion=1, profileParameterDigest, and getProtocolInfo() 10-element tuple against reviewed node binaries."
     },
     {
-      "id": "POLICY-STATE-OWNERSHIP-CORRESPONDENCE",
+      "id": "FORMAL-NEOVM-COMPILER-REFINEMENT",
       "owner": "repo",
-      "evidence": "Proof or exhaustive VM evidence that the storage layout of the provider and digest authenticated rosters, maturity and review state in the pinned governance module corresponds to the modelled policy state and its ownership."
+      "evidence": "Machine-checked refinement or independent audit connecting formal/coq/SmartAccountWitnessFirst.v abstractions to compiled contracts/native/SmartAccount and Runtime/*.cs IL/NeoVM semantics."
     },
     {
-      "id": "GOVERNANCE-MODULE-CODE-REBINDING",
+      "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
       "owner": "repo",
-      "evidence": "Either a specified and tested native landing method for governance action 6 (module code rebinding) with its authorization and delay path, or a recorded protocol decision that the action stays rejected. The governance module currently refuses the action as not deployed."
+      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering CheckSigGeneric, SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
+    },
+    {
+      "id": "MULTI-VALIDATOR-TESTNET-DRILLS",
+      "owner": "repo",
+      "evidence": "Execution receipts for all three REQ-SA-GATE-001 drills on a real multi-validator testnet: old-key double rejection (on-chain + off-chain login), 4-of-5 and 10-of-10 ML-DSA-65 full-stack stress test, and spare-device seed + known-address recovery."
+    },
+    {
+      "id": "HARDWARE-WALLET-PQ-SIGNING",
+      "owner": "external",
+      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over Dnative/DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
+    },
+    {
+      "id": "POST-QUANTUM-SCHEME-ACTIVATION-BACKLOG",
+      "owner": "external",
+      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 03 (UOV), 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
     }
   ],
-  "localAuthorityAdmission": {
-    "status": "implemented-in-local-candidate",
-    "scope": "The core checks custody at registration and a changed recovery authority at policy update. The standard recovery seat checks a new custody witness at proposal; completing the mature record is permissionless. An installed third-party recovery seat is trusted to enforce its own admission and delay.",
-    "parameterSource": "docs/SA-MODULE-PROTOCOL.md#3-set-limits-and-ordering-semantics",
-    "evidenceBoundary": "Current-digest runtime builds, module packaging and deployed-byte readback must be verified independently. Local tests do not establish public activation or complete formal refinement."
-  },
-  "localGovernedPolicies": {
-    "status": "implemented-in-local-candidate",
-    "actions": [
-      7,
-      9
-    ],
-    "profileParameters": "docs/proposals/smartaccount-native-profile-parameters.json",
-    "scope": "The pinned governance module confirms reviewed policies after maturity and holds both message and spending rosters in its storage. The core authenticates each roster by provider and digest and enforces the exclusive spending route. Full VM, policy-state and callback correspondence remains open."
-  },
   "releasePolicy": {
     "status": "unpublished",
-    "acceptedProfiles": 1,
     "historicalCompatibility": false,
     "accountMigration": false
   }

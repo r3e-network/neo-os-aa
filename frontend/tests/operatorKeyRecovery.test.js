@@ -9,7 +9,7 @@ import {
 } from '../api/operatorMutationHelpers.js';
 
 const PASSPHRASE = 'correct horse battery staple for tests';
-const args = { shareSlug: 'draft-one', accessSlug: 'operator-one', mutation: 'setStatus', payload: { status: 'ready' } };
+const args = { shareSlug: 'draft-one', accessSlug: 'operator-one', mutation: 'rotateCollaboratorLink', payload: { status: 'ready' } };
 
 function memoryStore() {
   const records = new Map();
@@ -317,9 +317,9 @@ test('legacy neo-aa-operator-backup envelopes import while every export re-seals
   await assert.rejects(client.importBackup({ ...args, backup: legacyBackup, passphrase: 'another long password' }), /operator_backup_invalid/);
 });
 
-test('draft store preserves actionable recovery errors for workspace mutation UI', async () => {
+test('draft store preserves actionable recovery errors for archive link management', async () => {
   const server = endpoint();
   await transport(memoryStore(), server).run(args);
   const store = createDraftStore({ supabase: {}, operatorMutationTransport: transport(memoryStore(), server) });
-  await assert.rejects(store.updateStatus(args.shareSlug, 'ready', { accessSlug: args.accessSlug }), /operator_key_recovery_required/);
+  await assert.rejects(store.rotateCollaboratorLink(args.shareSlug, { accessSlug: args.accessSlug }), /operator_key_recovery_required/);
 });

@@ -58,8 +58,8 @@ function createFakeDraftOperatorEndpoint(draft) {
         return { ok: false, status: 403, async json() { return { error: 'invalid_operator_signature' }; } };
       }
       state.operatorCounter += 1;
-      const nextDraft = body.mutation === 'setStatus'
-        ? { ...draft, status: body.payload.status }
+      const nextDraft = body.mutation === 'rotateCollaboratorLink'
+        ? { ...draft, collaboration_slug: 'rotated-collaborator' }
         : draft;
       return {
         ok: true,
@@ -101,15 +101,15 @@ test('Supabase draft store works end-to-end with the real operator mutation tran
     }),
   });
 
-  const updated = await store.updateStatus('share-wired-1', 'broadcasted', {
+  const updated = await store.rotateCollaboratorLink('share-wired-1', {
     accessSlug: 'operator-wired-1',
   });
 
-  assert.equal(updated.status, 'broadcasted');
+  assert.equal(updated.collaboration_slug, 'rotated-collaborator');
   // claim + signed mutate, both against the operator endpoint.
   assert.deepEqual(state.requests.map((entry) => entry.body.action), ['claim', 'mutate']);
   assert.equal(state.requests[0].url, '/api/draft-operator');
-  assert.equal(state.requests[1].body.mutation, 'setStatus');
+  assert.equal(state.requests[1].body.mutation, 'rotateCollaboratorLink');
   assert.equal(state.operatorCounter, 1);
   // Operator mutations never fall back to anonymous bearer RPC writes.
   assert.equal(rpcCalls.length, 0);
@@ -126,8 +126,8 @@ test('the real transport reuses its claimed key and advances the counter across 
     }),
   });
 
-  await store.updateStatus('share-wired-1', 'broadcasted', { accessSlug: 'operator-wired-1' });
-  await store.appendSubmissionReceipt('share-wired-1', { phase: 'success' }, { accessSlug: 'operator-wired-1' });
+  await store.rotateCollaboratorLink('share-wired-1', { accessSlug: 'operator-wired-1' });
+  await store.rotateCollaboratorLink('share-wired-1', { accessSlug: 'operator-wired-1' });
 
   const claims = state.requests.filter((entry) => entry.body.action === 'claim');
   assert.equal(claims.length, 2);
@@ -140,51 +140,7 @@ test('operator mutations without a transport surface EC_operator_mutations_unava
   const store = createDraftStore({ supabase });
 
   await assert.rejects(
-    () => store.updateStatus('share-wired-1', 'broadcasted', { accessSlug: 'operator-wired-1' }),
+    () => store.rotateCollaboratorLink('share-wired-1', { accessSlug: 'operator-wired-1' }),
     /EC_operator_mutations_unavailable/,
   );
-});
-
-test('both workspace views construct the draft store with the operator mutation transport', () => {
-  const workspaceSource = fs.readFileSync(
-    path.resolve('src/features/operations/components/HomeOperationsWorkspace.vue'),
-    'utf8',
-  );
-  const txViewSource = fs.readFileSync(path.resolve('src/views/TransactionInfoView.vue'), 'utf8');
-
-  for (const source of [workspaceSource, txViewSource]) {
-    assert.match(source, /createOperatorMutationTransport/);
-    assert.match(
-      source,
-      /createDraftStore\(\{\s*operatorMutationTransport:\s*createOperatorMutationTransport\(\),?\s*\}\)/,
-    );
-  }
-});
-
-test('post-broadcast status sync is best-effort so an on-chain success is never toasted as an error', () => {
-  const workspaceSource = fs.readFileSync(
-    path.resolve('src/features/operations/components/HomeOperationsWorkspace.vue'),
-    'utf8',
-  );
-  const txViewSource = fs.readFileSync(path.resolve('src/views/TransactionInfoView.vue'), 'utf8');
-
-  const workspaceSync = workspaceSource.match(/async function updateDraftStatus\(status\) \{[\s\S]*?\n\}/)?.[0];
-  assert.ok(workspaceSync, 'expected updateDraftStatus in HomeOperationsWorkspace');
-  assert.match(workspaceSync, /try \{/);
-  assert.match(workspaceSync, /catch/);
-
-  const viewSync = txViewSource.match(/async function refreshDraftStatus\(status\) \{[\s\S]*?\n\}/)?.[0];
-  assert.ok(viewSync, 'expected refreshDraftStatus in TransactionInfoView');
-  assert.match(viewSync, /try \{/);
-  assert.match(viewSync, /catch/);
-});
-
-test('signing flows skip the immutable transaction-body mutation after persistence', () => {
-  const workspaceSource = fs.readFileSync(
-    path.resolve('src/features/operations/components/HomeOperationsWorkspace.vue'),
-    'utf8',
-  );
-
-  const guards = workspaceSource.match(/if \(!workspace\.isDraftImmutable\.value\) \{/g) || [];
-  assert.equal(guards.length, 2, 'both signWithEvmWallet and signWithZkLogin must guard setTransactionBody');
 });

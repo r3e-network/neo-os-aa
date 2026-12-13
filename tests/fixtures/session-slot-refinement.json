@@ -1,0 +1,35 @@
+[
+  {
+    "scope": 1,
+    "validUntil": 1,
+    "contractWireHex": "0000000000000000000000000000000000000001",
+    "maxFee": 1,
+    "epoch": 3,
+    "rosterGen": 0,
+    "sessionEpoch": 0,
+    "sessionHex": "01010000000100000000000000000000000000000000000000010000000000000001000000000000000300000000000000000000000000000000",
+    "revokedHex": "00000000000000000300000000000000000000000000000000"
+  },
+  {
+    "scope": 2,
+    "validUntil": 305419896,
+    "contractWireHex": "0102030405060708090a0b0c0d0e0f1011121314",
+    "maxFee": 81985529216486895,
+    "epoch": 1234605616436508552,
+    "rosterGen": 9833440827789222417,
+    "sessionEpoch": 9223372036854775809,
+    "sessionHex": "0102123456780102030405060708090a0b0c0d0e0f10111213140123456789abcdef112233445566778888776655443322118000000000000001",
+    "revokedHex": "00112233445566778888776655443322118000000000000001"
+  },
+  {
+    "scope": 1,
+    "validUntil": 4294967295,
+    "contractWireHex": "ffffffffffffffffffffffffffffffffffffffff",
+    "maxFee": 9223372036854775807,
+    "epoch": 18446744073709551615,
+    "rosterGen": 18446744073709551615,
+    "sessionEpoch": 18446744073709551615,
+    "sessionHex": "0101ffffffffffffffffffffffffffffffffffffffffffffffff7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "revokedHex": "00ffffffffffffffffffffffffffffffffffffffffffffffff"
+  }
+]

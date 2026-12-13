@@ -1,8 +1,6 @@
--- Post-replay assertions for the Supabase migration chain.
--- Run by .github/workflows/supabase-migrations.yml.disabled against a scratch Postgres
--- (the workflow is disabled at HEAD, so until it is re-enabled this file is run by hand)
--- after every file in supabase/migrations/ has been applied in filename order.
--- Each block raises (failing the job) when the replayed end state regresses.
+-- Run after all migrations in filename order on a disposable PostgreSQL instance.
+-- See supabase/README.md for the manual replay commands and prerequisites.
+-- Each assertion raises an error on a mismatch.
 
 -- The four draft mutators that merge into row snapshots must lock the row
 -- (20260327 FIX 3 for signatures, 20260611 FIX 1 for the metadata writers).

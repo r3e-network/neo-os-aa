@@ -15,10 +15,12 @@
     "paths": {
       "@r3e-network/neo-smart-account": [
         "./src/index.d.ts"
-      ]
+      ],
+      "@r3e-network/neo-smart-account/native": ["./src/native/smartAccount.d.ts"]
     }
   },
   "files": [
-    "tests/types/consumer.ts"
+    "tests/types/consumer.ts",
+    "tests/types/consumer-native.ts"
   ]
 }

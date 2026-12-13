@@ -6,7 +6,7 @@
           <RouterLink
             v-if="item.to"
             :to="item.to"
-            class="text-sa-orange hover:text-sa-lightOrange transition-colors duration-200"
+            class="text-emerald-800 hover:text-emerald-950 hover:underline transition-colors duration-200"
             >{{ item.label }}</RouterLink
           >
           <span
@@ -15,7 +15,7 @@
             >{{ item.label }}</span
           >
         </li>
-        <li v-if="index < items.length - 1" class="select-none text-sa-text/70">
+        <li v-if="index < items.length - 1" class="flex items-center select-none text-sa-text/70">
           <svg
             aria-hidden="true"
             class="w-3 h-3"

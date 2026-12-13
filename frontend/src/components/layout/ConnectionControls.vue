@@ -7,26 +7,6 @@
         ></span>
         {{ t("nav.didPrefix", "DID") }} {{ didShort }}
       </span>
-      <router-link
-        to="/identity"
-        class="text-sa-muted hover:text-sa-text transition-colors duration-200 p-2.5"
-        :aria-label="t('nav.openIdentity', 'Open Identity')"
-      >
-        <svg
-          aria-hidden="true"
-          class="w-3.5 h-3.5"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14m-6 4h6a2 2 0 002-2V8a2 2 0 00-2-2H9a2 2 0 00-2 2v8a2 2 0 002 2z"
-          ></path>
-        </svg>
-      </router-link>
       <button
         @click="disconnectDid"
         class="text-sa-muted hover:text-sa-error-light transition-colors duration-200 p-2.5"
@@ -77,12 +57,6 @@
       </button>
     </template>
     <div v-else class="flex items-center gap-1.5 shrink-0">
-      <router-link
-        v-if="didAvailable && !didConnected"
-        to="/identity"
-        class="btn-secondary btn-xs font-bold"
-        >{{ t("nav.identity", "Identity") }}</router-link
-      >
       <button
         @click="connect"
         :class="{ 'btn-loading': isWalletConnecting }"
@@ -107,11 +81,6 @@
       ></span>
       {{ t("nav.didPrefix", "DID") }} {{ didShort }}
     </span>
-    <router-link
-      to="/identity"
-      class="text-xs text-sa-muted hover:text-sa-text font-medium px-1 transition-colors duration-200"
-      >{{ t("nav.openIdentity", "Open Identity") }}</router-link
-    >
     <button
       @click="disconnectDid"
       class="text-xs text-sa-muted hover:text-sa-error-light font-medium px-1 transition-colors duration-200"
@@ -137,12 +106,6 @@
     </button>
   </div>
   <div v-else class="animate-fade-in flex items-center gap-2">
-    <router-link
-      v-if="didAvailable && !didConnected"
-      to="/identity"
-      class="btn-secondary btn-xs font-bold"
-      >{{ t("nav.openIdentity", "Open Identity") }}</router-link
-    >
     <button
       @click="connect"
       :class="{ 'btn-loading': isWalletConnecting }"

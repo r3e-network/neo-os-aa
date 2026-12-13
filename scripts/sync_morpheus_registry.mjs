@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Regenerates, or checks, SA's copies of the Morpheus public registry, runtime
-// catalog and confidential envelope from the canonical neo-os-services exports.
+// Regenerates or checks AA's projections of the upstream Morpheus public
+// registry and runtime catalog, plus the pinned confidential envelope.
 //
 //   node scripts/sync_morpheus_registry.mjs             write the generated files
 //   node scripts/sync_morpheus_registry.mjs --dry-run   compare only; exit 1 on any difference

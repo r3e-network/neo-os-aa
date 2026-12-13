@@ -2,91 +2,58 @@
 
 # 原生系统架构
 
-本章描述原生实现：`SmartAccount` 是一项协议服务，具有小而明确的授权边界。其线上约定是 [SA-MODULE-PROTOCOL.md](SA-MODULE-PROTOCOL.md) 中的模块协议，由 [v4.1 IDL](proposals/smartaccount-v4.1.idl.json) 钉住。[SDK](SDK.zh-CN.md) 与[工作台](GUIDE.zh-CN.md) 消费该约定；两者都无法授予原生合约会拒绝的权限。在 Neo 提案与激活流程完成之前，该配置仍是草案。
+## 一个账户，一份验证脚本
 
-[账户工作台](GUIDE.zh-CN.md) 涵盖初始化、备份、权限与时序矩阵以及恢复决策。
+新账户从单钥 ML-DSA-65 付款到启用门限，全程走图中的 B。交易始终携带最初的 `proxyScript(accountId)`，只更新调用脚本中的证明和链上权限。A 仅适用于独立启用的免登记脚本。
 
-## 账户身份与权限
+## 不同签名者如何共同完成交易
 
-账户拥有稳定的账户 ID 与推导出的验证脚本地址。该地址持有资产，而不必为每个用户部署一个钱包合约。托管与恢复地址是权限，不是账户身份。更换托管不会改变资金地址，也不会重置操作 nonce。
+传统账户的 40 B 单签脚本内嵌 P-256 公钥。原生后量子账户使用 39 B 通用脚本承诺算法和公钥。两者都能直接付款，换钥会改变地址。SmartAccount 的 60 B 代理脚本绑定账户标识，也可从开户就用 ML-DSA-65，换钥保留地址。三类账户均可作为 `Signers[0]` 自付 GAS。
 
-| 角色 | 权限 |
-| --- | --- |
-| 托管（Custody） | 未安装验证器时以见证授权普通 UserOp；即时的 `freezeAccount` 与 `revokeModuleCredentials`；永不直接安装、配置或解冻 |
-| 恢复（Recovery） | RecoveryModule 的策略（guardian、延迟）以及成熟的 `resetAccount` 落地 |
-| 验证器（Verifier） | 授权确切的操作；绑定到已准入模块及其当前配置 |
-| 钩子（Hook） | 目标执行前后的策略检查 |
-| 费用支付方 | 签署并支付完整交易，包括费用与到期时间 |
-| RPC、SDK、界面 | 发现、构造、模拟与提交；不具独立权限 |
+节点按每个 `Signers[i]` 对应的见证识别验证脚本。下图展示三种常见脚本。A、B 都是原生路径，共用算法验签实现，但签名域与公钥来源不同。所有签名者验证通过后，节点执行同一份交易脚本。
 
-恢复会推进权限 epoch、配置 nonce 与控制修订号，替换托管，移除全部模块实例与全部 nonce 通道记录，并恢复内置授权默认值。它不会调用旧模块。账户身份、moduleId 分配器与推导出的资金地址保持完整，账户回到 Active。解冻仍有自己的治理路径；恢复不是静默解冻。
+```mermaid
+flowchart TD
+  Tx["Signers[i] · Witnesses[i]<br/>Verification"] --> Legacy["传统账户单签 · 40 B<br/>CheckSig"]
+  Tx --> A["A · 通用脚本 · 39 B<br/>CheckSigGeneric<br/>Dnative"]
+  Tx --> B["B · SmartAccount · 60 B<br/>SmartAccount.verify<br/>DsaTx<br/>0x01 · 0x04<br/>0x00 · 0x02 · 0x03"]
+  A --> Shared["CryptoLib.VerifySchemeSignature"]
+  B --> Shared
+  Legacy --> Pass["全部签名者通过"]
+  Shared --> Pass
+  Pass --> App["Application · tx.Script"]
+  App --> Open["bootstrapAccount<br/>登记后可继续付款"]
+  App --> Call["转账或合约调用"]
+  App --> Scoped["会话授权"]
+  Scoped --> Direct["DirectContract"]
+  Scoped --> Guard["CalledByGuard<br/>AgentPolicyGuard"]
+  Direct --> Target["目标合约"]
+  Guard --> Target
+```
 
-guardian 名单与 guardian 发起的紧急遏制是 RecoveryModule 的策略，不是原生权限。请选择一个独立于托管控制、且受支持的 Neo 钱包权限方，并分别保存两者的钱包备份。冻结本身是即时的托管入口；解冻需要已成熟的 GovernanceModule 意图。若 guardian 密钥在账户处于 Frozen 时丢失，没有任何原生入口绕过受治理的解冻，只有模块自己的策略是替换路径。
+**如何读图**　上半部分对每位签名者分别验证。比如，代付者可以用轨道 A，转账者用 SmartAccount。下半部分列举交易脚本可以组合的操作。SmartAccount 证明中，`0x01` / `0x04` 对应单钥 / 门限开户，`0x00` / `0x02` 对应已登记单钥 / 门限，`0x03` 对应受限会话。开户调用会重新核验凭据再写入。合约执行仍受见证作用域约束，守卫可通过 `getTxSessionKey` 复核会话、配额与白名单。
 
-冻结在其交易执行时生效。待生效的治理意图保存在 GovernanceModule 中，不是原生记录；核心只是在账户处于 Frozen 时拒绝受治理写入。若需要先紧急遏制再恢复，请先冻结、确认结果状态，然后发起新的恢复提案。仅提出恢复并不会冻结账户。一次成功的反向推进转换也会使待生效配置失效，因此后续每个操作都必须重新加载当前状态。
+## 协议参数
 
-模块替换、配置、内置授权切换与解冻都是 GovernanceModule 意图：托管提出，模块强制 24 小时延迟与 7 天窗口，成熟的意图经 `configureModule` 或 `applyConfigurationActions` 提交。原生核心不保存意图记录，也没有取消入口；取消是 GovernanceModule 的状态。模块替换仍然会检查代码固定值并对旧模块执行清理。配置组的最终路由检查只检查操作路由：成熟的配置组可以在保持操作路由打开的同时移除账户最后一个具备治理能力的 validator。这样的账户仍可按内建路由支出，但无法再落地任何治理意图；只有恢复才能重新建立治理路由（SA-MODULE-PROTOCOL §10）。SDK 的策略取消使用一段完整交易脚本：读取并序列化选定的待生效调用，断言其与被审阅的字节相等，然后才调用模块取消入口。内容改变或缺失时脚本会出错，而不会取消另一个提案。必须采用精确脚本签名；普通钱包调用无法表达这一保护。逐字节相同的重新提案仍可能匹配，因为提案没有唯一的实例计数器。参见[原生账户工作台](GUIDE.zh-CN.md#原生账户工作台)。
+SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（23 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **5** 个（`Dnative`、`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、双模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方；轨道 A（`System.Crypto.CheckSigGeneric`）完全无状态，绝不读取 `0x60`。
 
-受支持的原生模块按账户 ID 与权限 epoch 寻址存储。恢复之后重新安装同一模块，会从空的策略状态开始。常规模块替换仍会执行受检查的清理。独立的恢复路径用于处理损坏或不可用的旧模块。
+- **轨道 A（无状态原生抗量子见证）：** 固定 39 字节 `VerificationScript`（`0C 20 ‖ keyHash(schemeId, pk) ‖ 41 ‖ 2D 9C 41 32`）与三项式 `InvocationScript`（基于可扩展 `0x01..0xFF` / `1..255` O(1) 可插拔 `CryptoLib` 描述符表与声明式 `Retiring` 硬分叉生命周期，采用规范最小整数压栈 `PUSH1..16` / `PUSHINT8` / `PUSHINT16`，对应 Huyao 飞单位 `7,242` / `7,853` / `7,900`），签 37 字节 `Dnative`，由 `PostQuantumWitnessHeight >= HF_PostQuantum` 独立开关控制（无需绑定 `SmartAccountEnabled`）。
+- **轨道 B（SmartAccount 原生单例）：** 单钥开户使用 `accountId = keyHash[0:20]`，直接门限创世（`0x04`）使用 `SHA256(0x02 || U8(M) || U8(N) || sortedKeyHashes)[0:20]`。该永久标识确定性映射 60 字节 `proxyScript`，调用 `SmartAccount.verify(accountId, proof)`（强制校验 `CallingScriptHash == EntryScriptHash == proxyAddress`）；支持 `0x00` 单钥、`0x01` 原子开户（校验 `ContractManagement` 地址未占用并在 `Application` 写库前独立重验）、`0x02` 紧凑位图 M-of-N 门限证明，以及 `0x03` 双模式 AI-Agent Session Key（锁定 `validUntilBlock`、`maxFeePerTx`、单合约 `CustomContracts` 或最大嵌套深度 `3` 内的完备 Neo N3 布尔 `WitnessRules` 子作用域收敛——覆盖 `Deny`/`And`/`Or`/`ScriptHash`/`CalledByContract`/`CalledByEntry`/`Group`，含 `CalledByGuard` `CalledByContract` 外部守卫且禁止指向 `core20` 与自身 `proxyAddress`，配合 25 B 吊销墓碑以及**全部 5 类见证标签（`0x00`–`0x04`）`Runtime.CheckWitness` O(1) 快照实时存活复核**，确保同笔交易或同块内换钥、门限落地或吊销后立即剥夺权限），并支持 Witness-First `authProof == []` 入口帧主密钥自证（拒绝 `0x03` 会话与 `OracleResponse` 交易）、原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`）。
+- **原生防重放、高度一致性、内存池隔离与就地覆写计费：** 直接复用 `Transaction.Nonce` + `ValidUntilBlock`，零链上 nonce 存储；内存池与 RPC 模拟（`PersistingBlock == null`）统一按 `NextBlockIndex` 判定 `HF_PostQuantum` 与激活高度；`Header` 与 `ExtensiblePayload` 保持 `1,024 B` 预分配见证上限，`Transaction` 执行 O(1) 轨道 A/B 结构与承诺预筛（不做 GAS 前置 PQC 验签），`MemoryPool` 对每个 PQ 签名账户强制限制最多 `16` 笔已验签入池交易；`Helper.cs` 在验签前按精确 Huyao 指令费（轨道 A `7,242` / 轨道 B `17,381` 飞单位）核验 `MaxVerificationGas`（`1.5 GAS`）预算；`0x58`/`0x5B` 待生效提案与恢复请求均采用就地覆写，仅按净扩容字节差计存储费。
 
-## 执行与撤销
+## 五大签名域与四组 O(1) 单调失效计数器
 
-1. 在显式选定的网络上发现原生合约，并校验其身份、ABI 版本、配置摘要与激活状态。
-2. 读取当前账户状态与选定的操作 nonce 通道。构造确切的目标、方法、类型化参数、截止时间与 nonce。
-3. 把授权绑定到网络、原生合约、账户、权限 epoch 与配置 nonce，这些都在规范 13 字段操作内。使用 `executeUserOp(accountId, operation)` 执行：每次调用、每个交易脚本只携带一个操作。没有批量执行入口；保留的批量只有 `createAccounts` 的盐（最多 64 个）与 `applyConfigurationActions` 的动作（最多 16 个）。没有任何入口把期望计数器作为独立参数。
-4. 代理见证脚本调用 `verify(accountId)`。Verification 触发器只检查可准入性：调用方是该代理且不是支付方、账户为 Active、交易脚本恰好是对该账户的一次 `executeUserOp` 调用的证明、截止时间、权限 epoch、配置 nonce 与 nonce 可用性。操作通过固定尾字节比对与字面量解码从脚本读回，全程不执行任何脚本。这把交易见证授权与操作签名同样绑定到经审阅的账户状态；一笔旧的已签名交易不能仅因其 nonce 与区块到期时间仍然有效，就在计数器变化后继续有效。
-5. 授权只发生一次，在 `executeUserOp` 内：校验操作、准入、经路由到的验证器或内置托管签名完成授权、消耗 nonce、正序运行前置钩子、调用确切目标、逆序运行后置钩子。回调参数与结果各自持有独立副本，因此一个回调无法改写另一个回调的输入。因此无效签名会通过见证检查，并在执行时出错：状态不变、费用被消耗，所以发送前先模拟。
-6. 广播之前，把完整的已签名交易与节点快照比对；随后读取实际交易与应用结果。
+| 签名域 | 前像长度 | 绑定上下文与计数器 | 用途 |
+| --- | ---: | --- | --- |
+| `Dnative` | `37 B` | `networkMagic`、`raw32(tx.Hash)`、`schemeId` | 轨道 A 无状态 `CheckSigGeneric` 交易见证 |
+| `DsaTx` (`NeoSA/Tx`) | `101 B` | `networkMagic`、`core20`、`accountId`、`epoch`、`rosterGen`、`raw32(tx.Hash)` | 轨道 B `0x00` / `0x01` (`0,0`) / `0x02` / `0x03` / `0x04` (`0,0`) 交易见证 |
+| `DsaAdmin` (`NeoSA/Admin`) | `105 B` | `epoch`、`rosterGen`、`actionTag` (`0x01..0x08`)、`payloadHash32` | 原址换钥、门限提案、会话授权 (`sessionEpoch`)、守护人配置 (`guardianGen`) 与紧急取消 |
+| `DsaGuardian` (`NeoSA/Guardian`) | `108 B` | `epoch`、`guardianGen`、`actionTag = 0x01`、`payloadHash32` | 守护人法定人数发起延迟社交恢复 (`initiateRecovery`) |
+| `DsaMsg` (`NeoSA/Msg`) | `134 B` | `epoch`、`rosterGen`、`SHA256(appDomain)`、`payloadHash32` | 只读 ERC-1271 `verifyMessage` 与链下 dApp 登录挑战 |
 
-代理见证只授予预期的目标帧。它不会给后代调用授予资产访问权。原生账户不能作为交易的费用支付方：其操作证明不授权任意的交易费用。
-
-## 受支持的策略模块
-
-| 原生模块 | 预期用途 |
-| --- | --- |
-| NeoWitnessValidator | 具有确切 validator 作用域的显式 Neo 见证授权 |
-| SessionKeyValidator | 会过期的委托密钥与受限操作 |
-| MultiSigValidator | 组合成员校验；名单与阈值由 ThresholdPolicyModule 持有 |
-| WhitelistHook | 允许的目标与方法 |
-| DailyLimitHook | 以实测代币余额变化计量有界支出 |
-| TokenRestrictedHook | 受限的代币流动与策略检查 |
-
-组合校验按 ThresholdPolicyModule 持有的名单顺序记录每一个批准子项：阈值是该集合的下限，而非截断。核心在活跃组合实例调用 `validateMember` 时落地每个叶子批准，并把该状态保存在引擎本地；它从不读取名单、权重或法定人数。每一个被批准的子项都会获得执行后权限并消耗各自的策略额度，因此超过阈值的批准同样会被执行。核心检查活跃的代码固定值，并在完成或失败时丢弃该操作状态。验证状态绝不会带入 Application 阶段。
-
-组合模块会在选定子项的执行后检查前后比对阈值、有序名单与签名域。这些子项会重新检查适用的当前策略，并为目标结果记账，而不重复 SessionKey 的密码学校验。回执的构造、复制以及所有后代调用都在交易声明的 `SystemFee` 之内运行；原生核心不设按回调的预算。
-
-v4.1 配置每个策略最多准入 10 个阈值成员、法定人数 1–10，组合图层深一层（禁止嵌套、禁止环）。独立的 NeoWitnessValidator 有自己的十签名方上限；组合上限不会削减那项独立能力。受支持的组合仍需针对当前费用策略与实际模块字节码通过执行。
-
-受支持的原生 P-256 密钥以其标准 Neo 签名账户身份作为规范签名域。持有该模块的验证器会在存储压缩公钥之前，使用 `canonicalP256PublicKey` 严格校验压缩与非压缩编码；非法曲线点会在任何策略写入之前被拒绝。P-256 校验对严格的 32 字节摘要做预哈希验证，绝不隐式再做一次 SHA-256。因此，把同一把密钥同时用作 SessionKey 与 标准 Neo 签名方，不会产生两票独立投票。这并不证明不同密钥属于彼此独立的人，也无法揭示谁控制任意的验证脚本。代币策略同样依赖所选代币的行为与余额查询。确切的配置元数据只是准入兼容性检查，不是对任意第三方字节码遵循受支持模块实现的证明。
-
-受治理配置在 GovernanceModule 内延迟 24 小时、窗口 7 天；恢复延迟属于 RecoveryModule，由其自身策略固定。会话到期必须为激活之后留出时间。延迟的密钥移除不是紧急撤销按钮：托管冻结与 `revokeModuleCredentials` 提供即时遏制，RecoveryModule 提供独立于旧模块的退出路径。
-
-## 费用与用户体验
-
-外部支付方为交易出资而不获得账户权限。支付方在分别检查系统、网络与总费用上限之后，签署完整交易。
-
-一笔已打包交易若 Application 以 FAULT 结束，仍可能向其支付方收费；回滚的状态变更不会退还交易费用。目标返回 Boolean `false` 属于业务结果，本身不是 VM 错误。模块与客户端会各自执行结果检查，包括 SDK 对 `transfer` 的严格 Boolean-true 要求。
-
-原生合约不设按调用的预算。交易声明的 `SystemFee` 是唯一的执行限额，并且全额消耗，即使 Application 出错也是如此。节点模拟报告 `gasconsumed`；钱包与 SDK 构造器从已构建交易的模拟得到系统费，且绝不设置低于已消耗 Gas 的值。自定义代理验证与调用脚本也参与网络费用计算。签名之后提高费用需要一笔新的已审阅交易。
-
-参考运行时上的实测成本（datoshi = 1e-8 GAS，启用 Huyao，默认 Policy 配置）：
-
-| 场景 | GAS |
-| --- | --- |
-| 普通 NEO 转账 | 0.111 |
-| 托管单密钥转账 | 约 0.164（执行引擎 12,866,237 + 网络费 3,548,066） |
-| 模块路由 1-of-1 | 约 0.217 |
-| 阈值 2-of-3 | 约 0.301 |
-| 阈值 10-of-10 | 约 0.593 |
-
-费用策略变化与任意第三方模块都会改变可行性，因此一条实测边界向量只为其记录的运行时与费用策略建立支持。
-
-工作台以只读方式启动，并把身份与资金地址分开展示。恢复描述符包含公开的发现信息，而不是私钥。观察到网络、钱包、账户或待生效意图的变化，会使已准备的审阅失效。返回的交易 ID 只代表已提交；确认之前必须进行确切的交易与回执回读。提交超时之后，请先查询同一交易 ID，再准备替代交易。模拟成功不会预留 nonce，也不保证被打包。
-
-普通钱包的 `invoke` API 可以处理受支持的单权限管理调用。代理执行与多权限场景需要精确的见证支持；工作台会为这些流程导出可审阅的 SDK 配方与确切脚本。它不会把脚本导出伪装成一笔已执行的交易。
-
-## 验证与激活
-
-源码、合约字节码、原生运行时、RPC 与客户端测试覆盖不同的层次。原生模块的 VM 探针不能证明原生恢复状态机。模拟的浏览器测试不能证明网络交易。手写的形式化模型不能建立完整的 NeoVM / 编译器精化或密码学可靠性。参见[形式化范围](engineering/VERIFICATION-AND-GATES.md) 与[未决边界](SA-NATIVE-OPEN-BOUNDARIES.json)。
-
-发布证据必须标识确切的源码与重建工件，在匹配的私有运行时上演练完整的已签名交易，在成功与拒绝之后校验状态与回执，并保留可复现的构建输入。提案获接受、外部评审与网络激活仍是彼此独立的决策；协议目前没有任何网络激活。
+| `0x51`（`67 B`）中的 64 位计数器 | 触发递增操作 | O(1) 立即作废范围 |
+| --- | --- | --- |
+| `epoch` | `bootstrapAccount` (`-> 1`)、`rotateCustody`、`applyThreshold`、`finalizeRecovery` | 所有历史托管/门限签名（`DsaTx` / `DsaAdmin` / `DsaMsg`）、全部旧代际会话密钥与挂起提案/恢复 |
+| `rosterGen` | 直接门限创世（初始为 1）、`proposeThreshold`（覆写已有 `0x58` 时）、`applyThreshold`、`cancelThreshold`、`finalizeRecovery` | 已取消或被覆写的门限提案、旧代交易、管理与消息签名及会话密钥 |
+| `sessionEpoch` | `revokeAllSessions` | 账户下全部活跃 `0x59` AI-Agent 会话密钥及所有尚未上链的旧 `GrantSession` (`0x04`) 签名 |
+| `guardianGen` | `setGuardians`、`initiateRecovery`、`cancelRecovery` | 旧 `setGuardians` (`0x06`) 签名与旧 `DsaGuardian` 守护人恢复签名（封堵取消或过期后的重放） |

@@ -2,15 +2,16 @@
 
 # Smart Account 工作流生命周期
 
-1. **连接。** 输入 RPC URL 与期望的网络 magic，然后校验。发现流程检查原生合约的身份、ABI、参数摘要与实现标识。
-   网络、钱包或账户的任何变化都会丢弃已准备的工作。
-2. **创建。** 生成 32 字节的盐值，选择托管钱包与初始模块安装，签名前预览身份与资金地址。
-3. **配置。** 之后的每一次模块变更都是治理意图：托管在 governance 模块上提出，24 小时之后在 7 天窗口内确认完全相同的已存储动作，再由模块落地到核心。
-4. **操作。** 构建带有 nonce、截止时间与当前权限域的类型化操作，审阅支付方、目标、字节与费用上限，先模拟再提交。
-   返回交易 ID 只代表已提交，不代表已确认。
-5. **遏制。** 若某个 validator 凭据泄露，立即用 `revokeModuleCredentials` 撤销。若需要立即遏制，先冻结并确认 Frozen 状态。
-   冻结会推进权限 epoch，因此每一个待生效意图与恢复请求都会失效。
-6. **恢复。** 托管、已配置的恢复权限方或守护者法定人数在恢复席位上发起请求。经过所配置的 7 至 90 天后，任何人都可以执行；
-   账户被重置，其模块集合在同一笔交易中重装，恢复策略被删除。
+1. 独立核验网络身份、manifest（`abiVersion = 1`、`profileParameterDigest = 66d442ce...`）、`getProtocolInfo()` 与目标高度算法状态；任何一项不符即停止签名。
+2. **新建 SmartAccount**：单钥派生 `accountId = keyHash[0:20]`（`0x01`）或使用 `thresholdGenesisAccountId(M, sortedMembers)`（`0x04` 直接门限创世，企业/DAO 金库免延迟开户），构造 70 字节 `bootstrapPrefixScript(accountId)`（后可跟任意 Neo N3 合约调用），并用 `0x01` 或 `0x04` 标签 `proofBlob` 签署 `DsaTx(0, 0, tx.Hash)`。节点先在 `TriggerType.Verification` 执行 `SmartAccount.verify`，随后 `bootstrapAccount` 在 `Application` 写库前独立重验同一份开户见证。
+3. **已有账户支出**：单次调用 `getAccount(accountId)` 读取完整 10 元组状态（托管算法、钥匙哈希、模式 `0` 单钥/`1` 门限、`epoch`、`rosterGen`、成员名单、待生效门限提案与 `sessionEpoch`；并可调 `getRecovery(accountId)` 查守护人与待生效恢复请求）。见证用 `0x00`（单钥）、`0x02`（紧凑位图 M-of-N 门限）或 `0x03`（双模式通用作用域委托，含 `DirectContract`/`CalledByGuard` 与 `maxFeePerTx` 上限）签 `DsaTx`；重放保护由 Neo N3 原生 `Transaction.Nonce` + `ValidUntilBlock` + dBFT 终局承担，**零链上 nonce 存储**。
+4. **管理与社交恢复（`rotateCustody` / `proposeThreshold` / `cancelThreshold` / `grantSessionKey` / `revokeSessionKey` / `revokeAllSessions` / `setGuardians` / `cancelRecovery`）**：自付入口调用推荐使用 Witness-First 默认 `authProof = []` 路径，或统一使用当前模式权威（Mode 0 单钥 `0x00`，Mode 1 激活 `0x02` 法定人数）签署 `DsaAdmin`；内置门限升级与守护人恢复发起（`initiateRecovery` 签 `DsaGuardian`）均强制执行四参数分离、按 Neo N3 Policy 块时间间隔校准的延迟窗口（`40,320` 块 15 s 基线下限 → `3 s` 主网 `201,600` 块，`applyThreshold` 与 `finalizeRecovery` 在 `[readyHeight, endHeight]` 内无许可触发）。
 
-每一步行动之前都重新加载账户状态与链上时间。截止时间与延迟使用链上毫秒，而不是设备时钟。
+## 选择正确的路径
+
+- **轨道 A — 原生统一抗量子见证（`System.Crypto.CheckSigGeneric`）：** 达到 `PostQuantumWitnessHeight` 后（完全解耦、不依赖 `SmartAccountEnabled`），通用账户直接使用无状态 39 字节 `VerificationScript`（统一 `C = keyHash(schemeId, publicKey) = SHA256(U8(schemeId) ‖ publicKey)`）与三项式 `InvocationScript`，签 `Dnative`，无需登记公钥或开设 SmartAccount。更换密钥即产生新地址。
+- **轨道 B — SmartAccount 原生代理（`SmartAccount.verify`）：** 适用于需要原址换钥（`rotateCustody`）、`0x04` 直接门限创世与内置 M-of-N 门限（最高支持 **10-of-10 ML-DSA-65** 仅 `33,096 B` / `0.806 GAS`，以及 **8-of-10 SLH-DSA-SHA2-128s** `62,854 B` / `1.278 GAS`）、通用作用域委托（`0x59`/`0x03` / `PolicyGuard`）、通用消息只读验签 `verifyMessage`（`DsaMsg`）及完整 Neo N3 `WitnessScope` 授权的账户。
+
+## 何时可以收款
+
+选择 `neo-sa-origin/v1` 时，先核对两把密钥的开户费用。等待交易确认，核对地址、当前签名密钥和初始换钥后的 `epoch = 2`，再分享收款码。执行失败或状态不明时暂停收款并刷新链上数据。恢复旧账户时按最新代际验证权限，不能要求它仍为 2。

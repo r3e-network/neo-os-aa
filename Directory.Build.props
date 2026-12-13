@@ -1,33 +1,19 @@
 <Project>
   <PropertyGroup>
+    <CandidateCoreRoot Condition="'$(CandidateCoreRoot)' == '' and '$(NEOOS_NATIVE_CORE_SOURCE)' != ''">$(NEOOS_NATIVE_CORE_SOURCE)</CandidateCoreRoot>
+    <CandidateCoreRoot Condition="'$(CandidateCoreRoot)' == ''">$(MSBuildThisFileDirectory)../neo-native-core</CandidateCoreRoot>
+
     <!--
-      The single pin for Neo.SmartContract.Framework (every contract project) and
-      Neo.SmartContract.Testing (the contract tests). Both are published on nuget.org, which
-      nuget.config makes the only package source. The audited bytes of this pin and of every
-      other Neo package it pulls in are in contracts/neo-platform-packages.json; change this
-      value, that file and the packages.lock.json files together (docs/engineering/VERIFICATION-AND-GATES.md,
-      "SA contracts: reproducible build from published packages", "How to bump"). scripts/check_neo_platform_packages.mjs enforces all three.
-      The native SmartAccount core uses only syscalls of the published framework.
+      Shared MSBuild settings for the SmartAccount Witness-First native overlay
+      and unit/VM test suite. Reproducible locked restores keep every project pinned to
+      its committed packages.lock.json (NU1004 / NU1403 fail closed). If multiple csproj
+      files ever share a directory, each project isolates its own lock file.
     -->
     <NeoSmartContractFrameworkVersion Condition="'$(NeoSmartContractFrameworkVersion)' == ''">3.10.1</NeoSmartContractFrameworkVersion>
 
-    <!--
-      Reproducible restores: every project commits packages.lock.json and a restore that would
-      change it fails (NU1004), so a different resolved version or different package bytes
-      (NU1403) can never enter a build silently. nccs runs its own restore of each contract
-      project and honours the same setting. To update a lock file deliberately, restore that
-      project with the force-evaluate switch and RestoreLockedMode set to false (same chapter of
-      docs/engineering/VERIFICATION-AND-GATES.md).
-    -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
 
-    <!--
-      A lock file belongs to one project. contracts/plugins/hooks, contracts/plugins/validators,
-      contracts/plugins/native-profile and tests/mocks hold several projects each, which would
-      share one packages.lock.json, so a project in a directory with other projects gets
-      packages.ProjectName.lock.json instead.
-    -->
     <NuGetLockFilePath Condition="$([System.IO.Directory]::GetFiles('$(MSBuildProjectDirectory)', '*.csproj').Length) &gt; 1">packages.$(MSBuildProjectName).lock.json</NuGetLockFilePath>
   </PropertyGroup>
 </Project>

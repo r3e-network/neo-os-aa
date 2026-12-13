@@ -1,0 +1,808 @@
+{
+  "express": "3.10.1.18+3373db93dd.local",
+  "neoAssemblySha256": "e6d51d5c2ea7ddf9287d66683d76fae58165146dea6dcc4b3a7d8a9f14fde207",
+  "hostAssemblySha256": "f3caefa9ca6747a599f2f6b7e66550de697044f2b995149e77a3e2ef2c48fa2a",
+  "consensusNodes": 4,
+  "networkMagic": 1342105882,
+  "genesisHash": "0xa7e84cf5e1d2a488dfa6b4e2af846de6c34144daea91c8fef999f779bc29bc7b",
+  "compiler": "3.9.1+5fa9566e5165ede2165a9be1f4a0120c17602697",
+  "nefSha256": "4bdf44d6017443c73c1f1861bd94dd63fd31add9f90f15449b1ba8b14bf02465",
+  "relay": "0x47f5e8cb43a306c8830361018c31290e7d4e5943",
+  "feePerByte": 1000,
+  "deployment": {
+    "txid": "0x833782dc7402949367f5787fa13c49ddf70bc44a45380fdd176e568b0629f5ae",
+    "height": 8,
+    "blockTime": 1797114471455,
+    "vmState": "HALT",
+    "txBytes": 1617,
+    "networkFee": "2600520",
+    "systemFee": "1500000000",
+    "gasConsumed": "1000983562"
+  },
+  "rejectedShapes": 6,
+  "setup": [
+    {
+      "txid": "0xad3dd5871e69f626d53fecb8eadddc665c1936b69cd73569fa4212afcdc3fa25",
+      "height": 9,
+      "blockTime": 1797114472471,
+      "vmState": "HALT",
+      "txBytes": 251,
+      "networkFee": "1234520",
+      "systemFee": "15457069",
+      "gasConsumed": "15457069",
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "blockHash": "0xdb7086c22a1279896fe3fd67bebc11db8d087b4787d34fbe1a3cf9e84a136b5e"
+    },
+    {
+      "txid": "0x918fa4e5bb5179bd5a21d06ec96f4edfb532a0afc855919e0cb3c78ab081e7ce",
+      "height": 10,
+      "blockTime": 1797114473491,
+      "vmState": "HALT",
+      "txBytes": 251,
+      "networkFee": "1234520",
+      "systemFee": "15457037",
+      "gasConsumed": "15457037",
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "blockHash": "0x08e32bb9e644080e4b21cf6f083a6bb108330ae37f12f45c7247086c95307c99"
+    },
+    {
+      "txid": "0xb02ff13eb3d9467f1593aa11ebd2266f5961e901efcbb4816480bd26188e3a12",
+      "height": 11,
+      "blockTime": 1797114474497,
+      "vmState": "HALT",
+      "txBytes": 1246,
+      "networkFee": "2229520",
+      "systemFee": "463960412",
+      "gasConsumed": "463960412",
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "blockHash": "0x42f24d3b9ad9b357dd3f3311485e80127895a52c7b74599ecd552357e28e125f"
+    },
+    {
+      "txid": "0x6d9fcbf1af318e360e21b1958a0adf957a2e8d0ee5dedc1ddcf93d95e9902e06",
+      "height": 12,
+      "blockTime": 1797114475519,
+      "vmState": "HALT",
+      "txBytes": 926,
+      "networkFee": "1909520",
+      "systemFee": "319281904",
+      "gasConsumed": "319281904",
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "blockHash": "0x7d3dbb2a9d5a0ba19369f99538f0c95e72046e2312653ee09dd8f78895db2156"
+    }
+  ],
+  "quotes": [
+    {
+      "named": {
+        "removed": 1,
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "gasConsumed": "2956286"
+      },
+      "range": {
+        "removed": 1,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "3937400"
+      }
+    },
+    {
+      "named": {
+        "removed": 2,
+        "txBytes": 283,
+        "networkFee": "1266520",
+        "gasConsumed": "4924547"
+      },
+      "range": {
+        "removed": 2,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "5904875"
+      }
+    },
+    {
+      "named": {
+        "removed": 3,
+        "txBytes": 315,
+        "networkFee": "1298520",
+        "gasConsumed": "6892807"
+      },
+      "range": {
+        "removed": 3,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "7872349"
+      }
+    },
+    {
+      "named": {
+        "removed": 4,
+        "txBytes": 347,
+        "networkFee": "1330520",
+        "gasConsumed": "8861067"
+      },
+      "range": {
+        "removed": 4,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "9839823"
+      }
+    },
+    {
+      "named": {
+        "removed": 5,
+        "txBytes": 379,
+        "networkFee": "1362520",
+        "gasConsumed": "10829327"
+      },
+      "range": {
+        "removed": 5,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "11807298"
+      }
+    },
+    {
+      "named": {
+        "removed": 6,
+        "txBytes": 413,
+        "networkFee": "1396520",
+        "gasConsumed": "12797587"
+      },
+      "range": {
+        "removed": 6,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "13774772"
+      }
+    },
+    {
+      "named": {
+        "removed": 7,
+        "txBytes": 445,
+        "networkFee": "1428520",
+        "gasConsumed": "14765847"
+      },
+      "range": {
+        "removed": 7,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "15742246"
+      }
+    },
+    {
+      "named": {
+        "removed": 8,
+        "txBytes": 478,
+        "networkFee": "1461520",
+        "gasConsumed": "16734107"
+      },
+      "range": {
+        "removed": 8,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "17709721"
+      }
+    },
+    {
+      "named": {
+        "removed": 9,
+        "txBytes": 510,
+        "networkFee": "1493520",
+        "gasConsumed": "18702367"
+      },
+      "range": {
+        "removed": 9,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "19677195"
+      }
+    },
+    {
+      "named": {
+        "removed": 10,
+        "txBytes": 542,
+        "networkFee": "1525520",
+        "gasConsumed": "20670627"
+      },
+      "range": {
+        "removed": 10,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "21644670"
+      }
+    },
+    {
+      "named": {
+        "removed": 11,
+        "txBytes": 574,
+        "networkFee": "1557520",
+        "gasConsumed": "22638887"
+      },
+      "range": {
+        "removed": 11,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "23612144"
+      }
+    },
+    {
+      "named": {
+        "removed": 12,
+        "txBytes": 606,
+        "networkFee": "1589520",
+        "gasConsumed": "24607148"
+      },
+      "range": {
+        "removed": 12,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "25579618"
+      }
+    },
+    {
+      "named": {
+        "removed": 13,
+        "txBytes": 638,
+        "networkFee": "1621520",
+        "gasConsumed": "26575408"
+      },
+      "range": {
+        "removed": 13,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "27547093"
+      }
+    },
+    {
+      "named": {
+        "removed": 14,
+        "txBytes": 670,
+        "networkFee": "1653520",
+        "gasConsumed": "28543668"
+      },
+      "range": {
+        "removed": 14,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "29514567"
+      }
+    },
+    {
+      "named": {
+        "removed": 15,
+        "txBytes": 702,
+        "networkFee": "1685520",
+        "gasConsumed": "30511928"
+      },
+      "range": {
+        "removed": 15,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "31482041"
+      }
+    },
+    {
+      "named": {
+        "removed": 16,
+        "txBytes": 734,
+        "networkFee": "1717520",
+        "gasConsumed": "32480188"
+      },
+      "range": {
+        "removed": 16,
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "gasConsumed": "33449516"
+      }
+    },
+    {
+      "named": {
+        "removed": 17,
+        "txBytes": 766,
+        "networkFee": "1749520",
+        "gasConsumed": "34448448"
+      },
+      "range": {
+        "removed": 17,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "35417008"
+      }
+    },
+    {
+      "named": {
+        "removed": 18,
+        "txBytes": 798,
+        "networkFee": "1781520",
+        "gasConsumed": "36416708"
+      },
+      "range": {
+        "removed": 18,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "37384483"
+      }
+    },
+    {
+      "named": {
+        "removed": 19,
+        "txBytes": 830,
+        "networkFee": "1813520",
+        "gasConsumed": "38384968"
+      },
+      "range": {
+        "removed": 19,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "39351957"
+      }
+    },
+    {
+      "named": {
+        "removed": 20,
+        "txBytes": 862,
+        "networkFee": "1845520",
+        "gasConsumed": "40353228"
+      },
+      "range": {
+        "removed": 20,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "41319432"
+      }
+    },
+    {
+      "named": {
+        "removed": 21,
+        "txBytes": 894,
+        "networkFee": "1877520",
+        "gasConsumed": "42321488"
+      },
+      "range": {
+        "removed": 21,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "43286906"
+      }
+    },
+    {
+      "named": {
+        "removed": 22,
+        "txBytes": 926,
+        "networkFee": "1909520",
+        "gasConsumed": "44289749"
+      },
+      "range": {
+        "removed": 22,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "45254380"
+      }
+    },
+    {
+      "named": {
+        "removed": 23,
+        "txBytes": 958,
+        "networkFee": "1941520",
+        "gasConsumed": "46258009"
+      },
+      "range": {
+        "removed": 23,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "47221855"
+      }
+    },
+    {
+      "named": {
+        "removed": 24,
+        "txBytes": 990,
+        "networkFee": "1973520",
+        "gasConsumed": "48226269"
+      },
+      "range": {
+        "removed": 24,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "49189329"
+      }
+    },
+    {
+      "named": {
+        "removed": 25,
+        "txBytes": 1022,
+        "networkFee": "2005520",
+        "gasConsumed": "50194529"
+      },
+      "range": {
+        "removed": 25,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "51156803"
+      }
+    },
+    {
+      "named": {
+        "removed": 26,
+        "txBytes": 1054,
+        "networkFee": "2037520",
+        "gasConsumed": "52162789"
+      },
+      "range": {
+        "removed": 26,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "53124278"
+      }
+    },
+    {
+      "named": {
+        "removed": 27,
+        "txBytes": 1086,
+        "networkFee": "2069520",
+        "gasConsumed": "54131049"
+      },
+      "range": {
+        "removed": 27,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "55091752"
+      }
+    },
+    {
+      "named": {
+        "removed": 28,
+        "txBytes": 1118,
+        "networkFee": "2101520",
+        "gasConsumed": "56099309"
+      },
+      "range": {
+        "removed": 28,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "57059227"
+      }
+    },
+    {
+      "named": {
+        "removed": 29,
+        "txBytes": 1150,
+        "networkFee": "2133520",
+        "gasConsumed": "58067569"
+      },
+      "range": {
+        "removed": 29,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "59026701"
+      }
+    },
+    {
+      "named": {
+        "removed": 30,
+        "txBytes": 1182,
+        "networkFee": "2165520",
+        "gasConsumed": "60035829"
+      },
+      "range": {
+        "removed": 30,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "60994175"
+      }
+    },
+    {
+      "named": {
+        "removed": 31,
+        "txBytes": 1214,
+        "networkFee": "2197520",
+        "gasConsumed": "62004089"
+      },
+      "range": {
+        "removed": 31,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "62961650"
+      }
+    },
+    {
+      "named": {
+        "removed": 32,
+        "txBytes": 1246,
+        "networkFee": "2229520",
+        "gasConsumed": "63972350"
+      },
+      "range": {
+        "removed": 32,
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "gasConsumed": "64929124"
+      }
+    }
+  ],
+  "batches": [
+    {
+      "removed": 1,
+      "named": {
+        "txid": "0x4aa92824002d0120b4d0a43abb2d6fac4eb340c4efdbbfecdb547986d45f12b3",
+        "height": 14,
+        "blockTime": 1797114477544,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2956286",
+        "gasConsumed": "2956286",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x45dade920ae080b1d66e5d8dd1f640878b2791c921733f316b58e7946ec990fd",
+        "removed": 1
+      },
+      "range": {
+        "txid": "0xb8828b98c5c372d0135ff06745887aed1b44effc07a39175647ecc09ee89018d",
+        "height": 15,
+        "blockTime": 1797114478562,
+        "vmState": "HALT",
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "systemFee": "3937400",
+        "gasConsumed": "3937400",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xb2391ce1ebe404823b7966de0a7d600311eaa62ac9463467eabb0258fa7a5a98",
+        "removed": 1
+      }
+    },
+    {
+      "removed": 8,
+      "named": {
+        "txid": "0xd7f1803ba8ba9c6b3a3150fef4320307e0296b21890bcf8b5159c40882a0395c",
+        "height": 16,
+        "blockTime": 1797114479568,
+        "vmState": "HALT",
+        "txBytes": 478,
+        "networkFee": "1461520",
+        "systemFee": "16734107",
+        "gasConsumed": "16734107",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xfeb4a40fdd14fe68ea8c3760b31bf0da055e37cf741d63d4fdd5aaf062ef25d7",
+        "removed": 8
+      },
+      "range": {
+        "txid": "0x117397770229d9a9d68e21b6bb134a878788cdd1898835b3b6815a33562fbd2a",
+        "height": 17,
+        "blockTime": 1797114480576,
+        "vmState": "HALT",
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "systemFee": "17709721",
+        "gasConsumed": "17709721",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x0c7c9445d0bfcef9cf70633d294781461c87b9f4b31e27d2f9ef5daf55278edb",
+        "removed": 8
+      }
+    },
+    {
+      "removed": 13,
+      "named": {
+        "txid": "0x6593974352d88607617a0c4dce91b13d22febd96c83462a24ba762e042020e59",
+        "height": 18,
+        "blockTime": 1797114481598,
+        "vmState": "HALT",
+        "txBytes": 638,
+        "networkFee": "1621520",
+        "systemFee": "26575408",
+        "gasConsumed": "26575408",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xc523ca11bdcaa72f429f075adf2c077fcfd021ca98d4d6236720e2fb24fe4b6a",
+        "removed": 13
+      },
+      "range": {
+        "txid": "0x0ed4d312c52bb8957bb2c17c7cc5a30c66d7a2589c87fcff0c7b790347952257",
+        "height": 19,
+        "blockTime": 1797114482606,
+        "vmState": "HALT",
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "systemFee": "27547093",
+        "gasConsumed": "27547093",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x0860f6f2f424536dfe10863c80c499d383298a6bb8ca89a00c66e92877dd6a51",
+        "removed": 13
+      }
+    },
+    {
+      "removed": 32,
+      "named": {
+        "txid": "0x05b05e2b9908f821c59be7eb166a48138141d85c6e3c1d2bc54d085ee3d6e624",
+        "height": 20,
+        "blockTime": 1797114483633,
+        "vmState": "HALT",
+        "txBytes": 1246,
+        "networkFee": "2229520",
+        "systemFee": "63972350",
+        "gasConsumed": "63972350",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x837ea024de79cb469ab71a732251d440c331a2d97dcbff0791c77233a67c1fb1",
+        "removed": 32
+      },
+      "range": {
+        "txid": "0x17933230a49a345188b66ccaf919a3f60a2152a1fc9d89a3731239fec6ddddac",
+        "height": 21,
+        "blockTime": 1797114484659,
+        "vmState": "HALT",
+        "txBytes": 219,
+        "networkFee": "1202520",
+        "systemFee": "64929124",
+        "gasConsumed": "64929124",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x017b98f3d0a2699962c9628a4cb850af4c7cdefcb6d57901ffdf8cea94699885",
+        "removed": 32
+      }
+    },
+    {
+      "removed": 0,
+      "named": {
+        "txid": "0xd90f855a300261ad25198278807c489e6af9f4b86888837ed585afb35d9f571a",
+        "height": 22,
+        "blockTime": 1797114485669,
+        "vmState": "HALT",
+        "txBytes": 283,
+        "networkFee": "1266520",
+        "systemFee": "2957145",
+        "gasConsumed": "2957145",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x553f1ddeeb010964d3e5f74c26cc71fcbb375ba5f37a91e2be07d21cdea3ebfd",
+        "removed": 0
+      },
+      "range": {
+        "txid": "0x40c464b0fef42f11301365df849549d65c014bb204420b48b26c0c7cc3f2a314",
+        "height": 23,
+        "blockTime": 1797114486680,
+        "vmState": "HALT",
+        "txBytes": 218,
+        "networkFee": "1201520",
+        "systemFee": "2952935",
+        "gasConsumed": "2952935",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x09f44dbfec9346ca5754c8e689a34c68fdbe77fd1837a125ac1e2d28d2b373df",
+        "removed": 0
+      }
+    }
+  ],
+  "states": [
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 54,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    },
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 53,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    },
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 45,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    },
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 32,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    },
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 0,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    },
+    {
+      "validators": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "oldPerLayout": 0,
+      "currentPerLayout": 1,
+      "otherOwnerPerLayout": 1
+    }
+  ]
+}

@@ -1,43 +1,24 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
-import { createRequire } from 'node:module';
 
-// This probe is copied into an isolated frontend-only tree, without a sibling
-// SDK. Its imports and handlers are the actual deployable source files.
 for (const file of await fs.readdir(new URL('./api/', import.meta.url))) {
   if (file.endsWith('.js')) await import(new URL(`./api/${file}`, import.meta.url));
 }
-const require = createRequire(import.meta.url);
-const { wallet } = require('@cityofzion/neon-js');
 const { default: relay } = await import('./api/relay-transaction.js');
 const { default: metadata } = await import('./api/account-metadata.js');
 const calls = [];
 const server = http.createServer((req, res) => {
-  let data = '';
-  req.on('data', (chunk) => { data += chunk; });
-  req.on('end', () => {
-    const rpc = JSON.parse(data);
-    calls.push(rpc.method);
-    assert.ok(['invokefunction', 'invokescript'].includes(rpc.method), `unexpected mutation or RPC: ${rpc.method}`);
-    const result = rpc.method === 'invokescript'
-      ? { state: 'HALT', gasconsumed: '1000000', stack: [{ type: 'Boolean', value: true }] }
-      : { state: 'HALT', stack: [{ type: 'ByteString', value: Buffer.alloc(20).toString('base64') }] };
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
-  });
+  calls.push([req.method, req.url]);
+  res.setHeader('Content-Type', 'application/json');
+  res.end('null');
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const rpcUrl = `http://127.0.0.1:${server.address().port}`;
-const coreHash = '11'.repeat(20);
-const account = new wallet.Account(); // Ephemeral test key, never persisted or printed.
 Object.assign(process.env, {
-  SA_RELAY_RPC_URL: rpcUrl,
-  SA_RELAY_WIF: account.WIF,
-  SA_RELAY_ALLOWED_HASH: coreHash,
-  SA_RELAY_ALLOW_UNSPONSORED: '1',
-  SUPABASE_URL: rpcUrl,
+  SUPABASE_URL: `http://127.0.0.1:${server.address().port}`,
   SUPABASE_SERVICE_ROLE_KEY: 'local-test-service-key',
+  SA_RELAY_RPC_URL: `http://127.0.0.1:${server.address().port}`,
+  SA_RELAY_ALLOW_RAW_FORWARD: '1',
 });
 
 function response() {
@@ -54,24 +35,21 @@ function request(body) {
 
 try {
   const relayResponse = response();
-  await relay(request({ simulate: true, metaInvocation: {
-    scriptHash: coreHash, operation: 'executeUserOp', args: [
-      { type: 'Hash160', value: '22'.repeat(20) },
-      { type: 'Struct', value: [
-        { type: 'Hash160', value: '33'.repeat(20) }, { type: 'String', value: 'balanceOf' },
-        { type: 'Array', value: [] }, { type: 'Integer', value: '0' },
-        { type: 'Integer', value: '2000000000000' }, { type: 'ByteArray', value: 'aa'.repeat(64) },
-      ] },
-    ],
-  } }), relayResponse);
-  assert.equal(relayResponse.code, 200, JSON.stringify(relayResponse.body));
-  assert.equal(relayResponse.body.ok, true, JSON.stringify(relayResponse.body));
-  assert.ok(calls.includes('invokescript'), 'real relay transaction serializer and Neon RPC client ran');
+  await relay(request({ simulate: true, rawTx: 'aa' }), relayResponse);
+  assert.equal(relayResponse.code, 410, JSON.stringify(relayResponse.body));
 
-  const metadataResponse = response();
-  await metadata(request({ action: 'upsert', accountIdHash: '22'.repeat(20), ownerProof: {} }), metadataResponse);
-  assert.equal(metadataResponse.code, 401, JSON.stringify(metadataResponse.body));
-  assert.equal(metadataResponse.body.error, 'Invalid backup owner signature');
+  const writeResponse = response();
+  await metadata(request({ action: 'upsert', accountIdHash: '22'.repeat(20) }), writeResponse);
+  assert.equal(writeResponse.code, 410, JSON.stringify(writeResponse.body));
+  assert.deepEqual(calls, []);
+
+  const readResponse = response();
+  await metadata(request({ action: 'get', accountIdHash: '22'.repeat(20) }), readResponse);
+  assert.equal(readResponse.code, 200, JSON.stringify(readResponse.body));
+  assert.deepEqual(readResponse.body.metadata, { description: '', logo_url: '', metadata_uri: '', updated_at: null });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'GET');
+  assert.match(calls[0][1], /^\/rest\/v1\/sa_account_metadata\?/);
 } finally {
   await new Promise((resolve) => server.close(resolve));
 }

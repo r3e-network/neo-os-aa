@@ -2,6 +2,9 @@
 @config "../tailwind.config.js";
 
 :root {
+  --sa-ink: #092621;
+  --sa-jade: #00664f;
+  --sa-mint: #edf9f4;
   /* Neo Soft — "orange" tokens repurposed to the violet interactive accent */
   --sa-orange: #7b61ff;
   --sa-orange-rgb: 123, 97, 255;
@@ -613,4 +616,48 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root {
+  --sa-width: min(92%, 76rem);
+  --sa-line: #d5e4df;
+  --sa-body: #394e4a;
+  --sa-font: "Segoe UI", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.sa-width { width: var(--sa-width); margin-inline: auto; }
+.sa-topbar, #main-content, footer { font-family: var(--sa-font); color: var(--sa-ink); }
+.sa-page { padding-block: clamp(2rem, 4vw, 4rem) 4rem; }
+.sa-page h1 { color: var(--sa-ink); font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.12; font-weight: 700; letter-spacing: -.04em; }
+.sa-lead { margin-top: .8rem; color: var(--sa-body); line-height: 1.55; font-size: clamp(1rem, 1.6vw, 1.25rem); max-width: 62ch; }
+.sa-topbar { border-color: var(--sa-line); }
+.sa-nav-inner {
+  display: grid;
+  width: var(--sa-width);
+  margin: auto;
+  align-items: center;
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 1rem;
+  min-height: 4.5rem;
+}
+.sa-wordmark, .sa-nav-links, .sa-topbar [role="group"] { display: flex; align-items: center; white-space: nowrap; }
+.sa-wordmark { justify-self: start; gap: .65rem; font-size: 1.3rem; letter-spacing: -.04em; }
+.sa-wordmark span { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: .25em; background: #00392f; color: white; font-weight: 700; }
+.sa-nav-links { align-self: stretch; gap: clamp(1rem, 2.4vw, 2.25rem); }
+.sa-nav-links a { align-self: stretch; padding: .5rem .25rem; display: grid; align-items: center; min-height: 2.75rem; font-size: 1rem; font-weight: 500; }
+.sa-nav-links a[aria-current="page"], .sa-nav-links a:hover { color: var(--sa-jade); box-shadow: inset 0 -3px #00ac68; }
+.sa-topbar [role="group"] button { min-width: 2.25rem; min-height: 2.75rem; font-size: .9rem; cursor: pointer; }
+.sa-topbar [aria-pressed="true"] { color: var(--sa-jade); font-weight: 700; }
+.sa-topbar [role="group"] button + button::before { content: "/"; color: #66827d; margin-right: .45rem; }
+.btn-primary { background-color: #005442; border-color: #005442; border-radius: .5rem; }
+.btn-primary:enabled:hover, a.btn-primary:hover { background-color: #003f32; }
+.sa-topbar .btn-primary { background: white; color: var(--sa-ink); min-height: 2.75rem; padding: .5rem .9rem; font-size: .875rem; }
+.sa-topbar .btn-primary:enabled:hover { color: white; }
+.sa-topbar :focus-visible, .sa-home-band :focus-visible { outline: 3px solid var(--sa-jade); outline-offset: 3px; }
+@media (max-width: 64rem) {
+  .sa-nav-inner { grid-template-columns: auto 1fr; grid-template-rows: minmax(4rem,auto) auto; column-gap: .25rem; }
+  .sa-nav-links { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; gap: 0; }
+  .sa-nav-links a { font-size: clamp(.76rem, 3.45vw, .95rem); }
+}
+@media (max-width: 29rem) {
+  .sa-wordmark strong { display: none; }
 }

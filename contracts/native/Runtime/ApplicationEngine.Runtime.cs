@@ -42,6 +42,21 @@ namespace Neo.SmartContract
         public const int MaxNotificationCount = 512;
 
         private uint randomTimes = 0;
+        private Dictionary<(int Slot, UInt160 AccountId, ulong Epoch, ulong RosterGen, byte Tag), bool>? _proxyWitnessLivenessCache;
+
+        internal bool TryGetProxyWitnessCache(int slot, UInt160 accountId, ulong epoch, ulong rosterGen, byte tag, out bool valid)
+        {
+            if (_proxyWitnessLivenessCache is not null
+                && _proxyWitnessLivenessCache.TryGetValue((slot, accountId, epoch, rosterGen, tag), out valid))
+                return true;
+            valid = false;
+            return false;
+        }
+
+        internal void SetProxyWitnessCache(int slot, UInt160 accountId, ulong epoch, ulong rosterGen, byte tag, bool valid)
+        {
+            (_proxyWitnessLivenessCache ??= new())[(slot, accountId, epoch, rosterGen, tag)] = valid;
+        }
 
         /// <summary>
         /// The <see cref="InteropDescriptor"/> of System.Runtime.Platform.
@@ -255,49 +270,57 @@ namespace Neo.SmartContract
         /// <returns><see langword="true"/> if the account has witnessed the current transaction; otherwise, <see langword="false"/>.</returns>
         protected internal bool CheckWitnessInternal(UInt160 hash)
         {
-            // Anyone can request native SmartAccount dispatch. Its caller identity
-            // must never become a witness principal through the legacy fast path.
-            if (IsHardforkEnabled(Hardfork.HF_SmartAccountV1) && hash == NativeContract.SmartAccount.Hash)
-                return false;
-            // An active account proxy is authorized only by its exact target
-            // lease and VM frame, independently of transaction signer scopes.
-            if (Trigger == TriggerType.Application && IsHardforkEnabled(Hardfork.HF_SmartAccountV1) &&
-                GetState<SmartAccountInvocationContext>() is { } accountContext &&
-                accountContext.IsAccountProxyActive(hash))
-                return accountContext.IsWitnessAuthorized(this, hash);
-            static bool IsAccountProxySigner(Transaction container, UInt160 account)
-            {
-                if (container.Signers is null || container.Witnesses is null) return false;
-                for (int i = 0; i < container.Signers.Length && i < container.Witnesses.Length; i++)
-                    if (container.Signers[i].Account.Equals(account))
-                        return SmartAccountProtocol.IsProxyVerificationScript(
-                            container.Witnesses[i].VerificationScript.Span);
-                return false;
-            }
-            // An account proxy is never a witness principal through signer scopes
-            // or the caller-identity shortcut: only its own verified dispatch
-            // authorizes it (spec §3.6). The proxy witness script names it without
-            // a reverse index.
-            if (IsHardforkEnabled(Hardfork.HF_SmartAccountV1) && ScriptContainer is Transaction witnessTx &&
-                IsAccountProxySigner(witnessTx, hash))
+            // Anyone can call the SmartAccount native singleton; SmartAccount.Hash must never be treated as a signer witness.
+            bool saActive = IsSmartAccountEnabledInEngine();
+            if (saActive && hash == NativeContract.SmartAccount.Hash)
                 return false;
             if (hash.Equals(CallingScriptHash)) return true;
 
             if (ScriptContainer is Transaction tx)
             {
-                Signer[] signers;
+                Transaction? authTx;
                 OracleResponse? response = tx.GetAttribute<OracleResponse>();
                 if (response is null)
                 {
-                    signers = tx.Signers;
+                    authTx = tx;
                 }
                 else
                 {
-                    OracleRequest request = NativeContract.Oracle.GetRequest(SnapshotCache, response.Id)!;
-                    signers = NativeContract.Ledger.GetTransaction(SnapshotCache, request.OriginalTxid)!.Signers;
+                    OracleRequest? request = NativeContract.Oracle.GetRequest(SnapshotCache, response.Id);
+                    authTx = request is null ? null : NativeContract.Ledger.GetTransaction(SnapshotCache, request.OriginalTxid);
                 }
-                Signer? signer = signers.FirstOrDefault(p => p.Account.Equals(hash));
+                if (authTx?.Signers is not { } signers) return false;
+                Signer? signer = null;
+                int slot = -1;
+                for (int i = 0; i < signers.Length; i++)
+                {
+                    if (signers[i].Account.Equals(hash))
+                    {
+                        signer = signers[i];
+                        slot = i;
+                        break;
+                    }
+                }
                 if (signer is null) return false;
+                if (saActive)
+                {
+                    bool isOracleResponse = response is not null;
+                    if (authTx.Witnesses is not null && slot >= 0 && slot < authTx.Witnesses.Length
+                        && SmartAccountProtocol.IsProxyVerificationScript(authTx.Witnesses[slot].VerificationScript.Span, out UInt160 saId))
+                    {
+                        bool isUnsignedDryRun = !isOracleResponse && PersistingBlock is null && authTx.Witnesses[slot].InvocationScript.IsEmpty;
+                        if (!isUnsignedDryRun
+                            && !NativeContract.SmartAccount.IsProxyWitnessLiveInSnapshot(this, authTx, isOracleResponse, slot, saId))
+                        {
+                            return false;
+                        }
+                    }
+                    else if ((isOracleResponse || PersistingBlock is not null)
+                        && NativeContract.SmartAccount.IsRegisteredProxyAddress(SnapshotCache, hash))
+                    {
+                        return false;
+                    }
+                }
                 foreach (WitnessRule rule in signer.GetAllRules())
                 {
                     if (rule.Condition.Match(this))
@@ -315,6 +338,11 @@ namespace Neo.SmartContract
             // only for non-Transaction types (Block, etc)
             return ScriptContainer.GetScriptHashesForVerifying(SnapshotCache).Contains(hash);
         }
+
+        private bool IsSmartAccountEnabledInEngine() =>
+            ProtocolSettings is not null
+            && (PersistingBlock is not null || SnapshotCache is not null)
+            && ProtocolSettings.IsSmartAccountEnabled(PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(SnapshotCache!));
 
         /// <summary>
         /// The implementation of System.Runtime.GetInvocationCounter.

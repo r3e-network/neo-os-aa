@@ -100,7 +100,7 @@ test('real Chromium preserves the key across browser restart and restores encryp
     async function mutate(currentPage) {
       return currentPage.evaluate(async ({ shareSlug, accessSlug }) => {
         const { createOperatorMutationTransport } = await import('/src/features/operations/operatorMutationTransport.js');
-        return createOperatorMutationTransport().run({ shareSlug, accessSlug, mutation: 'setStatus', payload: { status: 'ready' } });
+        return createOperatorMutationTransport().run({ shareSlug, accessSlug, mutation: 'rotateCollaboratorLink', payload: { status: 'ready' } });
       }, { shareSlug, accessSlug });
     }
     assert.equal((await mutate(page)).status, 'ready');

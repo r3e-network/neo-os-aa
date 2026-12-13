@@ -13,36 +13,30 @@
     <WarningLevel>4</WarningLevel>
     <AnalysisLevel>latest</AnalysisLevel>
     <MSTestAnalysisMode>Recommended</MSTestAnalysisMode>
-    <NeoTestsRoot Condition="'$(NeoTestsRoot)' == ''">$(MSBuildThisFileDirectory)../../../neo-native-core/tests/Neo.UnitTests</NeoTestsRoot>
-    <NeoSourceRoot Condition="'$(NeoSourceRoot)' == ''">$(MSBuildThisFileDirectory)../../../neo-native-core/src</NeoSourceRoot>
+    <NeoTestsRoot Condition="'$(NeoTestsRoot)' == ''">$(CandidateCoreRoot)/tests/Neo.UnitTests</NeoTestsRoot>
+    <NeoSourceRoot Condition="'$(NeoSourceRoot)' == ''">$(CandidateCoreRoot)/src</NeoSourceRoot>
   </PropertyGroup>
 
-  <!-- Like the core project, the test project compiles the pinned core's full
-       test tree and swaps in the SA-owned copies of the SmartAccount UT files
-       that live in this directory, so the whole SmartAccount test surface lives
-       here. NeoTestsRoot / NeoSourceRoot are regular MSBuild properties and can
-       be overridden by environment variables of the same name. -->
   <ItemGroup>
     <Compile Include="$(NeoTestsRoot)/**/*.cs"
-             Exclude="$(NeoTestsRoot)/obj/**;$(NeoTestsRoot)/bin/**;$(NeoTestsRoot)/SmartContract/Native/UT_SmartAccount*.cs;$(NeoTestsRoot)/SmartContract/Native/SmartAccountTestSupport.cs" />
+             Exclude="$(NeoTestsRoot)/obj/**;$(NeoTestsRoot)/bin/**;$(NeoTestsRoot)/SmartContract/Native/UT_SmartAccount*.cs;$(NeoTestsRoot)/SmartContract/Native/SmartAccountTestSupport.cs;$(NeoTestsRoot)/SmartContract/Native/UT_AccountRekey.cs;$(NeoTestsRoot)/SmartContract/Native/UT_CryptoLib_PostQuantum.cs;$(NeoTestsRoot)/SmartContract/ApplicationEngine/UT_ApplicationEngine_NativeRawCall.cs;$(NeoTestsRoot)/SmartContract/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Wallets/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Ledger/UT_Blockchain_Bootstrap.cs;$(NeoTestsRoot)/Wallets/UT_KeyPairSchemes.cs" />
     <Compile Include="*.cs" />
-    <Compile Include="Integration/*.cs" Condition="'$(StandardModuleNefDir)' != ''" />
-    <None Include="$(StandardModuleNefDir)/*.nef;$(StandardModuleNefDir)/*.manifest.json"
-          Condition="'$(StandardModuleNefDir)' != ''"
-          Link="StandardModules/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="$(NeoTestsRoot)/../AssemblyInfo.cs" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="$(NeoTestsRoot)/SmartContract/Manifest/TestFile/**/*" Link="SmartContract/Manifest/TestFile/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <!-- The core's own SmartAccount fixtures are copied in as-is; the v4
-         vectors this project pins live in TestFile/smartaccount-v4-vectors.json
-         and are derived by TestFile/generate-smartaccount-v4-vectors.py. -->
-    <None Include="$(NeoTestsRoot)/SmartContract/Native/TestFile/**/*"
-          Link="SmartContract/Native/TestFile/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="TestFile/**/*" Link="SmartContract/Native/TestFile/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(NeoTestsRoot)/SmartContract/Native/TestFile/ed25519-speccheck.json"
+          Link="SmartContract/Native/TestFile/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(NeoTestsRoot)/GasTests/Fixtures/**/*" Link="GasTests/Fixtures/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(NeoTestsRoot)/test.config.json" Link="test.config.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../protocol/vectors.json" Link="vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/sa-origin-v1.json" Link="sa-origin-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/sa-registered-key.json" Link="sa-registered-key.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/sa-registered-execution.json" Link="sa-registered-execution.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../protocol/smartaccount-native.abi.json" Link="smartaccount-native.abi.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/native-smartaccount.manifest.json" Link="native-smartaccount.manifest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/session-slot-refinement.json" Link="session-slot-refinement.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -56,9 +50,5 @@
   <ItemGroup>
     <ProjectReference Include="../../contracts/native/Neo.csproj" />
     <ProjectReference Include="$(NeoSourceRoot)/Neo.Extensions/Neo.Extensions.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="../fixtures/sa-module-protocol/module-profile-vectors.json" Link="module-profile-vectors.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../fixtures/native-smartaccount.manifest.json" Link="native-smartaccount.manifest.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

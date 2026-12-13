@@ -1,165 +1,101 @@
-# SA local-chain acceptance: deployed artifacts
+# Local native RPC transport checks
 
-From the repository root, install .NET 10 and the published Neo.Express package
-3.10.1 (`dotnet tool install -g Neo.Express --version 3.10.1`, runtime reports
-3.10.1.18), Python 3, Node 22 and OpenSSL. Then:
+From the repository root, with Node.js 22 or later and the frontend's dependencies installed:
 
 ```sh
-npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
-npm ci --prefix sdk/js --ignore-scripts --no-audit --no-fund
-python3 scripts/localchain/sa_rpc_scenarios.py --variant deployed
+node --test tests/localchain/native-rpc-transport.test.mjs
 ```
 
-`python3 tests/localchain/run.py` is the equivalent runner. Set `NEOXP` to the
-executable if it is neither on PATH nor in `~/.dotnet/tools`. On Homebrew the
-existing helper derives
-`DOTNET_ROOT` from `dotnet --list-runtimes` when unset. The signing helper shells
-out to `openssl` and needs OpenSSL 3: the macOS system LibreSSL cannot read a DER
-key with `dgst -keyform DER`, so put a real OpenSSL first on PATH on macOS.
+`scripts/verify_repo.sh --profile native` and `--frontend-only` run this loopback check before the frontend unit suite. `--skip-e2e` skips browser suites but keeps this transport check enabled.
 
-> **Scope.** The suite has one variant, `deployed`. It runs the frozen 2026-10-05
-> artifacts under `contracts/build/` against its deployed expectations. Those
-> artifacts are a custom v4 wallet kernel (`registerAccount`, `executeUserOps`, the
-> sponsored entries), not the native SmartAccount v4.1 core, and this suite is not
-> evidence about that core. The former `source` variant compiled the current checkout
-> and deployed that kernel's protocol-v4 build; with the kernel's sources gone it
-> could not run and was retired. An on-chain (neoexpress) suite for the v4.1 core has
-> not been rebuilt: it is to be rewritten on the v4.1 single-operation surface once a
-> usable chain runtime is available.
+The test runs the native account inspector against a disposable IPv4 loopback JSON-RPC fixture. It asserts a valid `getProtocolInfo` / `getAccount` / balance lookup, verifies that HTTP `307` and `308` do not replay POST bodies to a second listener, rejects endpoints with embedded credentials, query strings, or fragments before sending requests, and checks that shared browser and server HTTP helpers refuse redirect POST replays. It uses no wallet keys, live RPC services, or deployed contracts.
 
-The suite creates a private published-neoxp chain with random loopback RPC/P2P
-ports above 20000 and disposable keys. Its data lives in `/private/tmp` on macOS
-(`/tmp` on Linux); it stops its own node PID and deletes the data on completion,
-setup failure or interruption. It does not accept an existing chain or RPC URL.
-The relay subprocess receives only basic process variables and its freshly
-created relay key; no configured remote relay, paymaster or Redis is used.
+## Four-validator verification
 
-Expect approximately six minutes, 160 successful checks, 101 RPC-driver executed
-transactions, 30 simulated faults and 6 node refusals. Of the faults, one is a
-broadcast transaction that faults on chain (the paymaster's per-operation bound,
-asserted by its text and by the untouched deposit and nonce); the rest are
-simulations and nothing is broadcast for them. The additional relay broadcast
-(case 7) is checked through its returned transaction id and the chain state; it
-is not included in the RPC-driver transaction count. No private hardfork is
-required.
+Run `node --test tests/localchain/neo-express-governance.integration.cjs` to check overlapping governance requests on a fresh four-node network. One ML-DSA-65 account sets a guardian, proposes a threshold, initiates recovery to one key, then rotates to a different key. Every node must report identical transaction bytes, block hashes and execution results. The test checks both request IDs before rotation and in the cancellation events, then reads the account, address and guardians on every node. All five calls must halt successfully. This check prints the event sequence and does not replace the payment or threshold reports.
 
-`SA-10` walks the two timelocks across their boundaries with scripted chain-time
-jumps (`neoxp fastfwd`, one node stop and restart per jump) on three accounts of
-its own: a verifier call and a hook call under the 24 h configuration timelock
-(`getPendingVerifierCallTime`, `getPendingHookCallTime`) and an escape under the
-7 d minimum (`getEscapeTriggeredAt` + `getEscapeTimelock`). Each boundary is
-attempted twice on the deny side (at the start of the timelock and again just
-before the on-chain deadline) and once on the allow side, and every observation
-records the chain time next to the deadline the chain itself reported: the
-receipt gate rejects a walk whose denied time is not strictly before the
-deadline or whose allowed time is not at or after it, so a jump that silently
-landed on the wrong side cannot pass as evidence. The changes themselves are
-also read back: the pending call is still pending and the session key is not
-stored before the boundary, and the stored key, the whitelist entry and the
-finalized escape are asserted after it.
+Run `node --test tests/localchain/validator-agreement.test.cjs` for the offline checks. They use four in-memory observations and locally signed headers. They check that a missing observer, a repeated node identity, a mismatched transaction or state, or a block without a valid three-of-four witness fails verification. The observer count and the consensus signature threshold have different meanings.
 
-`SA-09` also drives the relay route's paymaster branch against a loopback
-paymaster stub (127.0.0.1, ephemeral port asserted above 20000, a throwaway
-bearer token, no live host): a positive approval that echoes the operation hash
-it was sent, an approval bound to another operation, an explicit denial, an
-answer without a positive approval, an approval whose own ceiling is below the
-real cost, and an endpoint that is not listening. Cases 11 to 15 must all refuse
-to broadcast and leave the nonce untouched; they use the operation the case-7
-broadcast has just consumed plus one, and the probe waits for the case-7
-application log before simulating, because a broadcast returns its transaction
-id before the nonce moves. Case 16 records a limit of the deployed stack: the
-route prices every invocation with a simulation, and the deployed core caps the
-sponsored settlement at the transaction's real system plus network fee, which
-are zero in a pricing container, so a sponsored invocation faults there
-(`Reimbursement exceeds actual gas cost`) and the route refuses it before
-signing, leaving the nonce and the sponsor deposit untouched. A sponsored
-operation on the deployed core is therefore only expressible by direct
-submission, which `SA-08` covers. The frontend has no sponsored-invocation
-builder either, so the probe composes that wire shape itself, and the SDK's
-`buildSponsoredExecutionScript` returns a VM script rather than the relay-ready
-JSON invocation the probe sends; both are inputs for CU-162.
+Run `node --test tests/localchain/neo-express-validators.integration.cjs` with the integration prerequisites below. The harness allows four minutes for the temporary host build, uses the tested overlay, creates a fresh four-node network and runs four Neo Express processes with separate loopback TCP and RPC ports and disposable storage. Every node must report the same network, genesis and validator set. The harness broadcasts each transaction once. Before advancing to the next transaction it waits for inclusion on all four nodes, checks the signed block, reads back the original bytes, and compares execution, current account, registered key and balances. A node still catching up may report no transaction yet. Other errors, timeouts and mismatches fail the test.
 
-`SA-11` drives the SDK sponsored-operation end to end. The invocation is composed by the SDK's own
-payload builder (`scripts/localchain/sdk_paymaster_fixture.mjs`), not by the harness: the fixture
-checks that the payload reproduces the requested operation field by field with its argument types
-intact, that no parameter is an untyped carrier, that a batch of one operation describes that
-operation exactly as the single-operation builder does, and that the payload survives a JSON round
-trip. It refuses a malformed request with a JSON answer instead of crashing. The script the SDK
-built is then driven on the deployed core and read back: the SDK invocation and the harness
-parameter path produce the same VM state, the same `gasconsumed` and the same fault text, the
-broadcast HALTs, consumes the account nonce, emits `SponsoredUserOpExecuted` and one `Reimbursed`
-naming the sponsor and the relay, and the sponsor deposit falls by exactly the amount the relay was
-reimbursed — 3 GAS of the 5 GAS requested — while an unrelated sponsor's deposit is untouched. The
-scenario then re-binds the bound to 1 GAS, where the same payload faults on chain with
-`Exceeds per-operation limit` and moves neither the deposit nor the nonce, and to 6 GAS, where it
-settles below the request again. The bound is read through the paymaster's own preflight (inside at
-5 GAS, outside one datoshi above it). The scenario's own session key is separate from the one
-`SA-08` and `SA-09` use. Two readings it records are what a relay can price from: the sponsored
-envelope faults in a fee-less container on its settlement cap, while the inner operation prices
-cleanly there.
+The same run opens 4-of-5 and 10-of-10 ML-DSA-65 accounts with proof tag `0x04`. Each four-member subset pays once from the five-member account. The ten-member account makes one payment with all ten signatures. The checks include signature order, `0x02` proof sizes, the node's fee quote, actual balances and the full live roster on all four nodes. Test gas budgets are for these disposable accounts only. This is a functional check at two quorum sizes, with no throughput claim.
 
-`SA-08` funds the sponsor deposit, executes a sponsored operation at a fixed
-2.5 GAS system fee plus 0.5 GAS network fee while requesting 5 GAS back, and
-asserts the settlement: the `Reimbursed` event names the sponsor and the relay
-and carries exactly the 3 GAS the relay paid, the sponsor's deposit is debited
-by the same amount, and the relay's own balance is unchanged. It then re-binds
-the paymaster's per-operation bound to 1 GAS, where the same operation must be
-refused on chain with `Exceeds per-operation limit` and move nothing, and to
-4 GAS, where it executes.
+Keep the dBFT plugin's 20 GAS block system-fee limit. With the test storage price of 100,000 datoshi per byte, ten previously unregistered ML-DSA-65 keys alone cost 19.9 GAS. Before the 10-of-10 opening, the funded 4-of-5 test account pays for a separate batch of five public registrations. No member or account key is shared between the rosters. The ten-member opening still commits to all ten keys and requires all ten signatures. Check the registration events, the first five registry entries and the absence of an account before opening. Storage prices and block limits vary by deployment.
 
-The receipt at `tests/localchain/out/rpc-deployed.json` includes all scenarios,
-named checks, transaction outcomes, artifact digests and engine version. Override
-it with `--receipt PATH`. A fresh run removes any prior receipt before checking
-prerequisites. Exit 0 requires the exact ordered scenario/check inventory, every
-check true, all scenarios passing and all three outcome counts matching
-`expected-deployed.json`. A missing executable or dependency fails the suite.
+The evidence file is `out/neo-express-validators.json`. The runner records public observations only and stops the disposable network on exit. Runtime and storage are bounded by the number of validators and transactions. The standard one-validator command stays available. Neither command requires a production deployment, database change or existing wallet. Four processes on one machine do not establish independence of operator, host, network or implementation.
 
-```sh
-python3 tests/localchain/test_gate.py
-python3 tests/localchain/test_mismatch.py
-```
+The SDK verification lane also runs the offline observer checks against the archived [four-node evidence](../../docs/engineering/NEO-EXPRESS-VALIDATORS.json). It recomputes each header hash and checks the height, single-transaction Merkle root and all reported consensus signatures. Execution and account digests describe comparisons made during the live run. The archive does not independently reconstruct those states.
 
-The negative control starts another real chain, substitutes WebAuthnVerifier for
-the native account's zero verifier, and requires `no verifier: native fallback`
-to fail with CLI exit 1. It never skips for missing prerequisites. The fast gate
-tests plant missing/duplicate scenarios, missing/renamed/false checks, count drift,
-unexpected outcomes and a changed artifact digest, and mutate the timelock walk
-(missing, empty, reordered, renamed, missing reading, one side unobserved, and
-both sides moved off the deadline) to show the boundary evidence is load-bearing.
+## Native temporary storage experiment
 
-## Retired: the current-source variant
+With the prerequisites under Neo Express integration, run `node --test tests/localchain/neo-express-temporary.integration.cjs`. The runner deploys a minimal relay for `TemporaryStorage.put` on one fresh loopback chain. This disposable contract accepts only a key, value and deadline and has permission to call only that method. Never deploy the test contract on a shared network. It has no account logic. Compare fresh writes using equally wide NeoVM pushes and different value lengths. Check the public value through `get` and read both storage keys directly before and after a block past the deadline. Missing policy support, unexpected fees or incorrect expiration fail the run.
 
-The former `source` variant (`--variant source`, `source_build.py` as a builder,
-`source_proxy_relay_probe.mjs`, `expected-source.json` and `test_source_gate.py`)
-compiled the current checkout and deployed the custom protocol-v4 kernel. No default
-project builds that kernel any more and `SAPaymaster` has no source, so the variant
-could not run; it was retired with the kernel. `scripts/localchain/source_build.py`
-keeps only the NEF reader that `scripts/check_module_neps.py` imports.
+The runner writes only public measurements to `out/neo-express-temporary.json`. Run `node --test formal/session-economics.test.mjs` to compare the [archived lease observations](../../docs/engineering/NEO-EXPRESS-TEMPORARY.json) with the cost model offline. No SmartAccount code, account schema or network setting changes are required. See the [experimental comparison](../../docs/engineering/SESSION-STORAGE-RESEARCH.zh-CN.md) for interpretation.
 
-The native SmartAccount v4.1 core, which this suite does not deploy, has
-no per-callback gas budget (`docs/SA-MODULE-PROTOCOL.md` §11.1); its witness
-(`verify`) is admissibility-only and its transaction carries one operation.
+### Temporary storage across generations
 
-## Provenance and scope
+Run `node --test tests/localchain/neo-express-lease-epochs.integration.cjs` to exercise a fresh four-validator chain. It writes two 61-byte keys with the same account ID and public-key digest and adjacent generation sums. The shorter lease belongs to the older generation. A 52-byte key with an equal payload controls for storage and network fees. Read each node's block hash, application receipt, native value, raw record and expiry index before and after expiry. Archive only public measurements in `out/neo-express-lease-epochs.json`. The experiment measures storage behavior, without adding a new SmartAccount method. Run `node --test formal/session-economics.test.mjs` to check the offline model and the [four-node archive](../../docs/engineering/NEO-EXPRESS-LEASE-EPOCHS.json).
 
-Ported from the 2026-10-05 SA assessment (`rpcx.py`, `sa_rpc_scenarios.py`,
-`relay_probe.mjs`). The eight NEFs and manifests under `contracts/build` are
-pinned by SHA-256 in the deployed expectations; the core script was observed
-identical to MainNet in that assessment. This suite performs no public-chain
-readback and local contract addresses differ because every run generates a new
-deployer. The suite has no current-source variant (see above).
+### Cost of reclaiming obsolete session markers
 
-The current relay includes CU-06's false-transfer refusal. Five historical
-SA-09 checks now require preflight/broadcast refusal, the preserved false stack
-result, and unchanged nonce and balance. The deployed contract's owner-only
-false-return/nonce-consumption behavior is still tested directly in SA-03.
-Session keys, proxy witnesses, hooks, recovery and paymaster scenarios retain
-the assessor's assertions. These are regression expectations, not a claim that
-the deployed contract has self-service proxy setup or a complete WebAuthn flow.
+Run `node --test tests/localchain/neo-express-marker-sweep.integration.cjs` with the same prerequisites and `Neo.Compiler.CSharp` 3.9.1 on PATH. The runner compiles a disposable contract in the private four-node runtime. Never deploy this fixture to a shared chain. It takes only synthetic IDs and fixed generations 255 and 256. There is no wallet or account authorization in this storage benchmark. No migration is needed.
 
-Hosted CI used to install dependencies and run the suite through a dedicated workflow,
-the negative control. Hosted CI is billing-blocked; local exact-commit workflow
-replay is the acceptance evidence. Hosted Linux execution and the
-checkout/setup/upload actions are not verified by local replay. The jobs use no
-sibling repositories. This is test-only; rollback removes the localchain scripts,
-tests and workflow without changing any contract, SDK or frontend.
+The fixture writes matching compact and indexed rows via `seed(owner, packedHashes, current)`. The compact path `named(owner, packedHashes)` reads each value and removes only generation 255. The indexed path `range(owner, limit)` iterates the exact generation-255 prefix. Both return the number removed. A batch of 8 old hashes must return 8. A repeat after exhaustion must return 0. Owners are 20 bytes, hashes are 32 bytes and cleanup accepts 1 to 32 entries. Invalid shapes fault. Calls share one owner and one obsolete generation for all measured batches. Check current and neighboring records and per-node transaction execution, then save public receipts in `out/neo-express-marker-sweep.json`. A fee quote mismatch, wrong row or divergence fails the run. Quoted system fees must equal consumed fees for cleanup. The experiment excludes discovery of hashes or generations, generation changes, deployment and setup from cleanup totals.
+
+Before the first removal, simulate every batch size from 1 through 32 on the same 54-row snapshot. Quote the signed wire size and network fee through the local node. Compare simulation against the four nonempty confirmed sizes. Only the two final exhausted calls and the eight nonempty transactions are broadcast for cleanup. The offline planner treats each nonempty quote as a repeatable cost within a single obsolete generation, excludes empty attempts, and minimizes the sum of system and network fees over exact partitions. Costs are integer datoshi. Missing sizes, malformed costs and unsafe counts are errors. A count of zero needs no transactions.
+
+For the 365-key study, `sweepPlan(count, costs)` takes 0–365 obsolete keys and a dense array of 32 positive BigInt prices for sizes 1–32. It returns `{fee, sizes}`. Split disjoint generations before planning, since one range call covers only one generation. The cost model assumes known counts and unchanged pricing. Time is O(32 × count) and memory O(count).
+
+### Sharing a session marker header
+
+Run `node --test tests/localchain/neo-express-marker-pack.integration.cjs` with the same environment as the marker sweep. A private contract compares `plain(owner, digest)` and `group(owner, digest)` under identical transaction inputs. Both return 1 for a new marker in this generation and 0 for a repeat. A fixture-only `advance()` moves the test from generation 255 to 256. No live account data or credentials are used. Submit paired writes, compare all four validators' execution, check raw values and isolate a second owner. Reject malformed inputs in simulation. Write public measurements to `out/neo-express-marker-pack.json`. The fixture measures ordinary VM execution, including its storage fees. The native cost model separately includes a four-byte contract ID on insert. Do not deploy these fixtures on a shared network.
+
+### Resolving single-key GAS payments
+
+The payment workload compares the original explicit stages with a plan addressed by `accountId`. Only a new account eligible for combined opening gets the optional tagged `openIfMissing` key. Compare the script, signer, fee invocation and confirmed payment with the explicit baseline. A combined plan and a rotated payment each use one batched signing read. The resolved payment is saved before submission and verified after inclusion. Run `node --test tests/localchain/neo-express.integration.cjs` with the prerequisites below.
+
+## Composed key registration
+
+Run `node --test tests/localchain/registration-result.test.cjs` for byte-level checks. With the Neo Express prerequisites below, run `node --test tests/localchain/neo-express-registration.integration.cjs`. Compare separate registration-and-grant transactions, one batch with explicit hashes, and a batch using the registration results on the stack. Each arm opens an independent account and rotates to a fresh key after the grants. Check the live registered public keys, session parameters, authority, balances, fees and transaction sizes. The report in `out/neo-express-registration.json` contains public observations only. The addresses and signatures change on each run.
+
+Each arm also makes a direct 1 GAS transfer with an ML-DSA-65 session before custody rotation. It uses the original proxy and the target GAS contract as the only allowed contract. Price a correctly sized witness, set the system fee so the network and system fees together equal the session cap, and compare the signed quote, included wire, event and both balances. This deliberate boundary budget is for the disposable chain only. It is not a recommended wallet fee. The three grants must be absent from the current-session query after rotation. The payment has its own result field and is excluded from grant-cost comparisons.
+
+## Threshold opening costs
+
+Run `node --test tests/localchain/neo-express-threshold-cost.integration.cjs` with the same prerequisites as the four-validator run. The local experiment uses `runThresholds(host, observe, 1)` to register one new ML-DSA-65 key ahead of the 10-of-10 opening. The default remains five. Both variants require all ten keys and signatures at opening. The test compares the registration and opening receipts against a fresh five-key control on the same four nodes, following the [previous run](../../docs/engineering/NEO-EXPRESS-VALIDATORS.json). It checks quorum and fee conditions, and writes public evidence to `out/neo-express-threshold-cost.json`. Unexpected record counts, inconsistent nodes, budget overflow or a changed payment size fail the comparison. These are local test budgets for a fixed storage price and a 20 GAS block limit. No protocol migration, new proof tag or deployment is involved.
+
+## Neo Express integration
+
+Run `node --test tests/localchain/neo-express.integration.cjs` from the repository root on Windows with Neo Express 3.10.1, .NET 10, Node 22.12 or later, the SDK test dependencies and a Release build of `tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj`. This integration check uses a new one-validator Neo Express chain, the Neo Express host, DBFT and RPC plugins, and the repository's native overlay in a private runtime directory. The standard distribution does not contain this proposed native contract. The integration check never targets an existing chain or modifies the installed tool.
+
+The build also needs PowerShell 7.3+, Git and two source histories. Set `NEO_EXPRESS_SOURCE` to a local neo-project/neo-express checkout containing `3373db93ddc7c3e7abb52cdec73fad89103f4208` and `183f2a4d95655c041423b56f3a6cba0f53cb5dfe`. Set `NEO_NODE_SOURCE` to a neo-project/neo-node checkout containing `7313f8087724e1de4caa88edd2ada58c1fe54abc`. By default these folders are `../../neo-express` and `../../neo-node` relative to the repository root. Install Neo.Express 3.10.1 as a global .NET tool. The runner uses `git archive` and a temporary build to recompile the 3.10.1 host, toolkit and RPC client against the overlay. It applies only the upstream toolkit storage and VM interface changes from `183f2a4d`. The DBFT and RPC server plugins come from the installed tool.
+
+Activate `HF_PostQuantum` at genesis, pin the network, genesis hash, native ABI and profile, then fund a new test proxy from the private chain's genesis account. Use three distinct funded proxies and recipients on that chain. Each run uses fresh keys and signs with the live network magic, block height and custody state. Check inclusion, application logs, the current public key, proxy, counters, matching GAS transfer events and balances. The first payment uses ML-DSA-65, the rotation carries a new P-256 acceptance signature, and the second payment uses the same business script under P-256. This switch is an interoperability check only. No public assets or production wallet files are involved.
+
+For each transaction, size its exact invocation for `calculatenetworkfee`, put the quote into the transaction before signing, and check the final signed bytes against a second quote. Compare three workflows. The control uses the original 3 GAS opening budget and 0.25 GAS per later transaction. The second run keeps the same four transactions. The third includes payment in the opening script with `ASSERT` and keeps rotation and the second payment separate. A combined transaction must produce both opening and payment events. The standalone payment path remains covered.
+
+Run `node --test tests/localchain/neo-express-fees.test.cjs` for the fee arithmetic. The local harness derives a budget from successful control receipts in memory on the same chain. It adds 5% rounded up to the next datoshi to each measured cost, capped by the original budget. For a combined opening it sums the two measured costs before rounding. Missing, failed or out-of-budget measurements stop the run. This policy applies only to these fixed scripts, key sizes and fresh accounts under unchanged private-chain policy. Do not reuse the values for arbitrary wallet transactions. The RPC server constructs a new transaction with a random nonce for `invokescript`, so it cannot reproduce the signed transaction digest for this flow.
+
+The report retains the control fields at the top level and adds `optimized` and `combined` runs plus a `comparison` of fees and transaction bytes. For each GAS payment compare the SDK payment script with the independent neon-js encoder. Check the projected debit against actual balances and confirm the native transfer through the SDK, sharing the opening log for the combined transaction. Each variant must deliver 2 GAS, end with P-256 custody at epoch 2 and reconcile its payer balance. Reject higher or unchanged aggregate fees and require the combined workflow to use fewer bytes. All fees in the report are in datoshi. Compare balances to the declared fees and the transfers. The `gasConsumed` field is an execution measurement, not the amount deducted for the declared system fee.
+
+The check fails on timeouts, failed inclusion, RPC faults, wrong network or unexpected state. A successful run records only public transaction identifiers, chain and assembly identities, sizes, fees and balance observations under `tests/localchain/out/` and stops the test node. The test checks the full transaction retrieved by RPC, including witness bytes. Closing the host removes the generated private configuration and temporary runtime. Do not distribute a generated Neo Express configuration, which contains throwaway chain keys. This single-node test does not cover multi-validator finality.
+
+## Single-execution signing reads
+
+Run `node --test sdk/js/tests/registered-key.unit.test.js` for offline replay and the Neo Express integration command above for the live check. The harness prepares the same intent with both transports and compares the resulting sender, scripts, key, digest and fee template before broadcasting just once. No node or database migration is required.
+
+`discoverAccount(rpc, trust, { batchSigningReads: true })` enables `chain.getSigningSnapshot(accountId)`. It uses [Neo N3 invokescript](https://github.com/neo-project/neo-node/blob/7313f8087724e1de4caa88edd2ada58c1fe54abc/plugins/RpcServer/RpcServer.SmartContract.cs#L329) with read-only flags. The stack in call order contains the [ledger index](https://github.com/neo-project/neo/blob/master/src/Neo/SmartContract/Native/LedgerContract.cs), protocol tuple, proxy, account tuple and, only for an existing Mode 0 account, its registered key. The SDK returns `{height, info, address, state, key}`. Height is the ledger index, so activation is evaluated at height plus one. Payments use `plan.height` as the base for their validity window. The rotation example obtains a separate expiry before it builds the authorization script. A missing account or threshold account yields a null key. A missing registered Mode 0 key is an error.
+
+The fixed script does bounded work plus decoding O(public key bytes + roster size). It does not send the public key as an RPC argument. The response includes the live key for local checks. Invalid result counts, VM faults and inconsistent records abort the request. There is no automatic retry using independent reads or cached authority. Turning the option off restores the original RPC path. The node must support the same SmartAccount overlay. Planning is off chain and does not change transaction size or fees.
+
+### Key registration quotes
+
+The payment workload compares quotes for the same ML-DSA-65 key before and after opening. It checks the entire result and the RPC method sequence for the normal and batched discovery options. A new key costs the live storage price times 1,990 bytes. Reuse adds zero key-row storage. These reads are outside the signing-read counters. Run the offline SDK quote tests and then the Neo Express integration test above to compare the two paths against a live node.
+
+### Same-algorithm rotation on Neo Express
+
+The single-validator integration command also writes an independent `pqRotation` run. Both endpoints use 60-byte SmartAccount scripts derived from distinct initial ML-DSA-65 keys. The recipient can receive without opening. The sender opens and pays 1 GAS, registers a different ML-DSA-65 key and rotates custody with its acceptance signature, then pays 1 GAS again. The SDK must use the same original account ID, address and verification bytes throughout. Check both registered keys, the selected key hash before and after rotation, the included transaction bytes, the epoch transition from 1 to 2, the two transfers and the final balances. A different signing key must work without changing the signature scheme. Record public commitments only.
+
+Abort on any mismatch or failed inclusion. This run uses a separate system fee allowance for the second large key. It is excluded from the three-way fee comparison. No wallet settings or network activation parameters change. Run on the disposable network only.
+
+The four-validator command repeats this case on a separate account. It writes `out/neo-express-pq-rotation.json` alongside the original 13-block evidence. The additional three blocks have their own observer list. The live test compares included bytes, state and balances on each node before submitting the next transaction. The offline test rechecks archived signed headers, transaction IDs, public key commitments and address derivation. Digests alone cannot replay the full VM execution or recover the private keys. Keep these local measurements separate from public network claims.

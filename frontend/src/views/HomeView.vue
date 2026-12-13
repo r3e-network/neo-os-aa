@@ -1,211 +1,83 @@
 <template>
-  <div class="sa-home-focus">
-    <section class="sa-home-band">
-      <div class="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:px-8">
-        <div class="sa-home-workflow-card">
-          <p class="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">
-            {{ t("home.powered", "Neo N3 Powered") }} · Focus mode
-          </p>
-          <h1 class="mt-3 max-w-3xl text-3xl font-semibold leading-tight text-slate-950 md:text-4xl">
-            {{ t("home.title", "Smart Wallets That Never Lock You Out") }}
-          </h1>
-          <p class="mt-4 max-w-2xl text-sm leading-6 text-slate-600 md:text-base">
-            {{
-              t(
-                "home.subtitle",
-                "Create programmable Neo N3 accounts with deterministic addresses, plugin permissions, paymaster relay, DID recovery, and address-market transfer built into one operating console.",
-              )
-            }}
-          </p>
-
-          <div class="mt-6 grid gap-3">
-            <router-link
-              v-for="step in primarySteps"
-              :key="step.title"
-              :to="step.to"
-              class="sa-home-step-link group"
-            >
-              <span class="sa-home-step-index">{{ step.index }}</span>
-              <span class="min-w-0">
-                <span class="block text-sm font-semibold text-slate-950">{{ step.title }}</span>
-                <span class="mt-1 block text-xs leading-5 text-slate-600">{{ step.body }}</span>
-              </span>
-              <span class="text-slate-400 transition group-hover:text-emerald-700">→</span>
-            </router-link>
-          </div>
+  <section class="sa-home-band">
+    <div class="intro sa-width">
+      <div class="copy">
+        <h1>{{ t('nativeHome.title', 'Neo N3 SmartAccount') }}</h1>
+        <p class="lead">{{ t('nativeHome.lead') }}</p>
+        <div class="actions">
+          <RouterLink :to="{ name: 'native-account' }" class="btn-primary">
+            {{ t('native.lookupTitle', 'Look up a native account') }}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-8 8 8-8 8"/></svg>
+          </RouterLink>
+          <RouterLink :to="{ name: 'documentation' }" class="btn-secondary">
+            {{ t('nav.docs', 'Docs') }}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-8-8 8 8-8 8"/></svg>
+          </RouterLink>
         </div>
-
-        <aside class="sa-home-workflow-card">
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <p class="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-                SA action dock
-              </p>
-              <h2 class="mt-2 text-xl font-semibold text-slate-950">
-                {{ t("home.entryAppTitle", "Create and operate SA accounts") }}
-              </h2>
-            </div>
-            <span
-              class="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium"
-              :class="networkOnline ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'"
-            >
-              <span class="h-1.5 w-1.5 rounded-full" :class="networkOnline ? 'bg-emerald-600' : 'bg-amber-600'"></span>
-              {{ networkOnline ? t("home.networkOnline", "Online") : loadingStatus || t("home.networkOffline", "Offline") }}
-            </span>
-          </div>
-
-          <router-link to="/native" class="btn-primary mt-5 w-full">
-            {{ t("home.entryNativeAction", "Open Native Accounts") }}
-          </router-link>
-
-          <details class="sa-home-reference mt-5">
-            <summary class="cursor-pointer text-sm font-semibold text-slate-950">
-              Deployment reference
-            </summary>
-            <dl class="mt-4 grid gap-3">
-              <div
-                v-for="item in statusCards"
-                :key="item.label"
-                class="rounded-xl border border-slate-200 bg-white px-4 py-3"
-              >
-                <dt class="text-xs font-medium text-slate-500">{{ item.label }}</dt>
-                <dd class="mt-1 truncate text-sm font-semibold text-slate-950" :title="item.title">
-                  {{ item.value }}
-                </dd>
-              </div>
-            </dl>
-          </details>
-        </aside>
+        <p class="read-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3.1 1.9 6.1 2.7 9 3v6c0 5.3-3.8 8.9-9 11-5.2-2.1-9-5.7-9-11V5c2.9-.3 5.9-1.1 9-3Z"/></svg>
+          {{ t('nativeHome.readOnlyBody') }}
+        </p>
       </div>
-    </section>
-
-    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <!-- paymasterValidation buildTransactionExplorerUrl -->
-      <PaymasterValidationBanner
-        :explorer-base-url="RUNTIME_CONFIG.explorerBaseUrl"
-        i18n-key-prefix="home"
-      />
-
-      <section class="sr-only">
-        Programmable Accounts for Neo N3. Open App Workspace. Browse Address Market.
-        Paymaster Readiness. Open Validation Ledger. Open Explorer Tx.
-      </section>
+      <img src="/protocol-links.jpg" width="1254" height="1254" alt="" fetchpriority="high" />
     </div>
-  </div>
+    <dl class="benefits sa-width">
+      <div v-for="item in benefits" :key="item.name">
+        <dt>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="item.icon"/></svg>
+          <RouterLink v-if="item.name === 'address'" to="/docs?doc=compare" class="compare">
+            {{ t('nativeHome.addressTitle') }}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </RouterLink>
+          <template v-else>{{ t(`nativeHome.${item.name}Title`) }}</template>
+        </dt>
+        <dd>{{ t(`nativeHome.${item.name}Text`) }}</dd>
+      </div>
+    </dl>
+  </section>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue";
-import { useI18n } from "@/i18n";
-import { formatHash as formatHashUtil } from "@/utils/hex.js";
-import PaymasterValidationBanner from "@/components/common/PaymasterValidationBanner.vue";
-import {
-  fetchNetworkStatus,
-  fetchNetworkSummary,
-} from "@/services/n3indexService.js";
-import {
-  resolveRuntimeNetwork,
-  RUNTIME_CONFIG,
-} from "@/config/runtimeConfig.js";
-
+import { useI18n } from '@/i18n';
 const { t } = useI18n();
-const runtimeNetwork = resolveRuntimeNetwork();
-const networkSummary = ref(null);
-const networkStatus = ref(null);
-const loadingStatus = ref(t("home.loadingNetworkStatus", "Loading network status..."));
-
-const networkOnline = computed(
-  () => !!(networkSummary.value || networkStatus.value),
-);
-
-const networkName = computed(() =>
-  runtimeNetwork === "mainnet"
-    ? t("nav.networkMainnet", "Neo N3 Mainnet")
-    : t("nav.networkTestnet", "Neo N3 Testnet"),
-);
-
-const accountHash = computed(() => formatHash(RUNTIME_CONFIG.smartAccountHash));
-const marketHash = computed(() => formatHash(RUNTIME_CONFIG.addressMarketHash));
-
-const statusCards = computed(() => [
-  {
-    label: t("console.statNetwork", "Network"),
-    value: networkName.value,
-    title: networkName.value,
-  },
-  {
-    label: t("console.statContract", "Contract"),
-    value: accountHash.value,
-    title: RUNTIME_CONFIG.smartAccountHash || "",
-  },
-  {
-    label: t("console.serviceMarketTitle", "Address Market"),
-    value: marketHash.value,
-    title: RUNTIME_CONFIG.addressMarketHash || "",
-  },
-]);
-
-const primarySteps = computed(() => [
-  {
-    index: "01",
-    title: t("console.serviceWorkspaceTitle", "Native Accounts"),
-    body: t(
-      "native.workspaceLead",
-      "Create and operate v4 native accounts on a pinned core",
-    ),
-    to: "/native",
-  },
-  {
-    index: "02",
-    title: t("console.serviceIdentityTitle", "Identity & DID"),
-    body: t(
-      "console.serviceIdentityBody",
-      "Manage Web3Auth, NeoDID, and social recovery for your accounts",
-    ),
-    to: "/identity",
-  },
-  {
-    index: "03",
-    title: t("console.servicePluginsTitle", "Plugins & Hooks"),
-    body: t(
-      "console.servicePluginsBody",
-      "Configure validators and hooks for access control and policies",
-    ),
-    to: { path: "/docs", query: { doc: "pluginGuide" } },
-  },
-]);
-
-onMounted(() => {
-  loadNetworkStatus();
-});
-
-async function loadNetworkStatus() {
-  loadingStatus.value = t(
-    "home.connectingToN3Index",
-    "Connecting to N3Index...",
-  );
-  try {
-    const [summary, status] = await Promise.all([
-      fetchNetworkSummary({ network: runtimeNetwork }),
-      fetchNetworkStatus({ network: runtimeNetwork }),
-    ]);
-    networkSummary.value = summary?.data || null;
-    networkStatus.value = status?.data || null;
-    loadingStatus.value = null;
-  } catch (_error) {
-    if (import.meta.env.DEV)
-      console.error("Home: N3Index status fetch failed:", _error?.message);
-    networkSummary.value = null;
-    networkStatus.value = null;
-    loadingStatus.value = t("home.networkOffline", "Offline");
-  }
-}
-
-function formatHash(value = "") {
-  return formatHashUtil(value, {
-    notSetLabel: "--",
-    separator: "...",
-    shortCircuitLength: null,
-  });
-}
+const benefits = [
+  { name: 'address', icon: 'M12 2 2 7l10 5 10-5-10-5ZM2 7v10l10 5 10-5V7M2 12l10 5 10-5M12 12v10' },
+  { name: 'signing', icon: 'M10 10a6 6 0 1 1 4 4l-2 2H9v3H6v2H3v-4l7-7ZM17 7h.01' },
+  { name: 'recovery', icon: 'M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2' },
+];
 </script>
+
+<style scoped>
+.sa-home-band { background: linear-gradient(110deg, #fcfefd, #eff9f5); }
+.intro { display: grid; grid-template-columns: 51% 49%; align-items: center; }
+.copy { min-width: 0; padding-block: clamp(2rem, 5vw, 5rem); }
+h1 { font-size: min(6.35vw, 5.25rem); letter-spacing: -.055em; line-height: 1.04; font-weight: 700; max-width: 7em; color: var(--sa-ink); }
+.lead { margin-top: 1.4rem; max-width: 24em; text-wrap: pretty; font-size: clamp(1.1rem, 1.68vw, 1.42rem); line-height: 1.55; color: #293e39; }
+img { display: block; width: 100%; height: auto; mix-blend-mode: multiply; }
+.actions { display: flex; align-items: center; gap: 1rem; margin-block: clamp(1.6rem, 3vw, 2.6rem) 1.5rem; }
+.actions a { min-height: 3.5rem; font-size: 1.06rem; gap: .85rem; border: 0; box-shadow: none; padding: .75em 1.5em; border-radius: .65rem; }
+.actions .btn-secondary { background: transparent; color: #004c38; padding-inline: .8em; }
+.actions .btn-secondary:hover { background: #e1f4ec; }
+svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.read-only { display: flex; gap: .7rem; font-size: .94rem; color: var(--sa-body); max-width: 30rem; line-height: 1.6; }
+.read-only svg { margin-top: .16em; }
+.benefits { display: grid; grid-template-columns: repeat(3,1fr); border-top: 1px solid var(--sa-line); padding-block: 2rem; }
+.benefits div { padding-inline: 3vw 1vw; }
+.benefits div:first-child { padding-left: 0; }
+.benefits div + div { border-left: 1px solid var(--sa-line); }
+.compare { display: inline-flex; align-items: center; gap: .4rem; color: var(--sa-jade); min-height: 2.75rem; }
+.compare:hover { text-decoration: underline; }
+.compare svg { width: 1em; height: 1em; color: currentColor; }
+dt { min-height: 2.75rem; display: flex; align-items: center; gap: 1rem; font-weight: 650; font-size: 1.25rem; letter-spacing: -.02em; }
+dt svg { width: 2rem; height: 2rem; color: #009c53; stroke-width: 1.55; }
+dd { margin: .3rem 0 0 3rem; line-height: 1.55; font-size: .94rem; color: var(--sa-body); }
+@media (max-width: 54rem) {
+  .intro, .benefits { width: min(90%, 35rem); grid-template-columns: 1fr; }
+  .copy { padding-bottom: 0; }
+  h1 { font-size: min(12.9vw, 5rem); }
+  img { width: min(74vw, 20rem); margin: .5rem auto; }
+  .actions { gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .actions a { padding: .75em .9em; min-height: 3rem; font-size: .94rem; gap: .5em; }
+  .benefits { gap: 1.4rem; }
+  .benefits div + div { border: 0; padding: 0; }
+}
+</style>

@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="networkMatches"
-    class="relative flex min-h-screen flex-col overflow-hidden bg-sa-dark font-sans text-slate-950 selection:bg-slate-950 selection:text-white"
+    class="relative flex min-h-screen flex-col overflow-x-clip bg-[#f6faf9] font-sans text-slate-950 selection:bg-slate-950 selection:text-white"
   >
     <a
       href="#main-content"
@@ -9,144 +9,37 @@
       >{{ t("nav.skipToContent", "Skip to content") }}</a
     >
     <nav
-      class="sticky top-0 z-50 border-b border-slate-200 bg-white/90 shadow-sm backdrop-blur-xl"
+      class="sa-topbar sticky top-0 z-50 border-b border-slate-200 bg-white"
       :aria-label="t('nav.mainNavigation', 'Main navigation')"
     >
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div
-          class="flex justify-between h-16 transition-all duration-200 gap-4"
-        >
-          <div class="flex items-center">
-            <div class="flex-shrink-0 flex items-center group">
-              <router-link to="/" class="flex items-center gap-3">
-                <div
-                  class="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-950 font-mono text-lg font-bold text-white"
-                >
-                  N
-                </div>
-                <span class="hidden text-sm font-semibold text-slate-950 sm:inline">{{
-                  t("brand.name", "Smart Account")
-                }}</span>
-              </router-link>
-            </div>
-            <div
-              class="hidden sm:-my-px sm:ml-10 sm:flex sm:space-x-4 sm:items-center"
-            >
-              <template v-for="link in navLinks" :key="link.to">
-                <router-link
-                  v-if="link.isConsole"
-                  :to="link.to"
-                  class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition-colors duration-200"
-                  :class="
-                    isRouteActive(link.to)
-                      ? 'bg-slate-950 text-white hover:bg-slate-800'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-950'
-                  "
-                  :aria-current="isRouteActive(link.to) ? 'page' : undefined"
-                >
-                  <svg
-                    aria-hidden="true"
-                    class="w-3.5 h-3.5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                    ></path>
-                  </svg>
-                  {{ t(link.label, link.fallback) }}
-                </router-link>
-                <router-link
-                  v-else
-                  :to="link.to"
-                  class="rounded-md px-3 py-2 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-950"
-                  :class="isRouteActive(link.to) ? 'text-slate-950 bg-slate-100' : ''"
-                  :aria-current="isRouteActive(link.to) ? 'page' : undefined"
-                >
-                  {{ t(link.label, link.fallback) }}
-                </router-link>
-              </template>
-            </div>
-          </div>
-          <div class="flex items-center gap-4">
-            <div
-              class="hidden items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-1 text-xs font-semibold text-slate-500 sm:flex"
-              role="group"
-              :aria-label="t('nav.languageSwitcher', 'Language selector')"
-            >
-              <button
-                v-for="item in locales"
-                :key="item.code"
-                @click="setLocale(item.code)"
-                :aria-pressed="locale === item.code"
-                :aria-label="
-                  item.code === 'en'
-                    ? t('nav.switchToEn', 'Switch to English')
-                    : t('nav.switchToZh', '切换到中文')
-                "
-                :class="
-                  locale === item.code
-                    ? 'bg-white text-slate-950 shadow-sm rounded-sm'
-                    : 'text-slate-500 hover:text-slate-950'
-                "
-                class="px-2 py-1 transition-colors duration-200 font-mono"
-              >
-                {{ item.code === "en" ? "English" : "中文" }}
-              </button>
-            </div>
-            <ConnectionControls />
-          </div>
+      <div class="sa-nav-inner">
+        <router-link to="/" :aria-label="t('brand.name', 'Smart Account')" class="sa-wordmark">
+          <span aria-hidden="true">N</span>
+          <strong>{{ t("brand.name", "Smart Account") }}</strong>
+        </router-link>
+        <div class="sa-nav-links">
+          <router-link
+            v-for="link in navLinks"
+            :key="link.to"
+            :to="link.to"
+            :aria-current="isRouteActive(link.to) ? 'page' : undefined"
+          >
+            {{ t(link.label, link.fallback) }}
+          </router-link>
         </div>
-        <div class="relative">
-          <div class="flex items-center gap-2 overflow-x-auto pb-3 sm:hidden">
-            <template v-for="link in navLinks" :key="link.to">
-              <router-link
-                v-if="link.isConsole"
-                :to="link.to"
-                class="rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-200"
-                :class="
-                  isRouteActive(link.to)
-                    ? 'bg-slate-950 text-white hover:bg-slate-800'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-950'
-                "
-                :aria-current="isRouteActive(link.to) ? 'page' : undefined"
-              >
-                {{ t(link.label, link.fallback) }}
-              </router-link>
-              <router-link
-                v-else
-                :to="link.to"
-                class="rounded-md border border-transparent px-3 py-1.5 text-xs font-semibold text-slate-500 transition-colors duration-200 hover:bg-slate-100 hover:text-slate-950"
-                :class="isRouteActive(link.to) ? 'text-slate-950 bg-slate-100' : ''"
-                :aria-current="isRouteActive(link.to) ? 'page' : undefined"
-              >
-                {{ t(link.label, link.fallback) }}
-              </router-link>
-            </template>
-            <div
-              class="ml-auto flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 p-1 text-xs font-semibold text-slate-500"
-              role="group"
+        <div class="flex items-center gap-1 sm:gap-4 justify-self-end">
+          <div role="group" :aria-label="t('nav.languageSwitcher', 'Language selector')">
+            <button
+              v-for="item in locales"
+              :key="item.code"
+              @click="setLocale(item.code)"
+              :aria-pressed="locale === item.code"
+              :aria-label="item.code === 'en' ? t('nav.switchToEn', 'Switch to English') : t('nav.switchToZh', '切换到中文')"
             >
-              <button
-                v-for="item in locales"
-                :key="item.code"
-                @click="setLocale(item.code)"
-                :class="
-                  locale === item.code
-                    ? 'bg-white text-slate-950 shadow-sm rounded-sm'
-                    : 'text-slate-500 hover:text-slate-950'
-                "
-                class="px-2 py-1 transition-colors duration-200 font-mono"
-              >
-                {{ item.code === "en" ? "EN" : "中" }}
-              </button>
-            </div>
-            <ConnectionControls compact />
+              {{ item.code === "en" ? "EN" : "中" }}
+            </button>
           </div>
+          <ConnectionControls v-if="showConnectionControls" />
         </div>
       </div>
     </nav>
@@ -154,7 +47,7 @@
     <Breadcrumb
       v-if="breadcrumbItems.length"
       :items="breadcrumbItems"
-      class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4"
+      class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4"
     />
 
     <main id="main-content" class="flex-1 w-full">
@@ -166,16 +59,16 @@
     </main>
 
     <footer class="relative mt-auto border-t border-slate-200 bg-white">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 mb-10">
+      <div class="sa-width py-10">
+        <div class="grid grid-cols-2 md:grid-cols-[1fr_auto_auto_auto] gap-8 lg:gap-16 mb-10">
           <div class="col-span-2 md:col-span-1">
             <div class="flex items-center gap-3 mb-4">
               <div
-                class="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-950 font-mono text-lg font-bold text-white"
+                class="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00392f] text-lg font-bold text-white"
               >
                 N
               </div>
-              <span class="text-sm font-semibold text-slate-950">{{
+              <span class="text-xl font-bold text-[#092621]">{{
                 t("brand.name", "Smart Account")
               }}</span>
             </div>
@@ -184,7 +77,7 @@
             </p>
           </div>
           <div v-for="column in footerColumns" :key="column.titleKey">
-            <p class="mb-4 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
+            <p class="mb-4 text-base font-semibold text-[#092621]">
               {{ t(column.titleKey, column.titleFallback) }}
             </p>
             <ul class="space-y-2.5">
@@ -230,19 +123,9 @@
         <div
           class="flex flex-col items-center justify-between gap-4 border-t border-slate-200 pt-6 md:flex-row"
         >
-          <div class="flex items-center gap-2 text-sm">
-            <span class="relative flex h-2 w-2">
-              <span
-                class="absolute inline-flex h-full w-full rounded-full bg-[#10b981] opacity-75"
-              ></span>
-              <span
-                class="relative inline-flex rounded-full h-2 w-2 bg-[#10b981]"
-              ></span>
-            </span>
-            <span class="font-medium text-slate-500">{{
-              t(networkLabelKey, networkLabelFallback)
-            }}</span>
-          </div>
+          <p class="text-sm font-medium text-slate-500">
+            {{ t('nativeHome.stage', 'Witness-First Protocol · Not a production wallet') }}
+          </p>
           <div class="flex items-center gap-4 text-xs text-slate-500">
             <span
               >&copy; {{ new Date().getFullYear() }}
@@ -258,7 +141,7 @@
         v-show="showScrollTop"
         @click="scrollToTop"
         :aria-label="t('nav.scrollToTop', 'Scroll to top')"
-        class="fixed bottom-8 right-8 z-50 flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors duration-200 hover:bg-slate-50 hover:text-slate-950"
+        class="fixed bottom-8 right-8 max-sm:hidden z-50 flex h-10 w-10 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors duration-200 hover:bg-slate-50 hover:text-slate-950"
       >
         <svg
           aria-hidden="true"
@@ -308,7 +191,7 @@ const showScrollTop = ref(false);
 
 const breadcrumbItems = computed(() => {
   const items = [{ label: t("nav.home", "Home"), to: "/" }];
-  if (route.path === "/") return [];
+  if (navLinks.some(link => link.to === route.path)) return [];
   if (route.meta?.breadcrumbKey) {
     items.push({
       label: t(route.meta.breadcrumbKey, route.meta.breadcrumb),
@@ -345,23 +228,22 @@ const ConnectionControls = defineAsyncComponent(
 );
 
 const runtimeNetwork = resolveRuntimeNetwork();
-const networkMatches = computed(() => matchesRequestedNetwork(route.query, runtimeNetwork));
 const networkLabelKey = computed(() =>
-  route.name === "native-account" ? "nav.nativeNetwork" : runtimeNetwork === "mainnet" ? "nav.networkMainnet" : "nav.networkTestnet",
+  runtimeNetwork === "mainnet" ? "nav.networkMainnet" : "nav.networkTestnet",
 );
 const networkLabelFallback = computed(() =>
-  route.name === "native-account" ? "Native endpoint · verify above" : runtimeNetwork === "mainnet" ? "Neo N3 Mainnet" : "Neo N3 Testnet",
+  runtimeNetwork === "mainnet" ? "Neo N3 Mainnet" : "Neo N3 Testnet",
 );
-
+const isNativeInspector = computed(() => route.name === "native-account");
+const showConnectionControls = computed(() => route.name === 'home' || route.name === 'console');
+const networkMatches = computed(() => isNativeInspector.value || matchesRequestedNetwork(route.query, runtimeNetwork));
 const navLinks = [
   { to: "/", label: "nav.home", fallback: "Home" },
   {
     to: "/console",
     label: "nav.console",
     fallback: "Console",
-    isConsole: true,
   },
-  { to: "/identity", label: "nav.identity", fallback: "Identity" },
   { to: "/native", label: "nav.native", fallback: "Native" },
   { to: "/docs", label: "nav.docs", fallback: "Docs" },
 ];
@@ -377,11 +259,6 @@ const footerColumns = [
         label: "nav.native",
         fallback: "Native Accounts",
       },
-      {
-        to: { path: "/docs", query: { doc: "transactionViewer" } },
-        label: "footer.footerTransactionViewer",
-        fallback: "Transaction Viewer",
-      },
     ],
   },
   {
@@ -394,9 +271,14 @@ const footerColumns = [
         fallback: "Documentation",
       },
       {
-        to: { path: "/docs", query: { doc: "pluginGuide" } },
-        label: "footer.footerPluginGuide",
-        fallback: "Plugin Guide",
+        to: "/docs?doc=publications",
+        label: "docs.publications",
+        fallback: "Whitepapers & slides",
+      },
+      {
+        to: { path: "/docs", query: { doc: "moduleGuide" } },
+        label: "footer.v5ModuleGuide",
+        fallback: "Module Guide",
       },
       {
         href: "https://ctrlpc.link/neo-docs",
@@ -410,7 +292,7 @@ const footerColumns = [
     titleFallback: "Community",
     links: [
       {
-        href: "https://github.com/r3e-network/neo-os-sa",
+        href: "https://github.com/r3e-network/neo-os-aa",
         label: "footer.github",
         fallback: "GitHub",
         icon: "M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z",

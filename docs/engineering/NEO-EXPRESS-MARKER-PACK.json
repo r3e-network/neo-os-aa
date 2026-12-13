@@ -1,0 +1,603 @@
+{
+  "express": "3.10.1.18+3373db93dd.local",
+  "neoAssemblySha256": "e6d51d5c2ea7ddf9287d66683d76fae58165146dea6dcc4b3a7d8a9f14fde207",
+  "hostAssemblySha256": "805a99a56338cb8ed51e2baf7b9df88b269c65b034e064cfbd5c40d380b9234e",
+  "consensusNodes": 4,
+  "networkMagic": 4167569003,
+  "genesisHash": "0x1ce9482a25ca4144e9a7d39cea1223eb4ef315b1777c61776f311adc1cdc6d80",
+  "compiler": "3.9.1+5fa9566e5165ede2165a9be1f4a0120c17602697",
+  "nefSha256": "c4ed07f51b664af4676bd3e5a1c4fdb34790cdee2fda653da8937d83569bcf13",
+  "relay": "0xd01f6a89dbd270535ee2b492515b892447d2d767",
+  "feePerByte": 1000,
+  "deployment": {
+    "txid": "0x101d1592781b08c44d822c64d8096d3439234a83b96d6a86639bf5ce9dc9d3aa",
+    "height": 6,
+    "blockTime": 1797115002695,
+    "vmState": "HALT",
+    "txBytes": 1385,
+    "networkFee": "2368520",
+    "systemFee": "1500000000",
+    "gasConsumed": "1000983562"
+  },
+  "storagePrice": 100000,
+  "rejectedShapes": 4,
+  "advance": {
+    "txid": "0x85f903d6af665c8ab70702efab72f3eed9cff53817398e7ab6a6f6b7b7bc9fb9",
+    "height": 25,
+    "blockTime": 1797115022031,
+    "vmState": "HALT",
+    "txBytes": 196,
+    "networkFee": "1179520",
+    "systemFee": "4051085",
+    "gasConsumed": "4051085",
+    "validators": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "blockHash": "0x91f8edb238946896eb9ad306597f41af9a4fa7a75c78e68e1af90af6b8106540",
+    "result": 256
+  },
+  "steps": [
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000001",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 67,
+      "plain": {
+        "txid": "0x9c452b9f735df64f4e20c3d9936ab35daf29ff44c71eaf5c988bc019d1c5e430",
+        "height": 7,
+        "blockTime": 1797115003710,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x24b42d8f80593c9f15e944c30c029f03e51fa9094f465c10c9477b65d042fed6",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x26a6a6057314f20ff56848e46d50270512789ad5702b5661ee05a773309f4a84",
+        "height": 8,
+        "blockTime": 1797115004720,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "11220886",
+        "gasConsumed": "11220886",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x2cbbbaa5f918231dc6f611d8fb3d859d1dae5cf4265deae2e8a9cef376dd2430",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000002",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 98,
+      "plain": {
+        "txid": "0xf7f3103508a9bf3e1ab5d384849093d044a0bc0641f37e8d66a8b7a584153ea9",
+        "height": 9,
+        "blockTime": 1797115005741,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xff905fc24b175df584dd065567fd4bf3cb1269fc879cde1056d3e0fb916ecbcf",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x6745a69070b851d84d7b8d6453da288634a6d9b9fa6ec5b8c9f50f52ab8f0c33",
+        "height": 10,
+        "blockTime": 1797115006764,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "9123546",
+        "gasConsumed": "9123546",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xa2bb100310296cae980d3c0d10d4995eb46201ef4b4a0721c2f9891da9497e18",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000003",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 129,
+      "plain": {
+        "txid": "0xc481a8f0b6412a93bebe6fddc10ff999cd12ebfa170f33f541fb99444c2529d9",
+        "height": 11,
+        "blockTime": 1797115007786,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x3d02cfb0259b4b76aea668e32cbf1f5e29bfe1de0710fc334329b3ee0e1f89b8",
+        "result": 1
+      },
+      "group": {
+        "txid": "0xbf66300c589daf4e043f034c9498fca199551a172ef2a6b6271bdc238ccfdd16",
+        "height": 12,
+        "blockTime": 1797115008810,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "9825075",
+        "gasConsumed": "9825075",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x98f2e118df403ef133406bd4ff5d9128915a4e8c7ecb2899be8f4735fcfcdf75",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000004",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 160,
+      "plain": {
+        "txid": "0x5317c3b589b38c9ad5ca2e9491878f47faf6938971851bf7373cfe7b0672a24b",
+        "height": 13,
+        "blockTime": 1797115009835,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x0f03b9cc2ee5644baf8afa83ddc1ce3db793a04ddfba5edd6be83e2d27f6bb3a",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x3031bc5d0dcb04c17192dd99778a53b48a7bb475cfba15e2ce6ff6ba4a581789",
+        "height": 14,
+        "blockTime": 1797115010848,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10626617",
+        "gasConsumed": "10626617",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xd470b9991956ef777930de344c9b6a894dbdcd72cbab93eaee9c98ea3fb34614",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000005",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 227,
+      "plain": {
+        "txid": "0x7e964f05b45aa5c33c45563836bcce7b47a00ab16878dec855170da196bfcadb",
+        "height": 15,
+        "blockTime": 1797115011865,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x7b98e546ba8b62e4e0854c8b901bee1fc1f9119f067eeac14851165fa30fc04f",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x760c3868265380461976aa89decca6477e00becb9bf8bc79be85053a4ce2ae82",
+        "height": 16,
+        "blockTime": 1797115012877,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "11227912",
+        "gasConsumed": "11227912",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x93d98f615f9a9d14d79c63b33faac67844d5eb23b44dda9906702c02c5fc8fab",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000003",
+      "generation": 255,
+      "accepted": 0,
+      "retained": 227,
+      "plain": {
+        "txid": "0xf87a9d3d89c74c71e3777260e5332fd5ecc0a3d814b30f03adc979f5f7f93465",
+        "height": 17,
+        "blockTime": 1797115013895,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2952912",
+        "gasConsumed": "2952912",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x964b7423e28b40012e46464dc101057b01dca6c533d0274ba5bcc8fbf1a03e4f",
+        "result": 0
+      },
+      "group": {
+        "txid": "0x358924c4bbda84335f92d30938d1f22f6dbfd47ae0620cd24e78f2dfa4e978e1",
+        "height": 18,
+        "blockTime": 1797115014908,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "3942029",
+        "gasConsumed": "3942029",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x2478fa95c3ac562b5b26c845488bf6a3388cbabf7ccb33091be86b6b5b33c733",
+        "result": 0
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000005",
+      "generation": 255,
+      "accepted": 0,
+      "retained": 227,
+      "plain": {
+        "txid": "0x1effa852ba041bd0bc2d4fb9ff8b71330e7a9587088a8e2ab35c8eb7b373d1ce",
+        "height": 19,
+        "blockTime": 1797115015924,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2952912",
+        "gasConsumed": "2952912",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x19753ce32141ad4b92bd0a0dc732e89187820cdf0151e2b03692691bcb6c8920",
+        "result": 0
+      },
+      "group": {
+        "txid": "0x10fdb29b78c8f70bcf4bcd01e6a7c7956ba5d157451992566caccd979eac803e",
+        "height": 20,
+        "blockTime": 1797115016945,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2953156",
+        "gasConsumed": "2953156",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x26810a8cad5e69bb3072b842bcbeecb516aff4502fc61c4fe594514d094a2762",
+        "result": 0
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0800000000000000000000000000000000000000000000000000000000000006",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 294,
+      "plain": {
+        "txid": "0x54521b411c0c78604a4a039fff7c206529268bb1663048452fb8f3b1953fab44",
+        "height": 21,
+        "blockTime": 1797115017965,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xfcd59808ad668a211ae48840d5db8420e57c18fbe38b939a4345db21c7596a4b",
+        "result": 1
+      },
+      "group": {
+        "txid": "0xa485e571eea8fbfc116028ee72993cdf162ed52e8f33b132bd03f33e47232569",
+        "height": 22,
+        "blockTime": 1797115018984,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "11220886",
+        "gasConsumed": "11220886",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xae75fc4a2feb7071b1a1ba9ff89883b83e66f166bd5578538a21b1e691f5be34",
+        "result": 1
+      }
+    },
+    {
+      "owner": 2,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000001",
+      "generation": 255,
+      "accepted": 1,
+      "retained": 361,
+      "plain": {
+        "txid": "0x0c1f253b7325d31f0d59333d333dab9cca4e04c7e38654f370153aea4bfd7b8a",
+        "height": 23,
+        "blockTime": 1797115020005,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10236051",
+        "gasConsumed": "10236051",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xc572d591bf2b027de8ddc7afc4f2dfdaf186411191cf763aa6555325087a4e0a",
+        "result": 1
+      },
+      "group": {
+        "txid": "0xa596af7d698a23d645570dfcbbeb0286018bf21b149ee76118a690e81fe597a5",
+        "height": 24,
+        "blockTime": 1797115021020,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "11220886",
+        "gasConsumed": "11220886",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x55c374fd86b0f46bed769549ca52263637ee2cf7fc466f4e430eb3e229d863f7",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000005",
+      "generation": 256,
+      "accepted": 1,
+      "retained": 361,
+      "plain": {
+        "txid": "0x11f05cac827263f705e9b0c5c4c0726e6f050cd8643e46656c9cc2d144fc5a32",
+        "height": 26,
+        "blockTime": 1797115023042,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "4235866",
+        "gasConsumed": "4235866",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xdd72b90cd5ec2d493b5e88b6aa864f203d2357e69b23c667bb55df3504b9fd39",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x7f0e8c69eafe1caf11a683c4a2b65515a06a34e3286130f5dfaca22973274612",
+        "height": 27,
+        "blockTime": 1797115024044,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "4236110",
+        "gasConsumed": "4236110",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x57d98b4dc9af87dce7d7424239719fcf3f0b0c5082506aab70e7561a1922ebd8",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000001",
+      "generation": 256,
+      "accepted": 1,
+      "retained": 268,
+      "plain": {
+        "txid": "0xa0ff88cdab486b22475de8e78374a7f40f31fcc00e4228adc4760ca6ee98cdaa",
+        "height": 28,
+        "blockTime": 1797115025058,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "4235866",
+        "gasConsumed": "4235866",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x5205d71520ad1b0c35553ca1fbd393ad232dc141047df79db9a19b454d5d7f40",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x08d202ee24dc3016cc776defe1e1962b928e76df7453da72574c7b2ac7c25a09",
+        "height": 29,
+        "blockTime": 1797115026073,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "6021206",
+        "gasConsumed": "6021206",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x03909b1a3d6783cf7cadd5426e6095498b00b8fd69cadbd0f06d02ff51fa75bb",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000007",
+      "generation": 256,
+      "accepted": 1,
+      "retained": 299,
+      "plain": {
+        "txid": "0x7da2335e6062fe2c448726587afe556d140bcf6dff3f19f535ea90859be4f1ba",
+        "height": 30,
+        "blockTime": 1797115027095,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "10235866",
+        "gasConsumed": "10235866",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x11784ba2be54e3f0d6ba189e8104aecdc54a189a98cf371c70c560bdb5622c39",
+        "result": 1
+      },
+      "group": {
+        "txid": "0x17356740e4538358f045cfd5810c1664aa28ab7d2e62d561e402433fed77ea0b",
+        "height": 31,
+        "blockTime": 1797115028105,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "9123361",
+        "gasConsumed": "9123361",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xbad733d111b1b9dece0fcd5424315c43cc990fc49152518512c441709561277c",
+        "result": 1
+      }
+    },
+    {
+      "owner": 1,
+      "digest": "0700000000000000000000000000000000000000000000000000000000000005",
+      "generation": 256,
+      "accepted": 0,
+      "retained": 299,
+      "plain": {
+        "txid": "0x504e07882c0e777e9575d0c746227e011273ccf059c6f945075752b525d0755d",
+        "height": 32,
+        "blockTime": 1797115029126,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2952727",
+        "gasConsumed": "2952727",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0x52ad9751717f848b8bcf8e251b96f7649e926135eb7b74300be5899581faec89",
+        "result": 0
+      },
+      "group": {
+        "txid": "0xae13d2998474dc6bd32019e739f9f79980176690ce02bd7b06e99a5a1e33e2e0",
+        "height": 33,
+        "blockTime": 1797115030141,
+        "vmState": "HALT",
+        "txBytes": 251,
+        "networkFee": "1234520",
+        "systemFee": "2952971",
+        "gasConsumed": "2952971",
+        "validators": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "blockHash": "0xe9d9dfd83592b96dae174fa6b3656986764e6332aa3297b43ec872133afe6f04",
+        "result": 0
+      }
+    }
+  ]
+}

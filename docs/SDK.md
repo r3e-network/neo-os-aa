@@ -1,279 +1,239 @@
-# SmartAccount SDK Reference
+# SmartAccount SDK
 
-Use `NativeSmartAccountClient` to connect to the native SmartAccount contract. The
-protocol is unpublished; the client admits only the
-[current parameters](proposals/smartaccount-native-profile-parameters.json). The
-SDK and wallet use the same implementation in `shared/nativeSmartAccountClient.mjs`.
-Message signatures are a module feature, specified in
-[SA-MODULE-PROTOCOL.md](SA-MODULE-PROTOCOL.md) §8.
-
-## Contents
-
-1. [SDK usage](#sdk-usage) — discovery, identity, creation, state, execution, generations, modules, actions, fees
-2. [Threshold sessions](#threshold-sessions) — threshold policy SDK and wallet sessions
+[中文](SDK.zh-CN.md) · [Index](INDEX.md) · [Normative protocol spec](../protocol/NEO_SmartAccount_Protocol.md)
 
 ## SDK usage
 
-### Discovery and activation
+### One account, one verification script
 
-`discover()` checks network magic, native contract address, name and negative ID, the manifest parameter fingerprint, method signatures and event names. The node must also report the fixed wire tag and the implementation identity `NativeSmartAccount`. A mismatch prevents use; a failed recheck clears the previously accepted profile.
+The recommended flow for new accounts needs the scheme registry at `HF_PostQuantum` and SmartAccount. A new network can set `SmartAccountEnabled` to true, activate at `SmartAccountActivationHeight` (the fork height if omitted), and leave `PostQuantumWitnessHeight` unset. Post-quantum signing then works without activating the independent 39 B witness. Existing networks must preserve activated rules and historical addresses.
 
-### Typed bytes and identity
+1. Derive the single-key `accountId` from the initial tagged key. Fix `VerificationScript = proxyScript(accountId)`. Save the original ID and receiving address.
+2. Use an opening proof (`0x01`) and call `bootstrapAccount` before the first transfer in the same transaction. Later single-key proofs use `0x00`. Nodes resolve the scheme and key on chain.
+3. Keep the same ID and script through rotation, thresholds and sessions. Supply the proof in `InvocationScript`. Replacement keys and policies never change the receiving script.
 
-Hash160 inputs are display-order hex; `nativeCodec.hashValue(hash)` converts them to wire-order
-ByteString. ByteString values are always hex, never implicit base64; use `c.stringValue(text)` for
-UTF-8. Large integers use decimal strings or BigInt. Exact Array/Struct types are preserved; Map,
-Buffer, cycles and profile-bound violations are rejected. Reads use `invokescript`, so a Struct value
-survives the RPC.
+The 39 B generic template serves the separately activated registration-free path. On import, recognize the actual script and preserve its address. A wallet cannot reinterpret it as a proxy.
 
-Identity is derived, not registered: `accountId = hash160('aa524704' || custody || salt)` with a salt
-of 1..128 bytes. The account address follows from the account id and the native contract hash, so
-the pair `(custody, salt)` re-derives the account.
+### Deriving the receiving QR code
+
+`resolveAccountIdentity` computes the ID, receiving script hash and verification script locally. Supply exactly one input. Use the original tagged key for a new single-key account or the saved original ID for an existing account.
 
 ```js
-const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });
+const first = sdk.resolveAccountIdentity({ initialPublicKey: taggedKey });
+const saved = sdk.resolveAccountIdentity({ accountId: first.accountId });
+const address = sdk.toNeoAddress(saved.receivingAddress);
 ```
 
-### Creation
+Both calls return identical 60 B `verificationScript` values. The 20 B `receivingAddress` is a wire-order script hash. Back up the original ID and address together and compare them on restore. Never derive a replacement ID from the current signer. For direct threshold creation, pass the ID from `thresholdGenesisAccountId` to the same resolver.
 
-`createAccount(Hash160 accountId, Hash160 custody, ByteArray salt, Array actions)` commits to the
-identity once. The custody address must witness the transaction; the core re-derives the id from
-`(custody, salt)` and faults on a mismatch.
+Offline computation makes no RPCs and cannot establish activation, registration or current authority. Use `prepareSingleKeyGasPayment` to check live state before signing. Conflicting inputs, a zero ID, invalid lengths and unrecognized key formats raise errors. The resolver never falls back to another address template.
 
-The `actions` array is the atomic exception to the 24-hour intent delay: the core executes it inside
-creation, so an account can start with its first validator installed. When any action is applied, the
-account must end with at least one validator module unless default operation authorization is on.
+### SDK entry points and checks
+
+Use `@r3e-network/neo-smart-account` or `@r3e-network/neo-smart-account/native` (CommonJS, ESM, and 1:1 verified TypeScript declarations). All wire hashes (`UInt160` / `UInt256`) use raw little-endian `Uint8Array`; convert at display boundaries via `fromDisplayHash160` / `toDisplayHash160` or `toNeoAddress` / `fromNeoAddress`. Counters (`epoch`, `rosterGen`, `sessionEpoch`, `guardianGen`) use `bigint`, while UInt32 parameters (`networkMagic`, `expiryBlock`, `validUntilBlock`) use `number`.
+
+Verify offline protocol vectors, real FIPS 204 ML-DSA-65 & FIPS 205 SLH-DSA-SHA2-128s signatures, `nep-pq-keystore` v1 KATs, and TypeScript declarations from the repository root:
+
+```sh
+python protocol/verify_protocol.py
+cd sdk/js && npm run build && npm test && npm run types:check && npm run test:package
+```
+
+Core helpers exported by `sdk/js`:
+- **Track A (Native Unified PQ Witness):** `createSchemeRegistry`, `pushSchemeId`, `computeCommitment`, `nativeUnifiedScript`, `nativeUnifiedAddress`, `nativeUnifiedInvocation`, `parseNativeUnifiedInvocation`, `nativeDigest`, `nativeMessageDigest`, `verifyNativeOffchainMessage`, `estimateUnifiedWitnessFee`, `CRYPTOLIB_HASH`, `verifyByKeyHashScript`, `buildLegacyAccountMigrationScript`.
+- **Track B (SmartAccount Digests, Proofs & NeoVM Script Builders):** `keyHash`, `accountIdFromKeyHash`, `thresholdGenesisHash`, `thresholdGenesisAccountId`, `proxyScript`, `proxyAddress`, `bootstrapPrefixScript`, `contractCallScript`, `batchContractCallsScript`, `registerKeyScript`, `rotateCustodyScript`, `proposeThresholdScript`, `applyThresholdScript`, `cancelThresholdScript`, `grantSessionKeyScript`, `revokeSessionKeyScript`, `revokeAllSessionsScript`, `setGuardiansScript`, `initiateRecoveryScript`, `cancelRecoveryScript`, `finalizeRecoveryScript` (all 8 `DsaAdmin` builders default `authProof` / `oldAuth` to empty `Uint8Array(0)` for Witness-First direct entry-frame self-auth and accept master tags `0x00`/`0x02`/`0x04`), `txDigest`, `messageDigest`, `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `initiateRecoveryDigest`, `cancelRecoveryDigest`, `buildSessionSigner`, `validateSessionSignerScope`, `buildSponsoredSigners`, `buildSingleProof`, `buildBootstrapProof`, `buildThresholdProof`, `buildSessionProof`, `buildThresholdBootstrapProof`, `smartAccountInvocation`, `parseSmartAccountInvocation`, `normalizeLowSEcdsa`, `pushInt`, `estimateRegisterKeyFee`, `estimateProxyWitnessFee`, `estimateTimelockWindow`, `checkRosterExpressibility`, and proof parsers including `parseThresholdBootstrapProof` (with automatic Node 24+ built-in `node:crypto` fallback for ML-DSA-65 and SLH-DSA-SHA2-128s verification).
+- **Post-Quantum Keystore, Interop Drills & Hardware Signer (`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`):** `mnemonicToRootSeed` (strict 2,048-word BIP-39 & SHA-256 checksum validation), `entropyToMnemonic`, `assessMnemonicEntropy`, `derivePqSeedXi`, `expandSlhDsa128sSeed`, `encryptPqKeystore`, `decryptPqKeystore`, `createRefPqKeystore`, `createWatchOnlyPqKeystore`, `validateKeystoreHeader`, `verifyKeystoreAddressBinding`, `validateNep6PqAccountEntry`, `assertNotNep2ForPq`, `canonicalizeJcs`, `checkPqQuorumCompleteness`, `createPostRotationBackupRecord`, `verifySpareDeviceRebinding` (Drill 3), `buildOffchainLoginChallenge`, `verifyOffchainLogin` (Drill 1), `quoteRegisterKeyFee`, `validateHardwareSignerCapability`, `assertHardwareSigningPreflight`, `buildClearSigningPacket`, `encodeHardwareFrames`, `decodeHardwareFrames`, `createHardwareFrameReassembler`, and `verifyHardwareFirmwareManifest`.
+
+Remember: SDK offline verification and isolated RPC checks do not authorize public-network broadcasts without external hardfork activation and fee simulation. See [operations](OPERATIONS.md) and [SA-NATIVE-OPEN-BOUNDARIES.json](SA-NATIVE-OPEN-BOUNDARIES.json).
+
+### Estimate first grants and revocation
+
+Use the verified network's active scheme and current `storagePrice` in datoshi per byte. The example uses a test price for two distinct ML-DSA-65 keys on one account.
 
 ```js
-const create = {
-  custodyAddress: custodyWallet.account,
-  salt: randomBytesHex,
-};
-const plan = client.buildCreateAccountScript(create);
-const limits = {maxSystemFee:'1000000000', maxNetworkFee:'300000000', maxTotalFee:'1300000000'};
-const tx = await client.prepareTransaction(plan, {
-  feePayer: payerWallet,
-  recipe: { method: 'buildCreateAccountScript', input: create },
-  ...limits,
+const { estimateSessionStorage } = require('@r3e-network/neo-smart-account');
+const costs = estimateSessionStorage(4, 100000n, { count: 2 });
+costs.grant.feeDatoshi       // 421000000n
+costs.revokeEach.feeDatoshi  // 1400000n extra for both
+costs.revokeAll.feeDatoshi   // 1700000n extra for one account-wide update
+costs.revokeEach.retainedBytes // 4144n
+costs.revokeAll.retainedBytes  // 4210n
+```
+
+The default is one unregistered key. Use `registered: true` if all keys already exist in the global registry. Pass `schemes` for an extended registry. Each account slot must be new. A null session lookup does not establish this. Compare the two revocation paths separately. Revoking all affects every session on the account. Bytes are logical growth since before the grants. Fees omit execution and network charges.
+
+### Estimate a grant after a generation change
+
+For registered keys with confirmed older records, `estimateSessionStorage(4, 100000n, { registered: true, priorSlot: 'staleRevocation' })` estimates 4000000n datoshi and 33 B of growth. Set `priorSlot: 'staleSession'` for an older full record. The grant then costs 1500000n datoshi with zero growth. Individual revocation afterwards gives `retainedBytes: -33n` relative to the starting size. Shrinking the record gives no refund.
+
+The default `'empty'` models first grants. Unknown values and prior records with unregistered keys are rejected. All keys in a batch must have the same starting state. Expiration, individual revocation or a null lookup alone cannot establish eligibility for a new grant.
+
+### Key storage and opening fees
+
+Call `chain.quoteRegisterKeyFee(4, publicKey)` with the raw ML-DSA-65 public key, excluding the scheme tag. With `batchSigningReads`, one read-only invocation obtains the live price and status from `getProtocolInfo` and looks up the 32 B commitment with `getKey`. Only the commitment goes into the request. This takes one RPC for a known descriptor. An unknown extension scheme needs an extra `getSchemeInfo` call the first time on this connection. Each quote still reads the live status and price. Gateways without batching still use two calls. A failed or inconsistent batch stops the quote without a fallback read.
+
+At 100,000 datoshi per byte, a new 1,990 B row costs 199,000,000 datoshi. An existing matching row returns `alreadyRegistered: true` and zero additional key storage. Omit the public key for a new-row estimate without checking registration. Opening control and index writes, execution and network fees are separate. Do not add storage again if the transaction estimate already includes it.
+
+### Fetch signing state in one read
+
+Enable `batchSigningReads` once when connecting to a trusted node that exposes `invokescript`. The same account supports opening, later payments and key rotation. The option defaults to false for gateways restricted to individual calls.
+
+```js
+const chain = await sdk.discoverAccount(rpc, trust, { batchSigningReads: true })
+const plan = await sdk.prepareSingleKeyGasPayment(chain, { accountId, recipient, amount })
+```
+
+For either transport, `plan.height` is the ledger index observed during single-key planning. A wallet can use it as the base for `ValidUntilBlock` within the network limit. Refresh a stale plan before signing. For an existing single-key account the plan returns the original address, current signing scheme and transaction script. One read-only execution reads `Ledger.currentIndex`, `getProtocolInfo`, `getAccountAddress` and `getAccount`. For an existing Mode 0 account it takes the custody hash from that result and calls `getKey`. Witnesses and signing domains stay unchanged.
+
+Opening preparation uses one RPC instead of four and subsequent single-key plans use one instead of five. Opening confirmation still needs the transaction log separately. Counts assume baseline schemes after discovery, excluding quotes, broadcast and additional descriptor lookups. A failed read stops planning. Each plan refreshes state, which can still change before inclusion. Check the receipt. See [reproduction](../tests/localchain/README.md).
+
+### Single-key opening and later payments
+
+SmartAccount manages and verifies new accounts that need key rotation. The first `0x01` witness supplies the scheme, public key and signature. The entry call to `bootstrapAccount` registers the key. Later single-key witnesses push only `0x00 || rawSig`. Nodes resolve the scheme and public key from current account state and the contract registry. For ML-DSA-65 the invocation shrinks from 5,266 B to 3,313 B. Ordinary stateless accounts keep their separate 39-byte verification script.
+
+The two calls represent separate transactions, before and after confirmation. Use `encodeTaggedPublicKey` for `initialPublicKey`. Save the opening plan’s `accountId` and `receivingAddress`. Select the signer using the returned `schemeId` and `taggedPublicKey`. Finalize the transaction with the planned `script`, proxy signer, scopes and fees before passing its raw 32-byte hash. Inconsistent state, invalid signatures and threshold mode stop this flow. The API does not broadcast.
+
+```js
+const opening = await sdk.prepareSingleKeyTransaction(chain, { initialPublicKey })
+const payment = await sdk.prepareSingleKeyTransaction(chain, { accountId, script })
+const feeInvocation = payment.buildNetworkFeeInvocation()
+const digest = payment.signingDigest(rawTxHash)
+const invocation = payment.buildInvocation(rawTxHash, await signer.sign(digest))
+```
+
+To open and pay together, pass the first payment script as `script` in the opening plan. For GAS transfers append `ASSERT` to require a successful transfer. Check both the opening receipt and the GAS `Transfer` event before marking the payment complete. Omit `script` to open separately. Do not resubmit the same payment after a combined opening.
+
+Use `plan.buildNetworkFeeInvocation()` with `plan.verificationScript` on a disposable draft for `calculatenetworkfee`. It creates a fresh invocation with an all-zero signature of the correct size, including the tagged key only at opening. An ML-DSA-65 opening exposes the public key to that RPC. Use a trusted endpoint. Never broadcast the draft. Set the system fee independently, apply the network quote, then sign the final transaction and call `buildInvocation`. The local Neo Express calibration is specific to its test workflows.
+
+After inclusion, use `await chain.confirmSingleKeyOpening(rawOpeningHash, initialPublicKey)` for the default opening without a subsequent authority change. Pass the 32-byte transaction hash in wire order and the original tagged public key. The result contains `accountId`, `receivingAddress`, `keyHash`, `schemeId`, `epoch: 1n` and `rosterGen: 0n`. Save the network, ID and address together.
+
+This optional read requires a trusted RPC endpoint supporting [getapplicationlog](https://docs.neo.org/docs/n3/reference/rpc/getapplicationlog.html). Check the transaction ID, Application HALT and a unique matching SmartAccount `AccountCreated` event before reading the current proxy, registered key and authority. Unavailable logs, inconsistent state or changed custody stop confirmation. Refresh state before retrying. Do not reopen. This checks account creation only. Check the result of any trailing calls separately. The optional same-transaction rotation has its own epoch 2 checks.
+
+### Compare single-key witnesses
+
+Use `measureSingleKeyWitnesses(schemeId, { schemes })` to size one signer before requesting a signature. The registry is optional. This is local arithmetic on a descriptor with known lengths. It uses constant space even for large keys. It accepts no keys and makes no RPC calls.
+
+```js
+const sizes = sdk.measureSingleKeyWitnesses(4)
+sizes.native       // { invocationBytes: 5268, verificationBytes: 39, witnessBytes: 5311 }
+sizes.opening      // { invocationBytes: 5266, verificationBytes: 60, witnessBytes: 5330 }
+sizes.payment      // { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 }
+sizes.registrationBytes // 1990
+```
+
+Each witness includes both script length prefixes. It excludes the transaction’s witness count, application script (including the opening call), other signers and fees. The first row describes the generic native witness, not a legacy CheckSig account. The last two rows use the same SmartAccount address. A later payment omits the registered algorithm and public key, saving 1,953 B relative to opening. A new key row costs 1,990 storage bytes. Use `estimateRegisterKeyFee` with the verified storage price for that row alone.
+
+Unknown or unsized schemes throw. A path exceeding the invocation limit returns `null` for that row only. A size does not imply that the scheme or either account type is enabled. Check the respective activation heights and live scheme status separately. The API is additive and requires no state or wire migration.
+
+### Who selects the opening parameters?
+
+The user keeps the original SmartAccount selected. The wallet saves the network, original `accountId` and receiving address. Check the address and state with a trusted node. Use `initialPublicKey` only for a known new identity with confirmed absence and no pending opening. Use the original `accountId` for registered single-key custody. These inputs select transaction stages within one account. Use the threshold flow for a roster. Stop on lookup failure, inconsistent identity or an unresolved prior opening.
+
+The SDK prepares plans and checks results. The wallet decides whether to permit opening, displays fees, obtains consent, signs and broadcasts.
+
+### Pay GAS from a single-key account
+
+The wallet can always supply `accountId`. For a locally new identity with no unresolved opening, explicitly permit opening with the payment by passing the original tagged public key as `openIfMissing`. The SDK checks that it derives the supplied ID and selects the path from the same signing-state read. Only `exists === false` permits opening. Once registered, only live single-key custody selects the signer, including after an algorithm change. Stop on threshold mode, mismatched identity, unknown state or RPC failure. Omit this permission for confirmed accounts or unresolved prior openings.
+
+Both explicit inputs still work. Use only `accountId` to require an existing account or only `initialPublicKey` to require a new one. Never combine `initialPublicKey` with either other field. Supply the recipient's nonzero 20-byte script hash in wire order and a positive bigint amount in datoshi. The helper derives the sender from the proxy, rejects self-payment and custom scripts, and builds a GAS `transfer` with null data and `ASSERT`. Use `prepareSingleKeyTransaction` for other scripts.
+
+```js
+const request = { accountId, recipient, amount: 100_000_000n }
+if (mayOpenNewAccount) request.openIfMissing = initialPublicKey
+const plan = await sdk.prepareSingleKeyGasPayment(chain, request)
+const payment = plan.getPaymentIntent()
+const budget = plan.checkBudget({ balance, systemFee, networkFee, maxFee })
+```
+
+The plan reports `opensAccount`. Display any registration fee and total fees and obtain consent before signing. Save the copy from `getPaymentIntent` with the signed transaction hash. It contains `initialPublicKey` for a combined opening or `accountId` for a later payment, along with the transfer fields. Receipt confirmation accepts only these resolved inputs. A request still containing `openIfMissing` is rejected. No new wire field, RPC or backup migration is required.
+
+After querying the network fee and before signing, call `checkBudget` for a payment funded by the proxy itself. All four inputs are bigint datoshi. Supply the current balance, positive system and network fees and an explicit ceiling on their sum. The helper checks signed 64-bit fee bounds and rejects excess fees or insufficient funds. For 200,000,000 available, 10,000,000 system fee, 12,000,000 network fee and a 25,000,000 ceiling, the example returns `{ totalFee: 22000000n, totalDebit: 122000000n, remaining: 78000000n }`. These are arithmetic examples. Use live values and sign exactly the reviewed transaction. The helper neither reserves funds nor broadcasts.
+
+After inclusion call `await chain.confirmGasPayment(rawTxHash, payment)` on the trusted RPC. It reads one application log and returns `{ sender, recipient, amount, opening }`. It requires HALT and one outgoing native GAS transfer from this proxy to the expected recipient for the exact amount. For a combined opening it also checks the creation event and current opening authority as above. For a later payment `opening` is null and confirmation only reports the historical transfer. A missing log, unexpected event or later change of opening authority requires reconciliation before any retry. This helper does not establish finality or account for other balance changes.
+
+### Use a registration result when rotating or granting a session
+
+`keyFromRegistration(schemeId, publicKey, options?)` snapshots a registration call as a script argument. Pass it as argument three of `rotateCustodyScript` or argument two of `grantSessionKeyScript`. Use the shorter 32-byte hash directly for an existing registration. To register and consume a key in one transaction, use the result of `registerKey` as the packed argument. This saves 35 bytes per call over dropping the result and pushing the same hash. Scope, signature requirements and storage stay unchanged.
+
+```js
+const key = sdk.keyFromRegistration(4, publicKey)
+const script = sdk.grantSessionKeyScript(accountId, key,
+  sdk.SESSION_SCOPE_DIRECT_CONTRACT, target, validUntilBlock, maxFeePerTx, expiryBlock)
+```
+
+Construction performs no write. A wrong key length or mismatched rotation scheme throws. Check the target, fees, deadlines and active scheme before signing. Keep using `sdk.keyHash(4, publicKey)` in acceptance or detached administrative digests and sign the final transaction script. Review each grant in a batch and the overall budget. All changes commit or roll back together. Failed transactions can still incur fees. Existing byte arguments retain their encoding. Upgrade the SDK without a node migration. If a signing device cannot display this composition, use the original encoding and sign again.
+
+### Threshold and recovery windows
+
+Pass the confirmed height and the two inclusive heights from the pending record to `timelockStatus(height, { readyHeight, endHeight, stale })`. Do not recompute an old deadline from today's block interval. Check the epoch and roster generation for a threshold proposal. Check the epoch, guardian generation and configured guardians for recovery. The boolean `stale` defaults to false. Without a generation check, interpret the result only as timing.
+
+`ready` and `expired` refer to the confirmed block. `nextBlockInWindow` describes the next block. For a window from 100 through 120, a confirmed height of 99 gives `ready=false` and `nextBlockInWindow=true`. At 120 the reverse holds. Stale records have all three flags false. `blocksUntilReady` and `blocksRemaining` are nonnegative distances from the confirmed height. Invalid UInt32 heights, reversed windows and invalid flags throw. This local calculation makes no RPC calls, cannot establish full eligibility and requires no migration.
+
+Use `remainingWindowBlocks` to count future **candidate blocks**. For a current record it is the smaller of `blocksRemaining` and the inclusive width `endHeight - readyHeight + 1`. For a stale record the count is zero. At height 98 the window [100, 120] ends in 22 blocks but only 21 future blocks fall inside it. At 119 only one candidate remains. At 120 the last block has already been confirmed. Use the original endpoints and the height from the same read. This additive SDK field changes neither consensus nor the three status flags. Clients that compare complete objects should update their expected shape.
+
+## Locate an account from its original mnemonic
+
+The optional `neo-sa-origin/v1` profile separates registration from daily signing. Supply a local synchronous ML-DSA-65 public key derivation function. The daily public key carries its own scheme tag. Finding an identity permits display only. Confirm the current authority before signing.
+
+```js
+const identity = sdk.deriveAccountIdentity(rootSeed, publicKeyFromSeed, 0)
+const dailyKey = sdk.encodeTaggedPublicKey(schemeId, dailyPublicKey)
+const plan = await sdk.prepareIdentityActivation(chain, identity.taggedPublicKey, dailyKey, expiryBlock)
+const script = plan.buildScript(await dailySigner.sign(plan.rotationDigest))
+```
+
+```js
+const accounts = await sdk.findAccountIdentities(chain, rootSeed, publicKeyFromSeed)
+const binding = await sdk.verifySpareDeviceRebinding(chain, { accountId, taggedPublicKey: dailyKey })
+```
+
+## Rotation and discovery flow
+
+Read [PACKAGING.md](../sdk/js/PACKAGING.md) before integrating.
+
+- **Discovery (`discoverAccount`):** Checks `getversion`, `getblockhash(0)`, `getcontractstate` against `assertManifest` (23 methods / 13 events, `abiVersion = 1`, `profileParameterDigest = 66d442ce...`), and the 10-element `getProtocolInfo()` tuple. Its `schemeStatuses` list has 7 to 255 entries. Refresh `storagePrice` for each quote. If the call is unavailable or a gateway reports `activationHeight = -1`, pause SmartAccount operations and check Track A independently.
+- **Account lookup** uses `discoverScheme`, `hydrateActiveSchemes` and `resolveAccountIdFromReceivingAddress` over `0x11`. The client supports single-call 10-element `getAccount(accountId)`, SHA-256-reverified `getKey(keyHash)`, `getSchemeInfo(schemeId)` (fail-closed `Unknown` / `isPostQuantum = false` for unverified `> 7` entries), `getSessionKey(accountId, sessionKeyHash)`, `getTxSessionKey(accountId)`, `getRecovery(accountId)`, `verifyMessage(accountId, appDomain, payloadHash, proof)`, `verifyByKeyHash(messageHash, keyHash, signature)`, and live-refreshed `getAccountWithPqStatus(accountId)` (incl. `hybridCoAuth` & 5-level `pqSecurityLevel`).
+- **Custody Rotation (`rotateDigest` + `rotateCustodyScript`):** Derive the 32-byte `rotateDigest(...)` (`DsaAdmin` tag `0x01`), either submit empty `oldAuth` (`Uint8Array(0)`) for Witness-First direct entry-frame self-auth (`Transaction` entry signature already checked live) or supply an incumbent signature (`0x00` in Mode 0 or `0x02` quorum in Mode 1, canonicalizing ECDSA signatures via `normalizeLowSEcdsa` if needed), have the newly registered Active key sign it, verify proofs locally via `verifySignature`, and build the NeoVM `Transaction.Script` via `rotateCustodyScript(...)`. Receiving address (`proxyAddress`) remains unchanged.
+- **Off-Chain Login Pinning (`verifyOffchainLogin`):** Enforces `expectedEpoch` and `expectedRosterGen` (and optional `expectedNetworkMagic`) fail-closed unless `allowUnpinnedAuthority: true` is explicitly set.
+- **Built-in M-of-N Threshold & Multi-Witness Fee Estimation (`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`):** `proposeThresholdScript` and `setGuardiansScript` automatically sort member `keyHash` arrays into strict ascending wire order. Use `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)` (`40,320` 15 s floor -> `201,600` on 3 s MainNet) and `estimateTransactionVerificationFee(...)` against the shared `150,000,000` datoshi ceiling before invoking permissionless `applyThresholdScript(accountId)` inside `[readyHeight, endHeight]`.
+
+### First use of an unfamiliar scheme
+
+Within one `discoverAccount` instance, `discoverScheme`, `hydrateActiveSchemes` and automatic key decoding share an outstanding descriptor lookup for the same ID. Ten concurrent keys of one unfamiliar scheme still need ten individual `getKey` checks, but share one in-flight `getSchemeInfo` request. Other connections and IDs remain independent. Errors and empty results can be retried. Direct `getSchemeInfo` and `getProtocolInfo` calls always read live data. A descriptor only describes the encoding. Check the scheme status at the target height and the local verifier separately. No node or backup migration is required.
+
+## Post-quantum keystore & script builders
+
+The SDK implements [nep-pq-keystore.md](../protocol/neps/nep-pq-keystore.md) and [nep-smartaccount-client-interop.md](../protocol/neps/nep-smartaccount-client-interop.md) in memory without touching filesystem storage or network sockets:
+
+```js
+import {
+  ARGON2ID_PROFILES,
+  mnemonicToRootSeed,
+  derivePqSeedXi,
+  encryptPqKeystore,
+  decryptPqKeystore,
+  createPostRotationBackupRecord,
+} from '@r3e-network/neo-smart-account';
+
+const rootSeed = mnemonicToRootSeed(mnemonic24Words);
+const xi04 = derivePqSeedXi(rootSeed, 4, 0, 0); // 32 B ML-DSA-65 seed (never stored in NEP-2)
+const record = await encryptPqKeystore({
+  schemeId: 4,
+  mode: 'seed',
+  secretBytes: xi04,
+  password: userPassphrase,
+  params: ARGON2ID_PROFILES.mobile,
+  addressHint: receivingN3Address,
+  meta: { publicKey: pkLowerHex, keyHash: khLowerHex, accountId: accountIdDisplayHex },
 });
-const signed = await client.signTransaction(tx);
-await client.preflightTransaction(signed);
-await client.broadcastTransaction(signed);
-```
-
-`prepareTransaction` rebuilds the plan from the review `recipe` and refuses a plan whose bytes the
-rebuild does not reproduce, so an archived review stays checkable. It resolves the fee payer to scope
-`None` and every `authorizers` entry to a witness scoped to exactly the core hash. The account proxy
-cannot be the fee payer, and it cannot also be listed as an authorizer. Fee caps are mandatory. A
-wallet explicitly selected in several roles is encoded once with only its derived scopes; standard
-wallet multisignatures count public keys inside one wallet witness and are distinct from a threshold
-policy over modules.
-
-Wait for a confirmed receipt and read `getAccount` against the independently derived identity. Persist
-the salt: recovery does not replace the identity. Submission returns `{submitted:true,confirmed:false}`;
-`getTransactionReceipt(signed)` verifies the persisted raw bytes and returns Application results. An
-unknown or pending transaction can produce an RPC error — poll the same txid with bounded retries and
-never silently sign a replacement.
-
-### Account state
-
-`getAccount(accountId)` returns `null` for an unknown account. A registered account is Active or Frozen. The core answers nine fields: existence, status, custody, authority epoch, configuration nonce, the two built-in authorization flags, the required validator id and the control revision; the client adds the derived `accountId` and `accountAddress`. The core keeps no recovery record: read the installed recovery seat for a pending request. Registration starts at authority epoch 1 and configuration nonce 0.
-
-### Execution
-
-`buildExecutionScript({accountId, operation})` emits one `executeUserOp(accountId, op)` call. There is no
-batch entry, and a passed `operations` array is rejected. An operation is the 13-field array: version,
-target, method, args, nonce, nonce subkey, deadline, validator id, credential generation, authority
-epoch, configuration nonce, signature and hook proofs.
-
-`deriveNonceRouting(accountId, routing)` computes a channel locally. `getNonce` reads its packed nonce;
-`getNonceSequence` reads the channel cursor. For signing, compute `operationDigest` locally with the
-signature empty. The core's `getOperationDigest` query requires a nonempty signature field and hashes
-the operation with that field cleared; it does not validate the signature. Use `validateUserOp` to
-preview the signed operation without consuming the nonce. Applications checking a message signature
-call `client.verifyMessage({ ... })`: the client resolves the installed message-capable validator module
-and calls that module's `isValidSignature` entry with the calling application as `originalSender`. Message
-verification never routes through the native core.
-
-`getNonce` takes `{validatorId, nonceSubkey}`. Also supply both `credentialGeneration` and
-`authorityEpoch` to verify the returned channel against the local derivation, or omit both to use the
-core's result. `resolveCredentialGeneration` returns 1 for registered custody, the instance generation
-for an installed validator, or the current generation for an active threshold policy.
-
-```js
-const plan = client.buildExecutionScript({ accountId: state.accountId, operation });
-```
-
-The proxy witness is synthesized by the SDK: the proxy signer's scope is `WitnessRules` with exactly one
-rule, `Allow` on `CalledByContract(core)`, and its witness is an empty invocation plus the canonical
-verification script. That script carries no secret; the chain accepts it only because it calls
-`core.verify(accountId)`, which under the Verification trigger checks admission only: the proxy is the
-caller and not the payer, the account is Active, the transaction script is exactly one
-`executeUserOp` call for that account (recognised by a fixed-tail byte comparison and literal
-decoding; no script is executed), and the deadline, authority epoch, configuration nonce and nonce
-are current. No signature is checked there. The operation's own 13-field target is authorized once,
-inside `executeUserOp`, by the validator or built-in signature, never by a witness scope. An invalid
-signature therefore passes the witness check and FAULTs the transaction without a state change, and
-the fee is burned: simulate before sending. Custody and recovery witnesses are recognized by
-`Runtime.CheckWitness` inside the core, so they are scoped (`CustomContracts`) to exactly the core hash;
-a fee payer that is no authority signs with scope `None`. Payer-only payment never grants account
-authority.
-
-`validateNativeInvocationResult` checks execution evidence before signing and again on the exact
-signed transaction. A single operation must return exactly one well-formed serializable VM item; there is no
-batch result array. A method named `transfer` must return
-strictly Boolean `true`; absent, truncated, mistyped, false or non-Boolean transfer results cannot
-authorize submission. Other target methods keep their native return semantics, including Boolean
-`false` and Null. Lifecycle calls may legitimately return an empty stack, but a missing or malformed
-stack is rejected. Faulted simulations stay available for diagnosis and never supply a fee approval.
-
-### Credential generations
-
-Built-in custody operations use credential generation 1. Installed validators use the generation returned by `getModule`; a threshold member uses its own module generation, the value `resolveCredentialGeneration` returns. The nonce channel binds the route, generation and authority epoch.
-
-### Modules
-
-A basic account needs no modules. For an optional feature, look up its [named profile](proposals/nep-smartaccount-module-profiles.mediawiki) for installation data and authority. Registration accepts up to 16 install actions. For an existing active account, the public installation call reads the profile from the module contract:
-
-```js
-const install = client.buildAccountActionScript({
-  method: 'installModule',
-  accountId: state.accountId,
-  args: [moduleTypeCode, moduleContractHash, initData],
+const unlocked = await decryptPqKeystore(record, userPassphrase);
+const identityBackup = createPostRotationBackupRecord({
+  accountId: accountIdDisplayHex,
+  receivingAddress: receivingN3Address,
+  schemeId: 4,
+  keyHash: khLowerHex,
+  networkMagic: 860833102,
+  epoch: 1n,
 });
+void [unlocked, identityBackup];
 ```
-
-Choose validator (1), hook (4) or recovery (5). A successful install returns a positive instance ID. Remove an enabled named module with `removeModule(accountId, moduleId, [])`; the instance ID identifies what to remove. Registration and batch installation actions additionally bind the expected profile digest. Direct module administration (install, remove, configure, built-in authorization, required validator) reaches the core only from the account's code-bound governance instance after its delay; custody alone is refused with `SA_UNAUTHORIZED`. Freeze and credential revocation are the immediate paths: freeze takes the custody witness, and revocation takes the custody witness or the governance instance.
-
-`getModules(accountId, 'recovery', {cursor, limit})` pages recovery seats; use `'validator'` or `'hook'` for the other roles. Read one descriptor with `getModule(accountId, moduleId)`. The core runs the installed hook sequence; the hook orchestrator can confirm that sequence and request credential revocation. Revocation changes the credential generation while retaining the instance. Uninstalling and installing again allocates a new ID.
-
-### Account actions
-
-Custody can always freeze an active account. Only the account's code-bound governance instance can unfreeze it: the standard GovernanceModule submits the thaw after its 24-hour delay and 7-day confirmation window, and a direct custody thaw fails with `SA_UNAUTHORIZED`. Freeze and thaw both advance the authority epoch, the configuration nonce and the control revision. The installed recovery seat is unaffected; a request tied to an earlier epoch becomes stale.
-
-Use `client.buildGovernanceModulePlan({ accountId, action, intentId })` to prepare a thaw through the installed governance module. `action: 'unfreezeAccount'` proposes the single-action intent; the module answers the intent id, so the proposal's simulation must return a positive integer. `action: 'confirmConfiguration'` with that `intentId` confirms it, and the SDK builds it only while the intent is mature, inside its 7-day window and recorded under the current authority epoch and configuration nonce. Both plans target the module and name custody as the only witness: pass the plan to `prepareTransaction` with `{ method: 'buildGovernanceModulePlan', input }` as the recipe and custody as an `authorizers` entry, and the custody witness is scoped to the module. `getGovernanceSeat(accountId)` publishes the module, its delay and the pending intents with their `kind` (`configure` or `unfreeze`).
-
-Use `client.buildRecoveryModulePlan({ accountId, action, authority, newCustody })` to prepare a request, cancellation or execution through the installed recovery seat. A nonzero replacement custodian must consent. The plan carries the seat's policy snapshot and
-pending request for review; the module entry takes the account id alone and reads its own record. The SDK
-refuses execution while the authority epoch or the configuration nonce recorded at the start no longer
-match the account, and before the maturity time. Only the seat can land the native reset. See the [recovery profile](proposals/nep-smartaccount-module-profiles.mediawiki#RecoveryModule) and its [contract methods](proposals/smartaccount-module-abis.md#recoverymodule).
-
-### Fees and final preflight
-
-Fees from RPC must be canonical nonnegative Int64 decimal strings; malformed values are rejected before
-signing. The native contract has no per-call budget, no aggregate limit and no minimum admission fee: the
-declared `SystemFee` is the transaction's only gas limit and the node burns all of it. `prepareTransaction`
-therefore simulates the built transaction and declares exactly the gas it consumed (`gasconsumed`) as the
-`SystemFee`, with no budget-derived minimum and no margin. An explicit `systemFee` is a declaration like any
-other: it must cover the consumed gas and stay within the approved cap. `calculatenetworkfee` accounts for
-the complete witness shape and is repeated on the final signed witnesses.
-
-`preflightTransaction` calls `invoketransaction(base64RawTx)` and requires a matching hash and network,
-the snapshot identity, Verification Succeed, Application HALT, `relayed:false`,
-`mempoolChecked:false`, and a `gasconsumed` that the signed SystemFee covers. It also requires the
-RPC's `simulation` declaration: `mode:'single-transaction-next-block'`,
-`height:snapshot.height+1`, a canonical UInt64 decimal-string `timestamp`, UInt8 `primaryIndex`,
-`view:0`, `transactionCount:1`, `onPersist:'HALT'` and a canonical UInt160 `nextConsensus`. That
-confirms native fee processing ran before Application in a disposable single-transaction next-block
-context; it does not predict other transactions, the next primary or timestamp, or mempool
-acceptance. Broadcast repeats preflight on identical signed bytes.
-
-A committed FAULT still charges the fee payer. Once `sendrawtransaction` was attempted, its outcome is
-retained; errors carry the txid and `submissionAttempted`, so resolve a timeout by querying that txid.
-Do not increase fees or re-sign after a refusal on your own initiative.
-
-### Chain time
-
-Deadlines and delays use chain milliseconds, not the client clock. Standard witness Verification reads
-the snapshot's persisted block time; Application reads the executing block time. Equality at the
-deadline is valid, but the next block may already be too late. Final preflight uses its declared
-hypothetical timestamp, so check the persisted result even after a successful replay. Configuration
-and recovery maturity are inclusive.
-
-### Artifacts and browser boundary
-
-`client.exportSignedTransaction(signed)` produces a versioned public artifact with the exact signed
-bytes, transaction fields, profile and witnesses. A browser can import it for the same reviewed plan,
-validate wallet signatures and fee ceilings, run complete signed preflight, and explicitly send those
-bytes. Import does not grant the workspace access to signing keys.
-
-The default RPC transport preserves a JSON-RPC error's numeric `code` and structured `data`; signed
-preflight errors retain the original `cause`, and broadcast adds the immutable `txid`.
-
-### Evidence and boundaries
-
-Native tests cover wire vectors, epochs and counter maxima, exact operation encodings, strict types, hostile
-RPC responses, nonce routing, the simulated system fee, real P-256 transaction signatures and preflight
-rejection. `npm run test:package` installs a real tarball outside the repo and checks CJS/ESM/types.
-
-The local native VM suite exercises the compiled core with its standard modules. See the [native build instructions](../contracts/native/README.md). Public activation is a separate gate.
-
-Protocol requirements and remaining activation gates are mapped in the
-[issue 242 conformance review](proposals/SMARTACCOUNT-ISSUE-242-CONFORMANCE.md).
-
-## Threshold sessions
-
-The core has no MultiSig root and no verifier children. A threshold is a policy over installed validator
-modules: members are module ids of one account, each member owns its credential generation, and the
-operation carries one assembled signature field. `shared/multiSigCore.mjs` is the single
-implementation; the JS SDK (`createThresholdClient`) and the frontend (`createThresholdSession`)
-only bind it to a client and an RPC.
-
-1. Members come from the core. `prepareMembers` reads every member's module descriptor — installed,
-   `thresholdMemberEligible`, and its current `credentialGeneration` — and returns the §5 member
-   digest each member must sign. A generation the caller supplies is never trusted: a stale one
-   yields a digest the core rejects as `SA_CREDENTIAL_STALE`.
-2. Assembly is explicit. `assembleSignature({ members })` serializes `[moduleId, 64-byte signature]`
-   pairs, and `assembleOperationSignature({ operationDigest, members })` returns
-   `{ signatureHex, members }`, where `signatureHex` is field 11 of the 13-field operation.
-3. Install the standard recovery seat and configure its authority before enrollment. Submit `[7, 0, threshold, memberIds, true]` last in the governance proposal and confirm after 24 hours. All spending then requires the selected policy. Changing members or restoring basic transfers requires the preset delayed recovery.
-
-```js
-const { createThresholdClient } = require('@r3e-network/neo-smart-account');
-
-const threshold = createThresholdClient({ client });
-const prepared = await threshold.prepareMembers({
-  accountId,
-  operationDigest,
-  memberIds: [1, 2, 3],
-});
-// Each member signs prepared[i].digest with its own validator key.
-const signatureHex = threshold.assembleSignature({
-  members: [{ moduleId: 1, signature: firstSignature }, { moduleId: 2, signature: secondSignature }, { moduleId: 3, signature: '' }],
-});
-```
-
-The frontend session (`frontend/src/features/operations/multiSig.js`) reads through one core of the
-caller's choice, so a session cannot mix values from two networks:
-
-```js
-import { createThresholdSession } from './features/operations/multiSig.js';
-
-const session = createThresholdSession({ rpcUrl });
-const prepared = await session.prepareMembers({
-  networkMagic,
-  coreContractHash,
-  accountId,
-  operation,
-  memberModuleIds: [1, 2],
-});
-// `preview` re-reads the core's validation result; `readProxyHash` reads the
-// account proxy. Every read goes through the core hash the session was given.
-```
-
-The core requires distinct member keys. One person may still control multiple keys.
-
-### Reading the spending policy
-
-The core has no threshold record: a policy is state of the installed ThresholdPolicyModule, read from that module's contract with an RPC `invokefunction` (the policy reads answer `[thresholdWeight, memberIds, weights, generation, active, revision]`, or an empty array when no policy is configured). The client carries no helper for it. For a pending proposal, read the governance module with `client.readGovernanceSeat(seat, accountId)`, which returns the pending configuration views, and verify its action digest before confirmation.
-
-### Evidence and boundary
-
-`MultiSigSdkVectorTests.cs` runs the actual JS serializer, compares its bytes with VM
-`StdLib.Serialize`, rejects shifted and duplicated member entries, and exercises the threshold
-routing against a real core operation. The serializer is bounded to 10 members and 65,535 total
-bytes; empty hex is a ByteString and is different from null.
-
-SDK unit tests cover member digests, generation binding, malformed signatures and assembly order.
-Frontend tests verify RPC Array and base64 ByteArray wire encoding. No generic "multisig complete"
-badge is introduced.

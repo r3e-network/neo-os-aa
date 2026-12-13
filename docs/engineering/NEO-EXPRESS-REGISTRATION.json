@@ -1,0 +1,231 @@
+{
+  "express": "3.10.1.18+3373db93dd.local",
+  "neoAssemblySha256": "e6d51d5c2ea7ddf9287d66683d76fae58165146dea6dcc4b3a7d8a9f14fde207",
+  "hostAssemblySha256": "6c49f3a251f1d58537c806eaed178f274ad32b458792ba0ffaa156f61a96b771",
+  "consensusNodes": 1,
+  "networkMagic": 4140244259,
+  "genesisHash": "0x1bc90feaeec4e8b45d65a167ec694460bb867f0176c9a058b7522552ee128e2b",
+  "expiry": 502,
+  "runs": [
+    {
+      "variant": "separate",
+      "address": "NfVY2AhJqzj5VshLkAtRSVCVNEdcKoAhJC",
+      "funding": {
+        "txid": "0x34cb3e49d5f64d5e0b13de005ee331898e1c91921d4507b1f0ed3d54ab1fa840",
+        "height": 2,
+        "blockHash": "0xf2e996f19942ff10a64b13018cee86450048bf264cadd4b8d6a7578bc98c43c0",
+        "datoshi": "6000000000"
+      },
+      "results": [
+        {
+          "stage": "opening",
+          "txid": "0x7c1ac5e424e407510e6a0af81f44d02742fa0dfe5d61086ebc8c2419541d87cc",
+          "height": 3,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "AccountCreated"
+          ],
+          "txBytes": 5450,
+          "scriptBytes": 70,
+          "networkFee": "15280922",
+          "systemFee": "300000000",
+          "gasConsumed": "222530866",
+          "balance": "5684719078"
+        },
+        {
+          "stage": "grant",
+          "txid": "0xa66cfe390a06253261f59d983243daae5eb7a3d9349f6a357f393d27de8918c5",
+          "height": 4,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "SessionKeyGranted"
+          ],
+          "txBytes": 5568,
+          "scriptBytes": 2139,
+          "networkFee": "15398922",
+          "systemFee": "300000000",
+          "gasConsumed": "214433720",
+          "balance": "5369320156"
+        },
+        {
+          "stage": "grant",
+          "txid": "0x9be9c141f8e7244aa848e6ab40c14dde0db08e0e168edd23bf34631f18e47f4d",
+          "height": 5,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "SessionKeyGranted"
+          ],
+          "txBytes": 5568,
+          "scriptBytes": 2139,
+          "networkFee": "15398922",
+          "systemFee": "300000000",
+          "gasConsumed": "214433720",
+          "balance": "5053921234"
+        },
+        {
+          "stage": "grant",
+          "txid": "0x194c2c8ff8df75b2fcc90b56d62a800b0cc8e2fc02782c2d2751cadfb073fc76",
+          "height": 6,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "SessionKeyGranted"
+          ],
+          "txBytes": 5568,
+          "scriptBytes": 2139,
+          "networkFee": "15398922",
+          "systemFee": "300000000",
+          "gasConsumed": "214433720",
+          "balance": "4738522312"
+        },
+        {
+          "stage": "rotation",
+          "txid": "0xa91c857f81c8383137b090327a1d61503883e6afdf35981f4840d41eee59bc01",
+          "height": 7,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "CustodyRotated"
+          ],
+          "txBytes": 8848,
+          "scriptBytes": 5419,
+          "networkFee": "18678922",
+          "systemFee": "300000000",
+          "gasConsumed": "212497859",
+          "balance": "4419843390"
+        }
+      ]
+    },
+    {
+      "variant": "batch",
+      "address": "NdoQ8FHQDoQ3LNtpjXY6rvt4bDw68YaVWc",
+      "funding": {
+        "txid": "0x503a2ee54904a75c7fdff425f126aed5026b002a91b52fefa7a1c7160be0c2f2",
+        "height": 8,
+        "blockHash": "0x303c1bb5bd993178387bbfd82459e919a8d01d2ad5dcdfa26702f7c4a73e0a2e",
+        "datoshi": "6000000000"
+      },
+      "results": [
+        {
+          "stage": "opening",
+          "txid": "0x70935b3d026c9cc51ca2369dce2fe2da1629c9370d80c36927ef033fed3a5f8e",
+          "height": 9,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "AccountCreated"
+          ],
+          "txBytes": 5450,
+          "scriptBytes": 70,
+          "networkFee": "15280922",
+          "systemFee": "300000000",
+          "gasConsumed": "222530866",
+          "balance": "5684719078"
+        },
+        {
+          "stage": "grant",
+          "txid": "0x4668449df39c56f2e667ccd017e7cb4c00990b1380d55492088b29bf38f787f2",
+          "height": 10,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "SessionKeyGranted",
+            "KeyRegistered",
+            "SessionKeyGranted",
+            "KeyRegistered",
+            "SessionKeyGranted"
+          ],
+          "txBytes": 9846,
+          "scriptBytes": 6417,
+          "networkFee": "19676922",
+          "systemFee": "900000000",
+          "gasConsumed": "643301159",
+          "balance": "4765042156"
+        },
+        {
+          "stage": "rotation",
+          "txid": "0xab3bff1f36a6a88bf08e8a6b1a132702e5b14c3d8895eb51c55d7a390f126b7b",
+          "height": 11,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "CustodyRotated"
+          ],
+          "txBytes": 8848,
+          "scriptBytes": 5419,
+          "networkFee": "18678922",
+          "systemFee": "300000000",
+          "gasConsumed": "212497859",
+          "balance": "4446363234"
+        }
+      ]
+    },
+    {
+      "variant": "stack",
+      "address": "NWvAr1hctaNDVQdGbEwK6F23yA2Cfa6JsV",
+      "funding": {
+        "txid": "0xcd50456c4a0d645ad1b3983c94aa4372a1821cb60d45b3bfe9685f0340cb6e0e",
+        "height": 12,
+        "blockHash": "0xddb3c1cb6eb3434a41613319fea4a42de6ead52ff49bd8d48467503e534f6a25",
+        "datoshi": "6000000000"
+      },
+      "results": [
+        {
+          "stage": "opening",
+          "txid": "0x70cc499d8185a0608a47f0ba88d56631de843c0ce6ba90498443742913e8f5df",
+          "height": 13,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "AccountCreated"
+          ],
+          "txBytes": 5450,
+          "scriptBytes": 70,
+          "networkFee": "15280922",
+          "systemFee": "300000000",
+          "gasConsumed": "222530866",
+          "balance": "5684719078"
+        },
+        {
+          "stage": "grant",
+          "txid": "0x10df438193cbacc5c75ecc5d72ce3491fb54aa08e6282b9b0e0751e2bae838f5",
+          "height": 14,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "SessionKeyGranted",
+            "KeyRegistered",
+            "SessionKeyGranted",
+            "KeyRegistered",
+            "SessionKeyGranted"
+          ],
+          "txBytes": 9741,
+          "scriptBytes": 6312,
+          "networkFee": "19571922",
+          "systemFee": "900000000",
+          "gasConsumed": "643300865",
+          "balance": "4765147156"
+        },
+        {
+          "stage": "rotation",
+          "txid": "0x45c9da815fa4b884c20ee613c6de3a53eeccebcbaad6359a68b01897270a2f52",
+          "height": 15,
+          "vmState": "HALT",
+          "events": [
+            "KeyRegistered",
+            "CustodyRotated"
+          ],
+          "txBytes": 8813,
+          "scriptBytes": 5384,
+          "networkFee": "18643922",
+          "systemFee": "300000000",
+          "gasConsumed": "212497761",
+          "balance": "4446503234"
+        }
+      ]
+    }
+  ]
+}

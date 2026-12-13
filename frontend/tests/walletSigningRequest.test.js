@@ -1,64 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createHash } from 'node:crypto';
 import { EC } from '../src/config/errorCodes.js';
-import {
-  buildClientProxyWitnessTransaction,
-  buildClientBroadcastRequest,
-} from '../src/features/operations/execution.js';
-import { createProxyVerificationScript } from '../src/shared/proxyWitness.mjs';
-import { gasTransferArgs, userOpParam } from './fixtures/saChainFixtures.js';
 
-// What the *provider* is asked for is the contract with the wallet: a scope label the wallet cannot
-// act on is the same as asking for nothing. These tests drive the frontend path the way a browser
-// wallet would see it and assert the wire form, not the internal object.
-
-const CORE = 'd2a4cff31913016155e38e474a2c06d08be276cf';
-const TARGET = 'ef4073a0f2b305a38ec4050e4d3d28bc40ea63f5';
-const ACCOUNT = 'ab'.repeat(20);
+const SAMPLE = '33'.repeat(20);
+const TARGET = '22'.repeat(20);
 const FEE_PAYER = '11'.repeat(20);
 const WALLET_ADDRESS = 'NZWalletAddressForTheShim';
-
-// The proxy is not a key: it is the hash of the core's own verification script, so the fixture
-// derives it the way the core does rather than inventing an address the chain would refuse.
-const PROXY = createHash('ripemd160')
-  .update(createHash('sha256').update(Buffer.from(createProxyVerificationScript({ coreHash: CORE, accountId: ACCOUNT }), 'hex')).digest())
-  .digest()
-  .reverse()
-  .toString('hex');
-
-function stackHash(hash) {
-  return {
-    state: 'HALT',
-    stack: [{ type: 'Hash160', value: `0x${hash}` }],
-  };
-}
-
-function chainFetch({ proxy = PROXY } = {}) {
-  return async (_url, init) => {
-    const body = JSON.parse(init.body);
-    const method = body.params[1];
-    const answers = {
-      getProxyScriptHash: stackHash(proxy),
-    };
-    return { async json() { return { jsonrpc: '2.0', id: 1, result: answers[method] }; } };
-  };
-}
-
-/** A §4.1 account id argument: a ByteString of the stored byte order. */
-const accountArgument = () => ({ type: 'ByteString', value: Buffer.from(ACCOUNT, 'hex').reverse().toString('hex') });
-
-function invocation() {
-  return {
-    scriptHash: CORE,
-    operation: 'executeUserOp',
-    args: [
-      accountArgument(),
-      userOpParam({ target: TARGET, method: 'transfer', args: gasTransferArgs({ from: PROXY, to: '22'.repeat(20) }) }),
-    ],
-  };
-}
 
 function createMemoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -136,136 +84,28 @@ function nep21Shim({ address = WALLET_ADDRESS, hash = FEE_PAYER, onInvoke } = {}
 }
 
 
-test('the wallet is asked for the protocol bit mask, not the scope label', async () => {
+test('the standard wallet adapter uses numeric witness scopes and merges duplicate signer entries', async () => {
   const { provider, seen } = nep21Shim();
   await driveWallet(provider, async (walletService) => {
-  const built = await buildClientProxyWitnessTransaction({
-    invocation: invocation(),
-    feePayer: FEE_PAYER,
-    rpcUrl: 'http://127.0.0.1:1',
-    fetchImpl: chainFetch(),
-  });
-  const request = buildClientBroadcastRequest({
-    signerAddress: FEE_PAYER,
-    transactionBody: { requiresProxyWitness: true, accountAddressScriptHash: built.proxyHash, v4Invocation: invocation() },
-    proxyWitnessTransaction: built,
-  });
-  await walletService.invoke(request);
-
-  assert.equal(seen.length, 1);
-  const [entry] = seen[0].invokeArgs;
-  assert.equal(entry.operation, 'executeUserOp');
-  const [payer, proxy] = seen[0].signers;
-  // NEP-21 carries WitnessScope as the bit mask: 16 CustomContracts, 64 WitnessRules, 128 Global.
-  assert.equal(payer.scopes, 16);
-  assert.equal(proxy.scopes, 64);
-  for (const signer of seen[0].signers) {
-    assert.notEqual(typeof signer.scopes, 'string', `scope must not be sent as a label: ${String(signer.scopes)}`);
-  }
-  assert.deepEqual(payer.allowedContracts, [CORE, TARGET]);
-  });
-});
-
-test('two entries for one account reach the wallet as one signer', async () => {
-  const { provider, seen } = nep21Shim();
-  await driveWallet(provider, async (walletService) => {
-  const built = await buildClientProxyWitnessTransaction({
-    invocation: invocation(),
-    feePayer: FEE_PAYER,
-    rpcUrl: 'http://127.0.0.1:1',
-    fetchImpl: chainFetch(),
-  });
-  // A caller that repeats the fee payer with the same scope (once as the staged signer, once from
-  // the built request) must not produce two signers for one account: a node refuses that shape.
-  await walletService.invoke({
-    scriptHash: CORE,
-    operation: 'executeUserOp',
-    args: invocation().args,
-    signers: [
-      { account: FEE_PAYER, scopes: 'CustomContracts', allowedContracts: [CORE] },
-      { account: FEE_PAYER, scopes: built.feePayerSigner.scopes, allowedContracts: built.feePayerSigner.allowedContracts },
-      { account: built.proxyHash, scopes: built.proxySigner.scopes, rules: built.proxySigner.rules },
-    ],
-  });
-
-  assert.equal(seen.length, 1);
-  const accounts = seen[0].signers.map((signer) => signer.account);
-  assert.deepEqual(accounts, [...new Set(accounts)], 'one signer per account on the wire');
-  assert.equal(accounts.filter((account) => account === FEE_PAYER).length, 1);
-  assert.equal(accounts.length, 2);
-  const payer = seen[0].signers.find((signer) => signer.account === FEE_PAYER);
-  assert.equal(payer.scopes, 16);
-  // Both allowlists survive the merge; nothing is silently dropped.
-  assert.deepEqual([...payer.allowedContracts].sort(), [CORE, TARGET].sort());
-
-  // Two different scopes for one account is a contradiction, not a union to guess at. The wallet
-  // is not asked, and the caller gets a typed refusal instead of a transaction a node will refuse.
-  await assert.rejects(
-    walletService.invoke({
-      scriptHash: CORE,
-      operation: 'executeUserOp',
-      args: invocation().args,
+    const request = {
+      scriptHash: SAMPLE,
+      operation: 'record',
+      args: [],
       signers: [
-        { account: FEE_PAYER, scopes: 'CalledByEntry' },
-        { account: FEE_PAYER, scopes: 'CustomContracts', allowedContracts: [CORE, TARGET] },
+        { account: FEE_PAYER, scopes: 'CustomContracts', allowedContracts: [SAMPLE] },
+        { account: FEE_PAYER, scopes: 'CustomContracts', allowedContracts: [TARGET] },
       ],
-    }),
-    (error) => error.message === EC.walletSignerConflict,
-  );
-  assert.equal(seen.length, 1, 'a contradictory signer list never reaches the wallet');
-  });
-});
-
-test('the proxy signer stays restricted and the proxy never pays', async () => {
-  const { provider, seen } = nep21Shim();
-  await driveWallet(provider, async (walletService) => {
-  const built = await buildClientProxyWitnessTransaction({
-    invocation: invocation(),
-    feePayer: FEE_PAYER,
-    rpcUrl: 'http://127.0.0.1:1',
-    fetchImpl: chainFetch(),
-  });
-
-  // CU-39's witness checks, re-asserted through the wallet path: the v4 operation's own target is
-  // the only authorized target, the proxy keeps its single restricted WitnessRules entry, and it is
-  // never the fee payer.
-  assert.equal(built.proxySigner.scopes, 'WitnessRules');
-  assert.deepEqual(built.proxySigner.rules, [{
-    action: 'Allow',
-    condition: { type: 'CalledByContract', hash: CORE },
-  }]);
-  assert.equal(built.feePayerSigner.account, FEE_PAYER);
-  assert.notEqual(built.feePayerSigner.account, built.proxyHash);
-  assert.equal(built.proxyWitness.invocationScript, '');
-
-  const request = buildClientBroadcastRequest({
-    signerAddress: FEE_PAYER,
-    transactionBody: { requiresProxyWitness: true, accountAddressScriptHash: built.proxyHash, v4Invocation: invocation() },
-    proxyWitnessTransaction: built,
-  });
-  await walletService.invoke(request);
-  const proxyOnTheWire = seen[0].signers.find((signer) => signer.account === built.proxyHash);
-  assert.equal(proxyOnTheWire.scopes, 64);
-  assert.deepEqual(proxyOnTheWire.rules, built.proxySigner.rules);
-  });
-});
-
-test('a refused owner check is raised before the wallet is asked to sign', async () => {
-  const { provider, seen } = nep21Shim();
-  await driveWallet(provider, async (walletService) => {
-  // A verifier-checked owner cannot authorize through CalledByEntry. The request must be refused
-  // before a wallet is shown anything.
-  await assert.rejects(
-    buildClientProxyWitnessTransaction({
-      invocation: invocation(),
-      feePayer: FEE_PAYER,
-      feePayerScope: 'CalledByEntry',
-      rpcUrl: 'http://127.0.0.1:1',
-      fetchImpl: chainFetch(),
-    }),
-    (error) => error.message === EC.walletScopeOwnerRequiresCustomScope,
-  );
-  assert.equal(seen.length, 0, 'no signing request reaches the wallet');
-  assert.equal(walletService.isConnected, true, 'the refused build did not disturb the session');
+    };
+    await walletService.invoke(request);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].signers.length, 1);
+    const [signer] = seen[0].signers;
+    assert.equal(signer.scopes, 16);
+    assert.deepEqual(signer.allowedContracts, [SAMPLE, TARGET]);
+    await assert.rejects(walletService.invoke({
+      ...request,
+      signers: [...request.signers, { account: FEE_PAYER, scopes: 'CalledByEntry' }],
+    }), (error) => error.message === EC.walletSignerConflict);
+    assert.equal(seen.length, 1, 'a contradictory signer list never reaches the wallet');
   });
 });

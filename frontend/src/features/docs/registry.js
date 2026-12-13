@@ -8,6 +8,19 @@ const DOC_DEFINITIONS = {
       'zh-CN': () => import('@/assets/docs/guide.zh.md?raw'),
     },
   },
+  publications: {
+    title: { en: 'Whitepapers & slides', 'zh-CN': '白皮书与演示' },
+  },
+  compare: {
+    title: { en: 'One verification script', 'zh-CN': '统一验证脚本' },
+  },
+  payments: {
+    title: { en: 'Payments & key rotation', 'zh-CN': '付款与换钥图解' },
+    loaders: {
+      en: () => import('@/assets/docs/payments.md?raw'),
+      'zh-CN': () => import('@/assets/docs/payments.zh.md?raw'),
+    },
+  },
   overview: {
     title: { en: 'Overview & Verified Status', 'zh-CN': '概览与已验证状态' },
     loaders: {
@@ -51,9 +64,10 @@ const DOC_DEFINITIONS = {
     },
   },
   moduleGuide: {
-    title: { en: 'Validator, Policy & Hook Modules', 'zh-CN': '验证器、策略与钩子模块' },
+    title: { en: 'Authorization Modes & Layer-2 Guards', 'zh-CN': '授权模式与 Layer-2 策略守卫' },
     loaders: {
       en: () => import('@/assets/docs/module-guide.md?raw'),
+      'zh-CN': () => import('@/assets/docs/module-guide.zh.md?raw'),
     },
   },
 };

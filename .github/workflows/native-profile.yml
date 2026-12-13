@@ -8,68 +8,84 @@ on:
       - '.editorconfig'
       - 'global.json'
       - 'Directory.Build.props'
-      - 'Directory.Build.targets'
       - 'nuget.config'
-      - 'contracts/**'
+      - 'SmartAccount.sln'
+      - 'protocol/**'
       - 'contracts/native/**'
       - 'tests/SmartAccount.Native.Tests/**'
-      - 'docs/SA-MODULE-PROTOCOL*.md'
-      - 'docs/proposals/smartaccount-native-profile-parameters.json'
-      - 'docs/proposals/validate-native-smartaccount-profile.py'
-      - 'docs/proposals/SMARTACCOUNT-NATIVE*'
-      - 'docs/reports/sa-native-validator-benchmark-*.json'
-      - 'scripts/*native*'
+      - 'tests/fixtures/*.json'
+      - 'docs/SA-NATIVE-OPEN-BOUNDARIES.json'
+      - 'formal/coq/SmartAccountWitnessFirst.v'
+      - 'formal/coq/SmartAccountPostQuantum.v'
+      - 'formal/coq/SmartAccountSessionWire.v'
+      - 'formal/coq/SmartAccountCil.v'
+      - 'formal/read_cil.ps1'
+      - 'formal/check_cil.py'
+      - 'formal/test_cil.py'
+      - 'formal/wire_examples.mjs'
+      - 'formal/verify.py'
+      - 'formal/test_verify.py'
+      - 'scripts/build_materials.py'
       - 'scripts/verify_repo*'
-      - 'scripts/check_neo_platform_packages*'
-      - 'scripts/dotnet_env.sh'
+      - 'scripts/check_native_smartaccount_abi*'
+      - 'scripts/native_purity*'
+      - 'scripts/native_source_budget*'
+      - 'scripts/check_requirement_ids.py'
+      - 'scripts/implementation_profiles.test.mjs'
       - 'shared/native*.mjs'
+      - 'shared/pqKeystore.mjs'
       - 'frontend/src/features/native/**'
       - 'frontend/src/shared/native*.mjs'
+      - 'frontend/src/shared/pqKeystore.mjs'
       - 'frontend/tests/native*'
       - 'frontend/tests/fixtures/native*'
       - 'sdk/js/src/native/**'
-      - 'sdk/js/src/native*'
       - 'sdk/js/tests/native*'
-      - 'sdk/js/tests/fixtures/native-*'
-      - 'tests/NativeMultiSigProbe/**'
-      - 'tests/NativeEpochProbe/**'
-      - 'tests/SmartAccount.Contracts.Tests/RuntimeTestSupport.cs'
+      - 'sdk/js/tests/account-identity.unit.test.js'
+      - 'sdk/js/tests/registered-key*'
   pull_request:
     paths:
       - '.github/workflows/native-profile.yml'
       - '.editorconfig'
       - 'global.json'
       - 'Directory.Build.props'
-      - 'Directory.Build.targets'
       - 'nuget.config'
-      - 'contracts/**'
+      - 'SmartAccount.sln'
+      - 'protocol/**'
       - 'contracts/native/**'
       - 'tests/SmartAccount.Native.Tests/**'
-      - 'docs/SA-MODULE-PROTOCOL*.md'
-      - 'docs/proposals/smartaccount-native-profile-parameters.json'
-      - 'docs/proposals/validate-native-smartaccount-profile.py'
-      - 'docs/proposals/SMARTACCOUNT-NATIVE*'
-      - 'docs/reports/sa-native-validator-benchmark-*.json'
-      - 'scripts/*native*'
+      - 'tests/fixtures/*.json'
+      - 'docs/SA-NATIVE-OPEN-BOUNDARIES.json'
+      - 'formal/coq/SmartAccountWitnessFirst.v'
+      - 'formal/coq/SmartAccountPostQuantum.v'
+      - 'formal/coq/SmartAccountSessionWire.v'
+      - 'formal/coq/SmartAccountCil.v'
+      - 'formal/read_cil.ps1'
+      - 'formal/check_cil.py'
+      - 'formal/test_cil.py'
+      - 'formal/wire_examples.mjs'
+      - 'formal/verify.py'
+      - 'formal/test_verify.py'
+      - 'scripts/build_materials.py'
       - 'scripts/verify_repo*'
-      - 'scripts/check_neo_platform_packages*'
-      - 'scripts/dotnet_env.sh'
+      - 'scripts/check_native_smartaccount_abi*'
+      - 'scripts/native_purity*'
+      - 'scripts/native_source_budget*'
+      - 'scripts/check_requirement_ids.py'
+      - 'scripts/implementation_profiles.test.mjs'
       - 'shared/native*.mjs'
+      - 'shared/pqKeystore.mjs'
       - 'frontend/src/features/native/**'
       - 'frontend/src/shared/native*.mjs'
+      - 'frontend/src/shared/pqKeystore.mjs'
       - 'frontend/tests/native*'
       - 'frontend/tests/fixtures/native*'
       - 'sdk/js/src/native/**'
-      - 'sdk/js/src/native*'
       - 'sdk/js/tests/native*'
-      - 'sdk/js/tests/fixtures/native-*'
-      - 'tests/NativeMultiSigProbe/**'
-      - 'tests/NativeEpochProbe/**'
-      - 'tests/SmartAccount.Contracts.Tests/RuntimeTestSupport.cs'
+      - 'sdk/js/tests/account-identity.unit.test.js'
+      - 'sdk/js/tests/registered-key*'
   workflow_dispatch:
 
-# PR code only receives read access. This job never publishes, uses deployment
-# secrets, or runs pull_request_target code with a privileged token.
 permissions:
   contents: read
 
@@ -86,8 +102,7 @@ jobs:
         working-directory: sa
         shell: bash
     env:
-      # Updated only after the matching core changes have a reviewed immutable SHA.
-      NATIVE_CORE_COMMIT: 305fc97b04a2b3f2a0a9792028ac442e22925960
+      NATIVE_CORE_COMMIT: d1c844fc6b8981a1970668a6f590943e3ed33aba
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
     steps:
@@ -102,8 +117,6 @@ jobs:
           repository: jim8y/neo
           ref: ${{ env.NATIVE_CORE_COMMIT }}
           path: native-core
-          # Full history: scripts/native_core_pin.py diffs this checkout against upstream Neo
-          # commit 99618f48, which a shallow clone does not contain.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
@@ -112,65 +125,47 @@ jobs:
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: 22
+      - name: Select the pinned Rust compiler for post-quantum providers
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          printf 'RUSTUP_TOOLCHAIN=1.95.0\n' >> "$GITHUB_ENV"
+      - name: Install Python verification dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pyvenv"
+          "$RUNNER_TEMP/pyvenv/bin/pip" install rfc8785==0.1.4 python-pptx==1.0.2 pymupdf==1.25.5
+          printf '%s\n' "$RUNNER_TEMP/pyvenv/bin" >> "$GITHUB_PATH"
       - name: Select the exact SDK and configure isolated paths
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import sys
-          sys.path.insert(0, 'scripts')
-          from native_profile_ci import pin_sdk
-          pin_sdk(Path(os.environ['GITHUB_WORKSPACE']))
-          PY
+          (set -o noclobber; printf '%s\n' '{"sdk":{"version":"10.0.400","rollForward":"disable","allowPrerelease":false}}' > "$GITHUB_WORKSPACE/global.json")
           test "$(dotnet --version)" = '10.0.400'
           printf 'NUGET_PACKAGES=%s\n' "$RUNNER_TEMP/native-profile-packages" >> "$GITHUB_ENV"
-          printf 'NCCS_BIN=%s\n' "$RUNNER_TEMP/native-profile-tools/nccs" >> "$GITHUB_ENV"
-      - name: Gate the core SmartAccount copies on the true source
-        # contracts/native/SmartAccount/ is the only editable copy;
-        # the pinned core must carry exactly its regenerated copies or the lane
-        # fails here, before any build or test work is spent. The same step holds
-        # the ABI IDL, native purity and the core-tree pin against upstream Neo.
+      - name: Verify protocol, native ABI, purity, and source budget gates
         run: |
-          python3 scripts/check_smartaccount_v41_idl.py
+          python3 protocol/verify_protocol.py
+          python3 scripts/check_native_smartaccount_abi.py
+          python3 scripts/check_requirement_ids.py
           python3 scripts/native_purity.py
-          python3 scripts/sync_native_smartaccount.py --check --core "$GITHUB_WORKSPACE/native-core"
-          python3 scripts/native_core_pin.py --core "$GITHUB_WORKSPACE/native-core"
-      - name: Check profile, metadata and evidence guards
-        run: |
-          python3 docs/proposals/validate-native-smartaccount-profile.py
-          # The selected profile's complete unittest matrix runs once through
-          # verify_repo.sh below; keep this step as the cheap fail-fast ABI guard.
-      - name: Restore audited packages and compiler
-        run: |
-          # Native is the default package scope: six modules, the epoch probe and its fixture,
-          # and the two source-runtime probe hosts. No custom project is restored.
-          node scripts/check_neo_platform_packages.mjs
-          dotnet tool install neo.compiler.csharp --version 3.9.1 --tool-path "$RUNNER_TEMP/native-profile-tools" --configfile nuget.config
-          node scripts/check_neo_platform_packages.mjs --compiler-only
-      - name: Verify native module isolation
+          python3 scripts/native_source_budget.py
+      - name: Verify native SmartAccount contracts and VM behavior
         env:
-          NEOOS_NATIVE_TEST_RESULTS: ${{ runner.temp }}/native-profile-receipts
-          NEOOS_NATIVE_EPOCH_RECEIPT: ${{ runner.temp }}/native-profile-receipts/native-epoch.json
-          # SmartAccount.sln is native-only and builds against this checkout, so point the
-          # solution build and native unit-test gate at it instead of the default sibling.
           NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
         run: ./scripts/verify_repo.sh --profile native --contracts-only
-      - name: Rebuild current native module packages twice
+      - name: Check compiled SmartAccount arithmetic against Coq
+        id: compiled_arithmetic
         run: |
-          python3 scripts/build_native_modules.py \
-            --contracts "$PWD/contracts" --compiler "$NCCS_BIN" --cache "$NUGET_PACKAGES" \
-            --output "$RUNNER_TEMP/native-module-artifacts" \
-            --receipt "$RUNNER_TEMP/native-profile-receipts/module-build.json"
-      - name: Verify packaged native modules against their named NEPs in NeoVM
-        run: python3 scripts/check_module_neps.py --native-packages "$RUNNER_TEMP/native-module-artifacts"
-      - name: Retain minimal build and VM receipts
+          sudo apt-get update
+          sudo apt-get install -y coq
+          command -v pwsh
+          python3 -B formal/check_cil.py contracts/native/bin/Release/net10.0/Neo.dll
+          python3 -B -m unittest formal.test_cil
+      - name: Report formal verification scope
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: native-profile-receipts
-          path: |
-            ${{ runner.temp }}/native-profile-receipts/native-epoch.json
-            ${{ runner.temp }}/native-profile-receipts/native.trx
-            ${{ runner.temp }}/native-profile-receipts/module-build.json
-          if-no-files-found: warn
-          retention-days: 14
+        env:
+          COMPILED_RESULT: ${{ steps.compiled_arithmetic.outcome }}
+        run: |
+          {
+            echo '### Formal verification scope'
+            echo "Compiled arithmetic check (three methods) — $COMPILED_RESULT"
+            echo ''
+            echo 'The protocol model runs separately in `protocol-corpus.yml`. Full implementation refinement remains open.'
+          } >> "$GITHUB_STEP_SUMMARY"

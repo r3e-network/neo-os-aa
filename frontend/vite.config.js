@@ -37,9 +37,10 @@ export default defineConfig({
     },
   },
   build: {
-    // The identity provider loads on demand; retain a visible warning if that
-    // deferred bundle grows beyond its existing size budget.
-    chunkSizeWarningLimit: 3500,
+    // The identity provider (~4.1 MB raw, deferred until explicit connection)
+    // loads on demand; retain a visible warning if that deferred bundle grows
+    // beyond its existing size budget.
+    chunkSizeWarningLimit: 4250,
     rollupOptions: {
       onwarn(warning, defaultHandler) {
         if (
@@ -57,22 +58,24 @@ export default defineConfig({
         // identity chunks; otherwise ordinary routes eagerly import that tree.
         onlyExplicitManualChunks: true,
         manualChunks(id) {
-          if (!id.includes("node_modules")) return;
+          const normId = id.replaceAll("\\", "/");
+          if (!normId.includes("node_modules")) return;
           // vue core
           if (
-            id.includes("vue-router") ||
-            id.includes("/vue/") ||
-            id.includes("/@vue/")
+            normId.includes("vue-router") ||
+            normId.includes("/vue/") ||
+            normId.includes("/@vue/")
           )
             return "vue-vendor";
-          if (id.includes("highlight.js") || id.includes("@highlightjs"))
+          if (normId.includes("highlight.js") || normId.includes("@highlightjs"))
             return "highlight";
-          if (id.includes("katex")) return "katex";
-          if (id.includes("vue-toastification")) return "toast";
-          if (id.includes("jose")) return "jose";
+          if (normId.includes("katex")) return "katex";
+          if (normId.includes("vue-toastification")) return "toast";
+          if (normId.includes("jose")) return "jose";
           // Keep the identity provider and its shared dependencies automatic.
-          // Forcing Torus, React or analytics into separate chunks creates
-          // initialization cycles or pulls the provider into ordinary routes.
+          // Forcing Torus, React, viem, or analytics into separate chunks under
+          // onlyExplicitManualChunks creates initialization cycles or pulls the
+          // deferred provider's static dependencies into ordinary routes.
           // Ethers also has internal cycles and must remain automatic.
         },
       },

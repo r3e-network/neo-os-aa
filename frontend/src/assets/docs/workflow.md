@@ -2,26 +2,16 @@
 
 # Smart Account Workflow Lifecycle
 
-1. **Connect.** Enter the RPC URL and the expected network magic, then validate.
-   Discovery checks the native contract's identity, ABI, parameter digest and
-   implementation id. Any change of network, wallet or account discards prepared
-   work.
-2. **Create.** Generate a 32-byte salt, choose the custody wallet and the initial
-   module installs, and preview the identity and funding address before signing.
-3. **Configure.** Every later module change is a governance intent: custody
-   proposes it on the governance module, confirms the identical stored actions
-   after 24 hours and inside the 7-day window, and the module lands it on the core.
-4. **Operate.** Build a typed operation with its nonce, deadline and current
-   authority domain, review the payer, target, bytes and fee ceilings, simulate,
-   then submit. A returned transaction ID means submitted, not confirmed.
-5. **Contain.** If a validator credential is compromised, revoke it at once with
-   `revokeModuleCredentials`. If containment must be immediate, freeze first and
-   confirm the Frozen state. Freezing advances the authority epoch, so every
-   pending intent and recovery request becomes stale.
-6. **Recover.** Custody, the configured recovery authority or the guardian quorum
-   starts a request on the recovery seat. After the configured 7..90 days anyone
-   executes it; the account is reset, its module set reinstalled in the same
-   transaction and the recovery policy deleted.
+1. Verify network identity, manifest (`abiVersion = 1`, `profileParameterDigest = 66d442ce...`), `getProtocolInfo()`, and scheme availability at target height. Stop if identity or scheme status disagrees.
+2. For a new SmartAccount, derive `accountId = keyHash[0:20]` (single-key `0x01`) or `thresholdGenesisAccountId(M, sortedMembers)` (`0x04` direct threshold genesis for DAOs/organizations with zero initial delay), construct the 70-byte `bootstrapPrefixScript(accountId)` (optionally followed by arbitrary Neo N3 contract calls in the same transaction), and attach the `0x01` or `0x04` bootstrap `proofBlob` signed over `DsaTx(0, 0, tx.Hash)`. Neo checks `SmartAccount.verify` in `TriggerType.Verification`, and `bootstrapAccount` independently re-verifies the `0x01`/`0x04` witness in `Application` before persisting state.
+3. For an existing account, query `getAccount(accountId)` in a single RPC call to read custody scheme/keyHash, mode (`0` Single-Key or `1` M-of-N Threshold), `epoch`, `rosterGen`, active roster members, any pending threshold transition (`readyHeight` / `endHeight`), and `sessionEpoch` (plus `getRecovery(accountId)` for guardian roster and pending recovery state). Authorize transactions via `DsaTx` (`0x00`, `0x02` bitmask, or `0x03` dual-mode scoped delegation `proofBlob` with `maxFeePerTx` cap); native `Transaction.Nonce` + `ValidUntilBlock` prevent replay with zero on-chain nonce storage.
+4. For administrative transitions (`rotateCustody`, `proposeThreshold`, `cancelThreshold`, `grantSessionKey`, `revokeSessionKey`, `revokeAllSessions`, `setGuardians`, `cancelRecovery`), use the recommended Witness-First `authProof = []` default path on self-paid entry calls or sign `DsaAdmin` under unified Mode 0/Mode 1 authority (`0x00` in Mode 0, `0x02` M-of-N bitmask in Mode 1). Threshold changes and guardian-initiated recovery (`initiateRecovery` over `DsaGuardian`) enforce 4 separated Policy-calibrated block-height delays/windows (`40,320` blocks at 15 s baseline -> `201,600` blocks on 3 s MainNet; `applyThreshold` / `finalizeRecovery` are permissionless once `readyHeight <= h <= endHeight`).
 
-Every step reloads account state and chain time before it acts. Deadlines and
-delays use on-chain milliseconds, not the device clock.
+## Choose the right path
+
+- **Track A — Native Unified PQ Witness (`System.Crypto.CheckSigGeneric`):** After `PostQuantumWitnessHeight` (decoupled from `SmartAccountEnabled`), users can create Track A addresses using the stateless 39-byte `VerificationScript` (`C = keyHash(schemeId, publicKey) = SHA256(U8(schemeId) || publicKey)`) and 3-item `InvocationScript` (`PUSHn(schemeId) ‖ P(pk) ‖ P(sig)`), signing `Dnative` without registering keys or opening a SmartAccount. Changing keys on Track A creates a new address.
+- **Track B — SmartAccount Proxy (`SmartAccount.verify`):** Users who want address-invariant key rotation (`rotateCustody`), direct `0x04` threshold genesis or built-in M-of-N threshold authorization (up to **10-of-10 ML-DSA-65** at `33,096 B` / `0.806 GAS` or **8-of-10 SLH-DSA-SHA2-128s** at `62,854 B` / `1.278 GAS`), scoped delegation (`0x59`/`0x03`, `PolicyGuard`), `verifyMessage` (`DsaMsg`), and arbitrary native N3 `WitnessScope` scripting use Track B.
+
+## When to share a receiving address
+
+For `neo-sa-origin/v1`, review the costs of registering both keys. Wait for confirmation and check the address, current key and `epoch = 2` immediately after opening and rotation before sharing the address. If execution fails or the state is unclear, wait and refresh live records. Restore existing accounts against their latest generation, which may be higher than 2.

@@ -4,10 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/r3e-network/neo-os-sa",
+  "homepage": "https://github.com/r3e-network/neo-os-aa",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/r3e-network/neo-os-sa.git"
+    "url": "git+https://github.com/r3e-network/neo-os-aa.git"
   },
   "engines": {
     "node": ">=22"
@@ -63,7 +63,7 @@
       ".": "5.9.0",
       "lodash": "4.18.1"
     },
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "js-cookie": "3.0.8",
     "postcss": "8.5.28",
     "h3": {
@@ -74,7 +74,29 @@
       "lodash": "4.18.1"
     },
     "xrpl": {
-      "lodash": "4.18.1"
+      "lodash": "4.18.1",
+      "ws": "8.23.1"
+    },
+    "@xrplf/isomorphic": {
+      "ws": "8.23.1"
+    },
+    "engine.io-client": {
+      "ws": "8.23.1"
+    },
+    "ethers": {
+      "ws": "8.23.1"
+    },
+    "rpc-websockets": {
+      "ws": "8.23.1"
+    },
+    "viem": {
+      "ws": "8.23.1"
+    },
+    "@walletconnect/jsonrpc-ws-connection": {
+      "ws": "7.5.14"
+    },
+    "jayson": {
+      "ws": "7.5.14"
     },
     "lodash-es": "4.18.1",
     "anymatch": {

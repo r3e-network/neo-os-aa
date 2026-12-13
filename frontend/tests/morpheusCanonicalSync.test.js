@@ -49,7 +49,7 @@ async function loadCanonicalFiles(t) {
 const RESYNC_HINT = 'regenerate it with scripts/sync_morpheus_registry.mjs after reviewing the canonical change';
 
 test(
-  'generated Morpheus public registry stays synchronized with the canonical neo-os-services export',
+  'generated Morpheus public registry matches its exact projection of the canonical neo-os-services export',
   liveOptions,
   async (t) => {
     const { registry } = await loadCanonicalFiles(t);
@@ -59,7 +59,7 @@ test(
 );
 
 test(
-  'generated Morpheus runtime catalog stays synchronized with the canonical neo-os-services export',
+  'generated Morpheus runtime catalog matches its exact projection of the canonical neo-os-services export',
   liveOptions,
   async (t) => {
     const { catalog } = await loadCanonicalFiles(t);
@@ -150,7 +150,7 @@ function fixtureServices(t, { registry = MORPHEUS_PUBLIC_REGISTRY, catalog = MOR
 
 function driftedRegistry() {
   const registry = structuredClone(MORPHEUS_PUBLIC_REGISTRY);
-  registry.mainnet.domains.sa = 'drifted.example.neo';
+  registry.mainnet.domains.neodid = 'drifted.example.neo';
   return registry;
 }
 
@@ -188,6 +188,36 @@ test('sync --dry-run exits 0 and writes nothing when every generated file matche
   assert.deepEqual(current(), before);
 });
 
+test('generation drops only retired deployment fields and the standalone sponsorship workflow', async (t) => {
+  const retiredContracts = ['saCore', 'saWeb3AuthVerifier', 'saSessionKeyVerifier', 'saSocialRecoveryVerifier', 'saAddressMarket', 'saPaymaster'];
+  const retiredDomains = ['sa', 'saAlias', ...retiredContracts];
+  const registry = Object.fromEntries(['mainnet', 'testnet'].map((network) => [network, {
+    network,
+    rpcUrl: `https://rpc.example.invalid/${network}`,
+    networkMagic: network === 'mainnet' ? 11 : 22,
+    morpheus: { exampleService: network },
+    contracts: { externalFutureContract: `external-contract-${network}` },
+    domains: { externalFutureDomain: `${network}.example.invalid` },
+  }]));
+  const workflows = [{ id: 'oracle.query', route: '/oracle/query' }, { id: 'automation.upkeep', policies: ['paymaster', 'tenant'] }];
+  const catalog = { networks: registry, workflows, extensionMetadata: { untouched: true } };
+  const rawRegistry = structuredClone(registry);
+  for (const network of Object.values(rawRegistry)) {
+    for (const key of retiredContracts) network.contracts[key] = `obsolete-contract:${key}`;
+    for (const key of retiredDomains) network.domains[key] = `obsolete-domain:${key}`;
+  }
+  const rawCatalog = { ...catalog, networks: structuredClone(rawRegistry), workflows: [
+    workflows[0], { id: 'paymaster.authorize', route: '/paymaster/authorize', injectedMetadata: 'obsolete' }, workflows[1],
+  ] };
+  const expected = await computeExpectedGeneratedFiles(fixtureServices(t, { registry: rawRegistry, catalog: rawCatalog }));
+  const projected = Object.fromEntries(expected.map((entry) => [entry.key, entry]));
+  assert.deepEqual(projected.registry.value, registry);
+  assert.deepEqual(projected.catalog.value, catalog);
+  for (const { body } of [projected.registry, projected.catalog]) {
+    assert.doesNotMatch(body, /obsolete-(?:contract|domain):|paymaster\.authorize|\/paymaster\/authorize/);
+  }
+});
+
 test('sync --dry-run and --check exit 1 on a canonical difference and write nothing', (t) => {
   const current = guardGeneratedFiles(t);
   const before = current();
@@ -196,7 +226,7 @@ test('sync --dry-run and --check exit 1 on a canonical difference and write noth
     const result = runSync([flag], services);
     assert.equal(result.status, 1, `${flag}: ${result.stdout}${result.stderr}`);
     assert.match(result.stdout, /generatedMorpheusRegistry\.js \(1 value path\(s\) differ\)/);
-    assert.match(result.stdout, /mainnet\.domains\.sa: "[^"]+" -> "drifted\.example\.neo"/);
+    assert.match(result.stdout, /mainnet\.domains\.neodid: "[^"]+" -> "drifted\.example\.neo"/);
     assert.match(result.stderr, /1 of 3 generated file\(s\) differ/);
   }
   assert.deepEqual(current(), before);

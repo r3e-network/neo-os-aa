@@ -4,14 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// URL.pathname keeps the POSIX leading slash ("/D:/Git/..."); on Windows
-// path.resolve then doubles the drive ("D:\D:\Git\..."). fileURLToPath is the
-// portable conversion.
 const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-
-// Native is the only implementation profile the build still ships, so this
-// suite reads contracts/native and no other contract source tree. Nothing in
-// the default build, test or verification path may require a retired tree to exist.
 const profileDirectory = 'contracts/native';
 
 function readProfile() {
@@ -32,22 +25,35 @@ function assertLocalPaths(profile, field) {
   }
 }
 
-test('the native profile is the shipped implementation profile and tracks native-v4', () => {
-  const native = readProfile();
+test('the native candidate tracks the Witness-First specification and closed ABI', () => {
+  const native = readProfile().data;
 
-  assert.equal(native.data.id, 'native-smart-account');
-  assert.equal(native.data.verification.profile, 'native');
-  // The profile metadata and the published parameter set must describe the same
-  // protocol, so a stale profile cannot describe an older ABI than the one the
-  // modules are built against.
-  assert.equal(native.data.version, 4, 'the native profile version follows the native-v4 parameter set');
-  assert.equal(native.data.protocolVersion, 4);
-  assert.equal(native.data.protocolParameters, 'docs/proposals/smartaccount-native-profile-parameters.json');
+  assert.equal(native.id, 'native-smart-account');
+  assert.equal(native.verification.profile, 'native');
+  assert.equal(native.status, 'draft-unactivated');
+  assert.equal(native.protocolVersion, 1);
+  assert.equal(native.abiVersion, 1);
+  assert.equal(native.recordSchemaVersion, 1);
+  assert.equal(
+    native.profileDigest,
+    '66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6',
+  );
+  assert.equal(native.protocolParameters, 'protocol/profile.json');
+  assert.equal(native.normativeSpec, 'protocol/NEO_SmartAccount_Protocol.md');
+  assert.equal(native.normativeParameters, 'protocol/profile.json');
 
-  const parameters = JSON.parse(fs.readFileSync(path.join(repoRoot, native.data.protocolParameters), 'utf8'));
-  assert.equal(parameters.profileVersion, native.data.version);
-  assert.equal(parameters.abiVersion, native.data.protocolVersion);
-  assert.equal(parameters.contractName, 'SmartAccount');
+  const parameters = JSON.parse(fs.readFileSync(path.join(repoRoot, native.protocolParameters), 'utf8'));
+  assert.equal(parameters.protocolVersion, 1);
+  assert.equal(parameters.recordSchemaVersion, 1);
+  assert.equal(parameters.preferredPqcSchemeId, 4);
+  assert.equal(native.targetGeneration.preferredPqcSchemeId, parameters.preferredPqcSchemeId);
+
+  const abi = JSON.parse(fs.readFileSync(path.join(repoRoot, 'protocol/smartaccount-native.abi.json'), 'utf8'));
+  assert.equal(abi.name, 'SmartAccount');
+  assert.equal(abi.abiVersion, 1);
+  assert.equal(abi.methods.length, 23);
+  assert.equal(abi.events.length, 13);
+  assert.equal(abi.profileParameterDigest, native.profileDigest);
 });
 
 test('every root, entrypoint and artifact root the native profile names exists', () => {
@@ -55,59 +61,67 @@ test('every root, entrypoint and artifact root the native profile names exists',
   for (const field of ['canonicalSourceRoots', 'excludedSourceRoots', 'compatibilityPaths', 'entrypoints', 'artifactRoots']) {
     assertLocalPaths(profile, field);
   }
-  if (profile.data.protocolEvidence) assertLocalPaths(profile, 'protocolEvidence');
 });
 
-test('the native profile excludes only client-side roots, never a contract source tree', () => {
+test('the native profile covers canonical source roots and excludes only non-contract client roots', () => {
   const native = readProfile().data;
+
+  for (const requiredRoot of [
+    'protocol',
+    'contracts/native',
+    'frontend/src/features/native',
+    'sdk/js/src/native',
+    'shared/nativeSmartAccount.mjs',
+    'shared/nativeDiscovery.mjs',
+    'shared/nativeManifest.mjs',
+    'shared/pqKeystore.mjs',
+  ]) {
+    assert.ok(native.canonicalSourceRoots.includes(requiredRoot), `canonicalSourceRoots missing ${requiredRoot}`);
+  }
 
   for (const excluded of native.excludedSourceRoots) {
     assert.ok(
       !excluded.startsWith('contracts/'),
       `native profile excludes a contract source root: ${excluded}`,
     );
-  }
-  for (const root of native.canonicalSourceRoots) {
-    assert.match(root, /native/i, `native root is not clearly native: ${root}`);
-  }
-  for (const excluded of native.excludedSourceRoots) {
     assert.doesNotMatch(excluded, /contracts\/native|native-profile/i, `native profile excludes a native root: ${excluded}`);
   }
 });
 
-test('the native build and test entrypoints are native-only', () => {
+test('the native build and test entrypoints are native-only for SmartAccount', () => {
   const native = readProfile().data;
   const solution = fs.readFileSync(path.join(repoRoot, 'SmartAccount.sln'), 'utf8').replace(/\r\n?/g, '\n');
 
-  // SmartAccount.sln is the independent native build entry: the overlay core, the
-  // native unit tests and every SMARTACCOUNT_NATIVE module must be in it, and no
-  // custom project may be.
   for (const project of [
     'contracts\\native\\Neo.csproj',
     'tests\\SmartAccount.Native.Tests\\SmartAccount.Tests.csproj',
-    'contracts\\plugins\\native-profile\\SessionKeyValidator.Native.csproj',
   ]) {
     assert.ok(solution.includes(project), `SmartAccount.sln does not include ${project}`);
   }
-  assert.doesNotMatch(solution, /contracts\\custom\\/, 'SmartAccount.sln still references the retired custom tree');
-  assert.doesNotMatch(solution, /SmartAccount\.Contracts\.Tests/, 'SmartAccount.sln still references the custom contract tests');
+  for (const retired of [
+    'contracts\\custom\\',
+    'SmartAccount.Contracts.Tests',
+    'GovernanceModule',
+    'RecoveryModule',
+    'ThresholdPolicyModule',
+    'SigningModule',
+    'HookOrchestratorModule',
+  ]) {
+    assert.ok(!solution.includes(retired), `SmartAccount.sln still references retired v5 project ${retired}`);
+  }
 
   for (const entrypoint of ['SmartAccount.sln', 'tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj']) {
     assert.ok(native.entrypoints.includes(entrypoint), `the native profile does not name ${entrypoint}`);
   }
 });
 
-test('the native profile keeps its open gates and unverified status', () => {
+test('the native profile keeps its 8 open gates and unverified status aligned with the ledger', () => {
   const native = readProfile().data;
 
   assert.ok(native.externalBoundaries.length >= 2, 'native external boundary must be documented');
-  assert.match(native.externalBoundaries.join('\n'), /SmartAccount/);
+  assert.match(native.externalBoundaries.join('\n'), /contracts\/native\//);
   assert.equal(native.implementationVerified, false);
-  // The cross-proxy authority gate was closed in the local candidate and
-  // replaced by an independent readback requirement; see
-  // `localAuthorityAdmission` in the native profile.
-  // Every gate is machine-checkable: it names its owner and the evidence that
-  // would close it, and the open-boundaries ledger describes the same gates.
+
   const ids = native.openGates.map((gate) => gate.id);
   for (const required of ['CURRENT-PROFILE-ARTIFACT-READBACK', 'EXTERNAL-PROTOCOL-ACCEPTANCE', 'PUBLIC-HARDFORK-ACTIVATION']) {
     assert.ok(ids.includes(required), `the native profile dropped open gate ${required}`);
@@ -124,8 +138,10 @@ test('the native profile keeps its open gates and unverified status', () => {
   assert.equal(ledger.schema, 'aa-native-formal-open-boundaries/v2');
   assert.equal(ledger.status, 'OPEN_BOUNDARIES_RETAINED');
   assert.equal(ledger.implementationVerified, false);
-  assert.equal(ledger.profileVersion, native.version, 'the ledger must describe the shipped profile version');
-  assert.equal(ledger.abiVersion, native.protocolVersion, 'the ledger must describe the shipped ABI version');
+  assert.equal(ledger.protocolVersion, native.protocolVersion);
+  assert.equal(ledger.abiVersion, native.abiVersion);
+  assert.equal(ledger.recordSchemaVersion, native.recordSchemaVersion);
+  assert.equal(ledger.profileDigest, native.profileDigest);
   assert.deepEqual(
     ledger.boundaries.map(({ id, owner, evidence }) => ({ id, owner, evidence })),
     native.openGates,

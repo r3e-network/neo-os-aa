@@ -14,25 +14,24 @@
     <WarningLevel>4</WarningLevel>
     <AnalysisLevel>latest</AnalysisLevel>
     <IsPackable>false</IsPackable>
-    <NeoCoreRoot Condition="'$(NeoCoreRoot)' == ''">$(MSBuildThisFileDirectory)../../../neo-native-core/src/Neo</NeoCoreRoot>
-    <NeoSourceRoot Condition="'$(NeoSourceRoot)' == ''">$(MSBuildThisFileDirectory)../../../neo-native-core/src</NeoSourceRoot>
+    <NeoCoreRoot Condition="'$(NeoCoreRoot)' == ''">$(CandidateCoreRoot)/src/Neo</NeoCoreRoot>
+    <NeoSourceRoot Condition="'$(NeoSourceRoot)' == ''">$(CandidateCoreRoot)/src</NeoSourceRoot>
   </PropertyGroup>
 
-  <!-- The overlay compiles the pinned native core in full and replaces exactly
-       three groups of its files with SA-owned true source:
-         1. Native/NativeContract.cs      - the overlay variant registers SmartAccount
-            and gates its HF_SmartAccountV1 activation;
-         2. Native/SmartAccount*.cs       - generated sync copies of the editable true
-            source in SmartAccount/ (scripts/sync_native_smartaccount.py);
-         3. ApplicationEngine.Runtime.cs - the overlay engine gates permissionless
-            native dispatch.
+  <!-- The overlay compiles the pinned native core in full and replaces the
+       SmartAccount Witness-First consensus surface:
+         1. SmartAccount/NativeContract.cs      - registers SmartAccount and
+            gates HF_PostQuantum / PostQuantumWitnessHeight activation;
+         2. SmartAccount/SmartAccount*.cs & CryptoLib.PostQuantum.cs - canonical
+            Witness-First Track A/B implementations;
+         3. Runtime/ApplicationEngine.Runtime.cs - permissionless Track A/B dispatch.
        Core build outputs (obj/bin) are never compile inputs. NeoCoreRoot and
        NeoSourceRoot are regular MSBuild properties and can be overridden by
        environment variables of the same name. -->
   <ItemGroup>
     <Compile Include="$(NeoCoreRoot)/**/*.cs"
-             Exclude="$(NeoCoreRoot)/obj/**;$(NeoCoreRoot)/bin/**;$(NeoCoreRoot)/SmartContract/Native/NativeContract.cs;$(NeoCoreRoot)/SmartContract/Native/SmartAccount*.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Runtime.cs" />
-    <Compile Include="Runtime/ApplicationEngine.Runtime.cs" />
+             Exclude="$(NeoCoreRoot)/obj/**;$(NeoCoreRoot)/bin/**;$(NeoCoreRoot)/ProtocolSettings.cs;$(NeoCoreRoot)/Ledger/MemoryPool.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Block.cs;$(NeoCoreRoot)/Network/P2P/Payloads/ExtensiblePayload.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Header.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Transaction.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Contract.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Runtime.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Crypto.cs;$(NeoCoreRoot)/SmartContract/Contract.cs;$(NeoCoreRoot)/SmartContract/Helper.cs;$(NeoCoreRoot)/SmartContract/Helper.Bootstrap.cs;$(NeoCoreRoot)/SmartContract/Native/NativeContract.cs;$(NeoCoreRoot)/SmartContract/Native/ContractManagement.Rekey.cs;$(NeoCoreRoot)/SmartContract/Native/CryptoLib.PostQuantum.cs;$(NeoCoreRoot)/SmartContract/Native/SmartAccount*.cs;$(NeoCoreRoot)/Wallets/KeyPair.cs;$(NeoCoreRoot)/Wallets/Helper.cs;$(NeoCoreRoot)/Wallets/Wallet.cs" />
+    <Compile Include="Runtime/*.cs" />
     <Compile Include="SmartAccount/*.cs" />
   </ItemGroup>
 
@@ -52,6 +51,7 @@
     <PackageReference Include="Akka" Version="1.5.70" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
     <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.10" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.10" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.21.0" />
@@ -74,4 +74,12 @@
     <InternalsVisibleTo Include="neodebug-3-adapter" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
+
+  <!-- The UOV-Is-pkc native library, built from https://github.com/r3e-network/uov-is-pkc.
+       This overlay compiles the pinned core's sources in full, CryptoLib.UovIsPkc.cs among
+       them, so it must run the same target the core's own Neo.csproj runs: without it the
+       overlay assembly P/Invokes a library that was never produced and every UOV signature
+       faults at run time instead of verifying. The target fails the build when it cannot
+       produce the library, so a green overlay build always carries it. -->
+  <Import Project="$(NeoCoreRoot)/Targets/UovIsPkc.targets" />
 </Project>

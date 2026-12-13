@@ -6,8 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 import { MORPHEUS_PUBLIC_REGISTRY } from '../src/config/generatedMorpheusRegistry.js';
 import {
-  DEFAULT_SMART_ACCOUNT_HASH,
-  DEFAULT_SMART_ACCOUNT_HASH_TESTNET,
   DEFAULT_DID_PROVIDER,
   DEFAULT_EXPLORER_BASE_URL,
   DEFAULT_MATRIX_CONTRACT_HASH,
@@ -36,7 +34,6 @@ import {
   MORPHEUS_NETWORK_DEFAULTS,
   getRuntimeConfig,
   resolveRuntimeNetwork,
-  resolveSmartAccountHash,
   resolveNetworkMagic,
   resolveOptionalHash,
   resolveRpcUrl,
@@ -46,25 +43,6 @@ import {
 test('sanitizeHex removes prefix and lowercases input', () => {
   assert.equal(sanitizeHex('0xABCD'), 'abcd');
   assert.equal(sanitizeHex('abcd'), 'abcd');
-});
-
-test('resolveSmartAccountHash accepts valid 40-byte hex values', () => {
-  assert.equal(
-    resolveSmartAccountHash('0x49C095CE04D38642E39155F5481615C58227A498'),
-    '49c095ce04d38642e39155f5481615c58227a498'
-  );
-});
-
-test('resolveSmartAccountHash falls back for invalid values', () => {
-  assert.equal(resolveSmartAccountHash('bad-value'), DEFAULT_SMART_ACCOUNT_HASH);
-});
-
-test('default smart account hash tracks the hardened verified deployment', () => {
-  assert.equal(DEFAULT_SMART_ACCOUNT_HASH, '0268a387913b250166ddec032b03332690a1ef78');
-});
-
-test('testnet smart account hash tracks the published V3 testnet deployment', () => {
-  assert.equal(DEFAULT_SMART_ACCOUNT_HASH_TESTNET, 'dbf38e7b2117186bf7a5e17ead702322c0c5b6f2');
 });
 
 test('resolveRpcUrl preserves explicit values and defaults otherwise', () => {
@@ -82,14 +60,9 @@ test('frontend ships a runtime env example for browser and server routes', () =>
   assert.equal(fs.existsSync(examplePath), true, 'expected frontend/.env.example to exist');
 
   const example = fs.readFileSync(examplePath, 'utf8');
-  assert.match(example, /VITE_SA_RPC_URL=/);
   assert.match(example, /VITE_SUPABASE_URL=/);
   assert.match(example, /VITE_SUPABASE_ANON_KEY=/);
-  assert.match(example, /VITE_SA_RELAY_URL=/);
-  assert.match(example, /VITE_SA_RELAY_META_ENABLED=/);
   assert.match(example, /VITE_SA_MATRIX_CONTRACT_HASH=/);
-  assert.match(example, /VITE_SA_MARKET_HASH=/);
-  assert.match(example, /VITE_SA_PAYMASTER_HASH=/);
   assert.match(example, /VITE_WEB3AUTH_CLIENT_ID=/);
   assert.match(example, /VITE_WEB3AUTH_PROJECT_NAME=/);
   assert.match(example, /VITE_WEB3AUTH_NETWORK=/);
@@ -98,10 +71,6 @@ test('frontend ships a runtime env example for browser and server routes', () =>
   assert.match(example, /VITE_DID_NOTIFICATION_ENDPOINT=/);
   assert.match(example, /VITE_MORPHEUS_NEODID_ENDPOINT=/);
   assert.match(example, /VITE_MORPHEUS_ORACLE_KEY_ENDPOINT=/);
-  assert.match(example, /SA_RELAY_RPC_URL=/);
-  assert.match(example, /SA_RELAY_WIF=/);
-  assert.match(example, /SA_RELAY_ALLOWED_HASH=/);
-  assert.match(example, /SA_RELAY_ALLOW_RAW_FORWARD=/);
   assert.match(example, /SUPABASE_SERVICE_ROLE_KEY=/);
   assert.match(example, /DID_EMAIL_WEBHOOK_URL=/);
   assert.match(example, /DID_SMS_WEBHOOK_URL=/);
@@ -109,6 +78,7 @@ test('frontend ships a runtime env example for browser and server routes', () =>
   assert.match(example, /MORPHEUS_RUNTIME_URL=/);
   assert.match(example, /VITE_MORPHEUS_RUNTIME_URL=/);
   assert.match(example, /server-only/i);
+  assert.doesNotMatch(example, /^(?:VITE_)?SA_(?:RELAY|PAYMASTER|MARKET|HASH)_?[A-Z_]*=/m);
 });
 
 test('frontend env example overrides agree with the generated Morpheus registry', () => {
@@ -126,18 +96,12 @@ test('frontend env example overrides agree with the generated Morpheus registry'
   // leave it empty or restate the canonical value; a stale copy would silently
   // retarget whoever copies the example.
   const registryBacked = {
-    VITE_SA_HASH: mainnet.contracts.saCore,
-    VITE_SA_DOMAIN: mainnet.domains.sa,
-    VITE_SA_NETWORK_MAGIC: String(mainnet.networkMagic),
     VITE_SA_MATRIX_CONTRACT_HASH: mainnet.contracts.matrixNameService,
-    VITE_SA_MARKET_HASH: mainnet.contracts.saAddressMarket,
-    VITE_SA_PAYMASTER_HASH: mainnet.contracts.saPaymaster,
     VITE_NEODID_DOMAIN: mainnet.domains.neodid,
     VITE_MORPHEUS_RUNTIME_URL: mainnet.morpheus.publicApiUrl,
     VITE_MORPHEUS_TESTNET_RUNTIME_URL: testnet.morpheus.publicApiUrl,
     VITE_MORPHEUS_API_BASE_URL: mainnet.morpheus.publicApiUrl,
     VITE_MORPHEUS_NEODID_SERVICE_DID: mainnet.morpheus.neoDidServiceDid,
-    SA_RELAY_ALLOWED_HASH: mainnet.contracts.saCore,
     MORPHEUS_RUNTIME_URL: mainnet.morpheus.publicApiUrl,
     MORPHEUS_MAINNET_RUNTIME_URL: mainnet.morpheus.publicApiUrl,
     MORPHEUS_TESTNET_RUNTIME_URL: testnet.morpheus.publicApiUrl,
@@ -155,28 +119,18 @@ test('frontend env example overrides agree with the generated Morpheus registry'
 
 test('getRuntimeConfig prefers Vite overrides', () => {
   const config = getRuntimeConfig({
-    VITE_SA_HASH: '0x1111111111111111111111111111111111111111',
     VITE_SA_RPC_URL: 'https://rpc.example.org'
   });
 
   assert.deepEqual(config, {
     morpheusNetwork: 'mainnet',
-    smartAccountHash: '1111111111111111111111111111111111111111',
-    smartAccountDomain: 'smartwallet.neo',
     rpcUrl: 'https://rpc.example.org',
     networkMagic: 860833102,
     supabaseUrl: '',
     supabaseAnonKey: '',
-    relayEndpoint: '/api/relay-transaction',
-    relayRpcUrl: 'https://rpc.example.org',
-    relayMetaEnabled: false,
-    relayRawEnabled: false,
     explorerBaseUrl: DEFAULT_EXPLORER_BASE_URL,
     matrixContractHash: DEFAULT_MATRIX_CONTRACT_HASH,
-    addressMarketHash: 'ae7afe3a85ab08bfd1d4907b35ae8b80c75b3a69',
-    paymasterHash: 'a0defa2bc6d7a71ba1e237149287c8ca4ff46caf',
     n3IndexApiBaseUrl: DEFAULT_N3INDEX_API_BASE_URL,
-    saReadApiBaseUrl: '',
     n3IndexNetwork: 'mainnet',
     neoNnsContractHash: '50ac1c37690cc2cfc594472833cf57505d5f46de',
     web3AuthClientId: '',
@@ -226,10 +180,7 @@ test('getRuntimeConfig uses testnet defaults when the selected runtime network i
     VITE_SA_NETWORK: 'testnet',
   });
 
-  assert.equal(config.smartAccountHash, DEFAULT_SMART_ACCOUNT_HASH_TESTNET);
-  assert.equal(config.smartAccountDomain, '');
   assert.equal(config.rpcUrl, DEFAULT_RPC_URL_TESTNET);
-  assert.equal(config.relayRpcUrl, DEFAULT_RPC_URL_TESTNET);
   assert.equal(config.networkMagic, 894710606);
   assert.equal(config.n3IndexNetwork, 'testnet');
   assert.equal(config.neoDidDomain, '');
@@ -246,17 +197,11 @@ test('network magic follows the active runtime network', () => {
 
 test('network magic honours an explicit override and rejects junk', () => {
   assert.equal(resolveNetworkMagic('123456789'), 123456789);
-  assert.equal(getRuntimeConfig({ VITE_SA_NETWORK: 'testnet', VITE_SA_NETWORK_MAGIC: '111222333' }).networkMagic, 111222333);
   // Non-numeric / non-positive values fall back to the network default.
-  assert.equal(getRuntimeConfig({ VITE_SA_NETWORK: 'testnet', VITE_SA_NETWORK_MAGIC: 'nope' }).networkMagic, 894710606);
 });
 
 test('network defaults keep mainnet and testnet anchors explicit', () => {
   assert.deepEqual(MORPHEUS_NETWORK_DEFAULTS.mainnet, {
-    smartAccountHash: '0268a387913b250166ddec032b03332690a1ef78',
-    smartAccountDomain: 'smartwallet.neo',
-    addressMarketHash: 'ae7afe3a85ab08bfd1d4907b35ae8b80c75b3a69',
-    paymasterHash: 'a0defa2bc6d7a71ba1e237149287c8ca4ff46caf',
     rpcUrl: 'https://api.n3index.dev/mainnet',
     networkMagic: 860833102,
     n3IndexNetwork: 'mainnet',
@@ -264,10 +209,6 @@ test('network defaults keep mainnet and testnet anchors explicit', () => {
     morpheusApiBaseUrl: DEFAULT_MORPHEUS_API_BASE_URL,
   });
   assert.deepEqual(MORPHEUS_NETWORK_DEFAULTS.testnet, {
-    smartAccountHash: 'dbf38e7b2117186bf7a5e17ead702322c0c5b6f2',
-    smartAccountDomain: '',
-    addressMarketHash: '6b979cdd246cc6491a20000a2a822e497c92c23b',
-    paymasterHash: '',
     rpcUrl: 'https://api.n3index.dev/testnet',
     networkMagic: 894710606,
     n3IndexNetwork: 'testnet',

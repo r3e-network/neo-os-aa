@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import {
   resolveMorpheusOracleCvmId,
-  resolveMorpheusPaymasterEndpoint,
   resolveMorpheusRuntimeBase,
   resolveMorpheusRuntimeToken,
   resolveMorpheusWorkflowIds,
@@ -238,36 +237,29 @@ test('morpheus oracle key proxy routes GET requests through the unified edge pat
   }
 });
 
-test('morpheus paymaster endpoint resolves from the generated runtime catalog', async () => {
-  const originalRuntimeUrl = process.env.MORPHEUS_TESTNET_RUNTIME_URL;
-  process.env.MORPHEUS_TESTNET_RUNTIME_URL = 'https://oracle.meshmini.app/testnet';
-
-  try {
-    assert.ok(resolveMorpheusWorkflowIds().includes('paymaster.authorize'));
-    assert.equal(
-      resolveMorpheusPaymasterEndpoint('testnet'),
-      'https://oracle.meshmini.app/testnet/paymaster/authorize'
-    );
-  } finally {
-    if (originalRuntimeUrl == null) delete process.env.MORPHEUS_TESTNET_RUNTIME_URL;
-    else process.env.MORPHEUS_TESTNET_RUNTIME_URL = originalRuntimeUrl;
-  }
+test('morpheus workflow discovery excludes the retired sponsorship route', () => {
+  const workflows = resolveMorpheusWorkflowIds();
+  assert.ok(workflows.includes('oracle.query'));
+  assert.ok(workflows.includes('neodid.action_ticket'));
+  assert.ok(!workflows.includes('paymaster.authorize'));
 });
 
 test('morpheus oracle CVM id resolves from network-scoped env or runtime catalog', () => {
   const snapshot = {
+    MORPHEUS_TESTNET_ORACLE_CVM_ID: process.env.MORPHEUS_TESTNET_ORACLE_CVM_ID,
+    MORPHEUS_ORACLE_CVM_ID: process.env.MORPHEUS_ORACLE_CVM_ID,
     MORPHEUS_TESTNET_PAYMASTER_APP_ID: process.env.MORPHEUS_TESTNET_PAYMASTER_APP_ID,
-    MORPHEUS_PAYMASTER_APP_ID: process.env.MORPHEUS_PAYMASTER_APP_ID,
   };
 
-  process.env.MORPHEUS_TESTNET_PAYMASTER_APP_ID = 'testnet-app-override';
-  process.env.MORPHEUS_PAYMASTER_APP_ID = 'global-app-override';
+  process.env.MORPHEUS_TESTNET_ORACLE_CVM_ID = 'testnet-app-override';
+  process.env.MORPHEUS_ORACLE_CVM_ID = 'global-app-override';
+  process.env.MORPHEUS_TESTNET_PAYMASTER_APP_ID = 'retired-override';
 
   try {
     assert.equal(resolveMorpheusOracleCvmId('testnet'), 'testnet-app-override');
-    delete process.env.MORPHEUS_TESTNET_PAYMASTER_APP_ID;
+    delete process.env.MORPHEUS_TESTNET_ORACLE_CVM_ID;
     assert.equal(resolveMorpheusOracleCvmId('testnet'), 'global-app-override');
-    delete process.env.MORPHEUS_PAYMASTER_APP_ID;
+    delete process.env.MORPHEUS_ORACLE_CVM_ID;
     assert.equal(resolveMorpheusOracleCvmId('testnet'), 'ddff154546fe22d15b65667156dd4b7c611e6093');
   } finally {
     for (const [key, value] of Object.entries(snapshot)) {

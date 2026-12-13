@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { apiFetch, resolveApiFetchTimeoutMs } from '../api/outboundFetch.js';
 import { DEFAULT_FETCH_TIMEOUT_MS } from '../src/utils/fetchWithTimeout.js';
 import morpheusOracleKeyHandler from '../api/morpheus-oracle-public-key.js';
-import relayHandler from '../api/relay-transaction.js';
 
 // L1 regression coverage: every outbound fetch from the API surface must run behind an
 // abort-based timeout so a hung upstream can never wedge a serverless invocation until the
@@ -128,37 +127,6 @@ test('L1: morpheus oracle-key proxy cannot be wedged by a hung upstream', async 
     assert.ok(Date.now() - started < 3000, 'the invocation settled inside the budget');
     assert.equal(calls.length, 1, 'exactly one upstream call was attempted');
     assert.equal(calls[0].signal, true, 'the upstream call carried an abort signal');
-  } finally {
-    global.fetch = originalFetch;
-    restoreEnv(snapshot);
-  }
-});
-
-test('L1: relay raw-forward answers 502 (not a hung invocation) when the RPC stalls', async () => {
-  const snapshot = snapshotEnv();
-  const originalFetch = global.fetch;
-  const calls = [];
-
-  process.env.SA_API_FETCH_TIMEOUT_MS = '25';
-  delete process.env.MORPHEUS_NETWORK;
-  process.env.SA_RELAY_ALLOW_RAW_FORWARD = '1';
-  process.env.SA_RELAY_MAINNET_RPC_URL = 'https://rpc.example.invalid';
-  process.env.SA_RELAY_MAINNET_WIF = 'dummy-wif';
-  global.fetch = neverResolvingFetch(calls);
-
-  try {
-    const res = createResponse();
-    await withinBudget(relayHandler({
-      method: 'POST',
-      headers: {},
-      socket: { remoteAddress: `l1-relay-${Date.now()}` },
-      body: { rawTransaction: '0xdeadbeef' },
-    }, res));
-
-    assert.equal(res.statusCode, 502, 'a stalled RPC surfaces as a clean 502');
-    assert.equal(res.payload?.error, 'relay_network_error');
-    assert.ok(calls.length >= 1, 'the upstream RPC was attempted');
-    assert.equal(calls[0].signal, true, 'the RPC call carried an abort signal');
   } finally {
     global.fetch = originalFetch;
     restoreEnv(snapshot);

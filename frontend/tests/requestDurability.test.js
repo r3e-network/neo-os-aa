@@ -284,37 +284,6 @@ test('F-14: a failure-journal write against an erroring backend never throws eit
   }
 });
 
-test('F-13: the relay route answers 503 request_persistence_backend_unavailable (with Retry-After) when the backend errors in production', async () => {
-  // Route-level wiring: the begin-phase backend outage must surface as a clear
-  // 503 BEFORE any validation, rate limiting or relay work runs — not as an
-  // opaque platform 500 crash.
-  const relayHandler = (await import('../api/relay-transaction.js')).default;
-  const snapshot = snapshotDurabilityEnv();
-  const restoreFetch = stubThrowingFetch();
-  const originalError = console.error;
-  const errorLogs = [];
-  console.error = (...args) => errorLogs.push(args.join(' '));
-
-  configureErroringUpstash();
-  process.env.NODE_ENV = 'production';
-  delete process.env.VERCEL_ENV;
-
-  try {
-    const { res, state } = createResStub();
-    await relayHandler({ method: 'POST', headers: {}, body: { requestId: 'f13-route-probe' } }, res);
-
-    assert.equal(state.statusCode, 503, 'the route fails closed with a clear 5xx');
-    assert.equal(state.body?.error, 'request_persistence_backend_unavailable');
-    assert.ok(Number(state.body?.retryAfter) > 0, 'the body carries a retry hint');
-    assert.ok(Number(state.headers['retry-after']) > 0, 'the Retry-After header is set');
-    assert.ok(errorLogs.length >= 1, 'the outage is logged loudly');
-  } finally {
-    restoreFetch();
-    console.error = originalError;
-    restoreDurabilityEnv(snapshot);
-  }
-});
-
 test('F-13: the draft-operator route answers 503 request_persistence_backend_unavailable when the backend errors in production', async () => {
   const draftOperatorHandler = (await import('../api/draft-operator.js')).default;
   const snapshot = snapshotDurabilityEnv();

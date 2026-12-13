@@ -1,75 +1,42 @@
+# SmartAccount Witness-First documentation
 
-The product is the **Neo Smart Account — SA**. "AA" is used only where it
-names Ethereum account abstraction. Every document below uses SA for this
-system.
+[中文](INDEX.zh-CN.md) · [Normative protocol spec](../protocol/NEO_SmartAccount_Protocol.md) · [Parameters](../protocol/profile.json) · [Native ABI](../protocol/smartaccount-native.abi.json)
 
-Start with the root [README](../README.md); this index is the map, not the
-manual. Documentation is organized as reader books: each opens with a chapter
-table of contents. The frontend help pages under `frontend/src/assets/docs/`
-are generated slices of these books: after editing one, regenerate them with
-`npm run sync:docs` in `frontend/` (or `node scripts/sync-frontend-docs.mjs`).
+Protocol/ABI **1** · Record schema **1** · Signing domains **5** (`Dnative`, `DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`) · Built-in M-of-N threshold changes (Policy delay and window, each `40,320` blocks at 15 s or `201,600` at 3 s). `protocol/NEO_SmartAccount_Protocol.md` is the canonical normative specification.
 
-## Where to go by role
+## Start by role
 
-| Reader | Read this | What it answers |
+| Reader | English | 中文 |
 | --- | --- | --- |
-| Users and wallet operators | [GUIDE.md](GUIDE.md) · [中文](GUIDE.zh-CN.md) | The end-to-end mental model, the workflow lifecycle, the native account workspace, threshold wallet authorities and signed transaction import |
-| DApp / SDK developers | [SDK.md](SDK.md) · [中文](SDK.zh-CN.md) | `NativeSmartAccountClient` usage: discovery, identity, creation, account state, execution, credential generations, modules, account actions and fees, plus threshold sessions |
-| Module (plugin) developers | [SA-MODULE-PROTOCOL.md](SA-MODULE-PROTOCOL.md) · [中文](SA-MODULE-PROTOCOL.zh-CN.md) · [模块 NEP 接入说明](proposals/SMARTACCOUNT-MODULE-NEPS.zh-CN.md) | Module behavior under the closed 26-method native ABI: namespaces, limits, operation encoding, signing domains, callback ABI, lifecycle and time locks, gas and cost, the capability profile and the error and event tables. Module behavior never extends the native ABI; read the [v4.1 IDL](proposals/smartaccount-v4.1.idl.json) first. The last two chapters, "Appendix: Module developer guide" and "Frontend module chooser guide", exist in English only |
-| Architects | [ARCHITECTURE.md](ARCHITECTURE.md) · [中文](ARCHITECTURE.zh-CN.md) — and — [SECURITY.md](SECURITY.md) · [中文](SECURITY.zh-CN.md) | Architecture book: native system architecture, account identity and authority, execution and revocation, supported policy modules, fees and user experience, verification and activation. Security book: trust boundaries, execution security, configuration and governance, emergency containment, recovery, failure semantics, module trust assumptions, open boundaries and the frontend dependency security assessment |
-| Security architects and core developers | [SA-POST-QUANTUM.md](SA-POST-QUANTUM.md) · [中文](SA-POST-QUANTUM.zh-CN.md) · [whitepaper PDF](Neo-Smart-Account-Post-Quantum-Whitepaper-zh-CN.pdf) · [deck](Neo-Smart-Account-Post-Quantum-zh-CN.pptx) · [EN](Neo-Smart-Account-Post-Quantum-en-US.pptx) | The post-quantum scheme (design, not implemented): what a quantum computer breaks, the measured hash cost and witness limits that force two platform changes, the `CryptoLib` methods, prices and witness capacity, the signature blob, `PQValidator` and the PQ signature script, the address-stable migration, the roadmap and the Bitcoin / Ethereum comparison |
-| Node operators and operations | [OPERATIONS.md](OPERATIONS.md) · [中文](OPERATIONS.zh-CN.md) | Local validation, generated and pinned files, evidence rules |
-| Presenters | [Neo-Smart-Account-Protocol-Design-zh-CN.pptx](Neo-Smart-Account-Protocol-Design-zh-CN.pptx) · [EN](Neo-Smart-Account-Protocol-Design-en-US.pptx) | The 49-slide protocol design deck in Chinese and English (protocol only, no implementation). Each slide carries its speaker notes and a step-by-step build animation; the standalone script, recording and subtitles are not versioned |
-| Full protocol specification | [Neo-Smart-Account-Documentation-zh-CN.pdf](Neo-Smart-Account-Documentation-zh-CN.pdf) | 50 pages; a complete Chinese reading edition (PDF) derived from the authoritative [v4.1 IDL](proposals/smartaccount-v4.1.idl.json) and [SA-SPEC.zh-CN.md](SA-SPEC.zh-CN.md). It is not an independent authority: conflicts resolve to the IDL and SA-SPEC |
+| User, presenter or wallet operator | [Guide](GUIDE.md) · [One address across key changes](SA-WALLET-EXPERIENCE.md) | [使用指南](GUIDE.zh-CN.md) · [同址换钥时序图](SA-WALLET-EXPERIENCE.zh-CN.md) |
+| SDK and application developer | [SDK](SDK.md) | [SDK](SDK.zh-CN.md) |
+| Architect / Layer-2 extension boundary | [Architecture](ARCHITECTURE.md) · [Policy extension boundary](SA-MODULE-PROTOCOL.md) · [Security](SECURITY.md) | [架构](ARCHITECTURE.zh-CN.md) · [扩展策略边界](SA-MODULE-PROTOCOL.zh-CN.md) · [安全](SECURITY.zh-CN.md) |
+| Node or local validation operator | [Operations](OPERATIONS.md) | [运行与验证](OPERATIONS.zh-CN.md) |
+| Cryptography and pricing reviewer | [Post-quantum design](SA-POST-QUANTUM.md) | [抗量子设计](SA-POST-QUANTUM.zh-CN.md) |
+| Rollout planner or reviewer of open decisions | [Post-quantum roadmap](SA-PQ-ROADMAP.md) | [抗量子路线图](SA-PQ-ROADMAP.zh-CN.md) |
 
-## Language policy
+## Whitepapers and presentations by protocol
 
-English is the normative text of the reader books. The six reader books and
-this index carry a Chinese counterpart named `<name>.zh-CN.md` whose H2/H3
-heading sequence matches the English book, and each Chinese file states in its
-first paragraph that the English file wins on conflict. The one declared
-exception is the module protocol book: chapters 1–18 are parallel and its last
-two chapters, "Appendix: Module developer guide" and "Frontend module chooser
-guide", exist in English only. The root README is also bilingual. A guard in
-`frontend/tests/docsTruth.test.js` compares the heading sequences.
+SmartAccount covers account identity, thresholds, delegated sessions and recovery. The post-quantum signature protocol covers the scheme registry, native witnesses and signing devices for Track A accounts. Each has its own activation conditions.
 
-| Coverage | Documents | Note |
+| Protocol | English | 中文 |
 | --- | --- | --- |
-| Bilingual (EN + `.zh-CN.md`) | The six reader books, this index, the root README, the module protocol book and two native proposals ([SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md), [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md)) | 11 pairs; only the module protocol book has English-only chapters (its last two) |
-| English only | The NEP drafts and machine-readable files under [proposals/](proposals/) listed in "Current protocol" below, the [verification book](engineering/VERIFICATION-AND-GATES.md) and the [Morpheus registry record](engineering/MORPHEUS-REGISTRY.md) | NEP drafts are written for the Neo pipeline, which reads English; machine-readable files have no prose to translate |
-| Chinese only | [SA-SPEC.zh-CN.md](SA-SPEC.zh-CN.md), [SMARTACCOUNT-MODULE-NEPS.zh-CN.md](proposals/SMARTACCOUNT-MODULE-NEPS.zh-CN.md) and [NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | The specification, the module-NEP reading guide and the Chinese reading copy of the Crypto NEP draft |
+| **SmartAccount** · 24 slides | [PDF](Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](Neo-SmartAccount-Protocol-Design-en-US.script.md) | [PDF](Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-SmartAccount-Protocol-Design-zh-CN.script.md) |
+| **Post-quantum signatures** · 21 slides | [PDF](Neo-Post-Quantum-Whitepaper-en-US.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-en-US.pptx) · [Script](Neo-Post-Quantum-Protocol-Design-en-US.script.md) | [PDF](Neo-Post-Quantum-Whitepaper-zh-CN.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-Post-Quantum-Protocol-Design-zh-CN.script.md) |
 
-## Current protocol
+Build separately with `python scripts/build_materials.py --protocol smartaccount` or `--protocol pq`. Run `python scripts/build_materials.py --check` to verify both families.
 
-There is one protocol and it is unpublished: nothing has been deployed to a public network.
+## Evidence and adjacent standards
 
-| Layer | Source | Role |
-| --- | --- | --- |
-| Native ABI | [proposals/smartaccount-v4.1.idl.json](proposals/smartaccount-v4.1.idl.json) · [SA-SPEC.zh-CN.md](SA-SPEC.zh-CN.md) | The authority: 26 methods, 15 events, the operation encoding, nonce channels, digest and signing domain, storage layout and hardfork rules. Where prose and IDL disagree, the IDL wins. `python scripts/check_smartaccount_v41_idl.py` checks the IDL against the native attributes and the manifest fixture |
-| Module behavior | [SA-MODULE-PROTOCOL.md](SA-MODULE-PROTOCOL.md) · [中文](SA-MODULE-PROTOCOL.zh-CN.md) | What validators, hooks and policy modules must do under the native ABI |
-| Parameters | [proposals/smartaccount-native-profile-parameters.json](proposals/smartaccount-native-profile-parameters.json) · [profile.json](../contracts/native/profile.json) | The single parameter set that wallets, packaging and acceptance check; `docs/proposals/validate-native-smartaccount-profile.py` validates it |
-| Core NEP draft | [nep-smartaccount-entry-verifier.mediawiki](proposals/nep-smartaccount-entry-verifier.mediawiki) | The native SmartAccount protocol service and its entry verification |
-| Module NEP drafts | [nep-smartaccount-module-interface.mediawiki](proposals/nep-smartaccount-module-interface.mediawiki) · [nep-smartaccount-module-profiles.mediawiki](proposals/nep-smartaccount-module-profiles.mediawiki) | The common module interface and the named module profiles |
-| Crypto NEP draft | [nep-cryptolib-post-quantum.mediawiki](proposals/nep-cryptolib-post-quantum.mediawiki) · [中文阅读版](proposals/NEP-CRYPTOLIB-POST-QUANTUM.zh-CN.md) | The two `CryptoLib` post-quantum verification methods, the transaction witness capacity, their hard-fork gate and price (draft, not implemented) |
-| Compiled module ABI | [smartaccount-module-abis.md](proposals/smartaccount-module-abis.md) · [smartaccount-named-module-interfaces.json](proposals/smartaccount-named-module-interfaces.json) · [smartaccount-module-profile.schema.json](proposals/smartaccount-module-profile.schema.json) | The module callback ABI as compiled, the named interfaces and the profile schema |
-| Native design notes | [SMARTACCOUNT-NATIVE-MODULE-PROFILES](proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md) · [SMARTACCOUNT-POST-QUANTUM](proposals/SMARTACCOUNT-POST-QUANTUM.md) | Module packaging and the post-quantum design (not implemented); each has a `.zh-CN.md` counterpart |
-| Review map | [SMARTACCOUNT-ISSUE-242-CONFORMANCE.md](proposals/SMARTACCOUNT-ISSUE-242-CONFORMANCE.md) | Maps each review area of the [native SmartAccount discussion](https://github.com/neo-project/proposals/issues/242) to its rule and its evidence; it records no upstream acceptance |
+- [Consistency audit in Chinese](SA-CONSISTENCY-AUDIT.zh-CN.md) records the cross-checks and the boundaries of this release snapshot.
+- [Stable account identity](engineering/SMARTACCOUNT-STABLE-ADDRESS.zh-CN.md) covers registration, rotation and mnemonic discovery (Chinese).
+- [Verification and gates](engineering/VERIFICATION-AND-GATES.md) summarizes the Witness-First verification lanes (1,576 C# tests, 44 JS SDK unit tests, [Rocq 9.0.1 joint proofs](SA-FORMAL-VERIFICATION.zh-CN.md) with 76 protocol proofs, 11 compiled arithmetic proofs, 52 rejected core model mutations, 119 SDK size checks and 6 session encoding examples, loopback RPC transport, Playwright browser suites) and distinguishes them from the 8 open release gates in [open-boundaries ledger](SA-NATIVE-OPEN-BOUNDARIES.json).
+- [Eight draft NEPs](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
 
-## Engineers and verification
+  [Ordinary verification script](../protocol/neps/nep-pq-native-witness.md) · [SmartAccount verification script](../protocol/neps/nep-smartaccount-verification-script.md) · [Native account service](../protocol/neps/nep-smartaccount.md) · [Key derivation](../protocol/neps/nep-pq-key-derivation.md) · [Private key encryption](../protocol/neps/nep-pq-keystore.md) · [NEP-6 wallets](../protocol/neps/nep-pq-wallet.md) · [Client interoperability](../protocol/neps/nep-smartaccount-client-interop.md) · [Hardware signer](../protocol/neps/nep-pq-hardware-signer.md)
+- [Specification entry](SA-SPEC.md) · [Wallet experience](SA-WALLET-EXPERIENCE.md) · [Witness diagnostics](SA-WITNESS-DIAGNOSTICS.md) · [Indexer discovery](SA-INDEXER-DISCOVERY.md).
+- [External Morpheus registry](engineering/MORPHEUS-REGISTRY.md) is independent service metadata, not SmartAccount activation evidence.
 
-- [engineering/VERIFICATION-AND-GATES.md](engineering/VERIFICATION-AND-GATES.md) — "SA Formal Verification" (status, ABI projection acceptance obligations, artifacts, security boundaries) and "SA contracts: reproducible build from published packages" (what is pinned, restore / build / test, reproduce, what the bytes are and are not, how to bump)
-- [engineering/MORPHEUS-REGISTRY.md](engineering/MORPHEUS-REGISTRY.md) — the external Morpheus wallet service registry; it is not part of the protocol
-- Build packaging: [../sdk/js/PACKAGING.md](../sdk/js/PACKAGING.md) and the Neo platform package pins in [../contracts/neo-platform-packages.json](../contracts/neo-platform-packages.json)
-- Open boundaries as a machine-readable ledger: [SA-NATIVE-OPEN-BOUNDARIES.json](SA-NATIVE-OPEN-BOUNDARIES.json)
+## Maintenance and review
 
-## Evidence receipts
-
-`docs/reports/` holds dated machine receipts. A receipt is evidence only for
-the commit, artifacts and runtime it names; it is never a statement about the
-current tree. Each remaining receipt is read by a script or by the normative
-document that cites it:
-
-| Receipt | Read by | Covers |
-| --- | --- | --- |
-| [sa-native-validator-benchmark-20261130.json](reports/sa-native-validator-benchmark-20261130.json) | `.github/workflows/native-profile.yml`, `scripts/test_native_profile_ci.py`, `scripts/test_native_budget_benchmark.py` | The current v4 SessionKey/NeoWitness/MultiSig validator route matrix, its semantic controls and the local fixed-snapshot benchmark of core 305fc97b |
-| [sa-fee-scenarios-20261201/](reports/sa-fee-scenarios-20261201/) | `docs/SA-MODULE-PROTOCOL.md` §11.2 | The measured execution-engine, network-fee and signed-size receipt behind the nine-row cost table |
+[Changelog](../CHANGELOG.md) · [Design decisions (中文)](SA-DESIGN-REVIEW.zh-CN.md) · [Benchmarks (中文)](SA-ITERATION.zh-CN.md) · [Neo Express replay (中文)](engineering/NEO-EXPRESS-VERIFICATION.zh-CN.md) · [Formal checks](../formal/README.md)

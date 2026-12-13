@@ -1,10 +1,11 @@
+import { watch } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { createI18nController } from '@/i18n';
 
 const MainLayout = () => import('@/components/layout/MainLayout.vue');
 const HomeView = () => import('@/views/HomeView.vue');
 const ConsoleView = () => import('@/views/ConsoleView.vue');
-const IdentityView = () => import('@/views/IdentityView.vue');
+const TransactionReferenceView = () => import('@/views/TransactionReferenceView.vue');
 const TransactionInfoView = () => import('@/views/TransactionInfoView.vue');
 const NativeAccountWorkspace = () => import('@/features/native/NativeAccountWorkspace.vue');
 const DocsView = () => import('@/views/DocsView.vue');
@@ -19,7 +20,7 @@ const routes = [
         path: '',
         name: 'home',
         component: HomeView,
-        meta: { breadcrumb: 'Home', breadcrumbKey: 'nav.home', titleKey: 'page.titleHome', title: 'Neo Smart Account — Smart Wallets on Neo N3' }
+        meta: { breadcrumb: 'Home', breadcrumbKey: 'nav.home', titleKey: 'page.titleHome', title: 'Neo N3 SmartAccount — Read-only Workspace' }
       },
       {
         path: 'console',
@@ -28,16 +29,10 @@ const routes = [
         meta: { breadcrumb: 'Console', breadcrumbKey: 'nav.console', titleKey: 'page.titleConsole', title: 'Console — Neo Smart Account' }
       },
       {
-        path: 'identity',
-        name: 'identity-workspace',
-        component: IdentityView,
-        meta: { breadcrumb: 'Identity', breadcrumbKey: 'nav.identity', titleKey: 'page.titleIdentity', title: 'Identity Workspace — Neo Smart Account' }
-      },
-      {
         path: 'native',
         name: 'native-account',
         component: NativeAccountWorkspace,
-        meta: { breadcrumb: 'Native accounts', title: 'Native Accounts — Neo Smart Account' }
+        meta: { breadcrumb: 'Native accounts', breadcrumbKey: 'nav.native', titleKey: 'page.titleNative', title: 'Native Accounts — Neo Smart Account' }
       },
       {
         path: 'docs',
@@ -46,9 +41,9 @@ const routes = [
         meta: { breadcrumb: 'Docs', breadcrumbKey: 'nav.docs', titleKey: 'page.titleDocs', title: 'Documentation — Neo Smart Account' }
       },
       {
-        path: 'transaction-info/:txid',
+        path: 'transaction-info/:txid?',
         name: 'transaction-info',
-        component: TransactionInfoView,
+        component: TransactionReferenceView,
         props: true,
         meta: { breadcrumb: 'Transaction Info', breadcrumbKey: 'nav.transactionInfo', titleKey: 'page.titleTransaction', title: 'Transaction Info — Neo Smart Account' }
       },
@@ -79,12 +74,21 @@ const router = createRouter({
 
 const i18n = createI18nController();
 
-router.afterEach((to) => {
+function applyRouteTitle(to) {
+  if (typeof document === 'undefined' || !to) return;
   if (to.meta?.titleKey) {
     document.title = i18n.t(to.meta.titleKey, to.meta.title || '');
   } else if (to.meta?.title) {
     document.title = to.meta.title;
   }
+}
+
+router.afterEach((to) => {
+  applyRouteTitle(to);
+});
+
+watch(i18n.locale, () => {
+  applyRouteTitle(router.currentRoute.value);
 });
 
 export default router;

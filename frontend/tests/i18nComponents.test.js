@@ -4,14 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const files = [
-  'src/features/operations/components/LoadAccountPanel.vue',
-  'src/features/operations/components/OperationComposerPanel.vue',
-  'src/features/operations/components/SignatureWorkflowPanel.vue',
-  'src/features/operations/components/BroadcastOptionsPanel.vue',
-  'src/features/operations/components/RelayPreflightPanel.vue',
-  'src/features/operations/components/ActivitySidebar.vue',
-  'src/features/operations/components/HomeOperationsWorkspace.vue',
+  'src/views/HomeView.vue',
+  'src/views/ConsoleView.vue',
   'src/views/TransactionInfoView.vue',
+  'src/features/native/NativeAccountWorkspace.vue',
+  'src/features/operations/components/OperatorKeyBackupPanel.vue',
 ];
 
 test('major workspace views opt into i18n', () => {

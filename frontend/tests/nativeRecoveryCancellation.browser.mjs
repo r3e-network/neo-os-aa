@@ -1,315 +1,134 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { createServer } from "vite";
-import { chromium } from "playwright";
-import { fileURLToPath } from "node:url";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import {
-  createNativeRpcFixture,
-  nativeTestCustody,
-  nativeTestRecovery,
-  nativeTestRecoverySeat,
-  nativeTestIdentity,
-} from "./fixtures/nativeRpcFixture.js";
-import { getAddressFromScriptHash } from "../src/utils/neo.js";
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { A, H, I, accountId, createNativeFixture, memberClassicKeyHash } from './fixtures/nativeRpcFixture.js';
+import { openNativeWorkspace } from './fixtures/nativeBrowser.js';
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const payer = "66".repeat(20);
-const PROFILE_READY =
-  "Node supports the current SmartAccount protocol.";
-const evidenceDir =
-  process.env.NATIVE_CANCELLATION_EVIDENCE_DIR ||
-  join(tmpdir(), "sa-native-recovery-cancellation");
-const evidenceStage = process.env.NATIVE_CANCELLATION_EVIDENCE_STAGE || "current";
-
-test("recovery cancellation separates its payer and authority and invalidates stale UI", {
-  timeout: 120000,
-}, async () => {
-  const fixture = createNativeRpcFixture();
-  fixture.state.registered = true;
-  // v4 keeps the recovery authority in the account descriptor; a zero address
-  // disables it, so the fixture must declare the separately controlled wallet.
-  fixture.state.recovery = nativeTestRecovery;
-  fixture.state.modules.push(nativeTestRecoverySeat);
-  fixture.state.time = 1900000000000;
-  const maturity = fixture.state.time + 60000;
-  fixture.state.pendingRecovery = {
-    newCustody: "55".repeat(20),
-    initiatedAt: fixture.state.time - 60000,
-    matureAt: maturity,
-    authorityEpochAtInit: 1,
+test('editing a session hash releases the form and preserves a newer localized error', { timeout: 90_000 }, async (t) => {
+  const rpc = createNativeFixture();
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let holdSession = false;
+  const wrap = (send) => async (method, params) => {
+    const result = send(method, params);
+    if (holdSession && method === 'invokescript' && result.stack.length === 4) {
+      holdSession = false;
+      started.resolve();
+      await release.promise;
+    }
+    return result;
   };
-  const errors = [], simulations = [];
-  await mkdir(evidenceDir, { recursive: true });
-  const server = await createServer({
-    root,
-    server: { host: "127.0.0.1", port: 0, watch: { ignored: ["**/*"] } },
-    logLevel: "error",
-  });
-  await server.listen();
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({
-    viewport: { width: 1440, height: 1100 },
-    acceptDownloads: true,
-  });
-  page.setDefaultTimeout(15000);
+  const { page, fillTrust, verify, lookup, walletCalls, errors, screenshot } = await openNativeWorkspace(t, rpc, wrap);
+  await fillTrust();
+  await verify();
+  await page.getByText('Checks passed', { exact: false }).waitFor();
+  await page.getByLabel('Account ID').fill(accountId);
+  await lookup();
+  const field = page.getByLabel('Session key hash (32-byte hex)');
+  const submit = page.getByRole('button', { name: 'Inspect session key' });
+  await field.fill('aa'.repeat(32));
+  holdSession = true;
+  await submit.click();
   try {
-    page.on("pageerror", (error) => errors.push(error.message));
-    page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
-    });
-    await page.addInitScript(() => localStorage.setItem("sa_locale", "en"));
-    await page.route("https://native.fixture.test/rpc", async (route) => {
-      const { id, method, params } = route.request().postDataJSON();
-      const result = await fixture.send(method, params);
-      if (method === "invokescript") {
-        // A plan the read surface does not answer is a reviewed account action.
-        const script = Buffer.from(params[0], "base64").toString("hex");
-        if (!fixture.answers().has(script))
-          simulations.push({ script, signers: structuredClone(params[1] ?? []) });
-      }
-      await route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({ jsonrpc: "2.0", id, result }),
-      });
-    });
-    await page.exposeFunction("nativeWalletInvoke", async (request) => {
-      simulations.push({ invoked: request });
-      return { txid: "aa".repeat(32) };
-    });
-    await page.addInitScript(
-      ({ address, hash }) => {
-        window.__nativeWalletAccount = { address, hash };
-        window.neo3Dapi = {
-          getAccount: async () => window.__nativeWalletAccount,
-          getNetwork: async () => ({ magic: 123 }),
-          invoke: (request) => window.nativeWalletInvoke(request),
-        };
-      },
-      { address: getAddressFromScriptHash(nativeTestCustody), hash: nativeTestCustody },
-    );
-    const url = `http://127.0.0.1:${server.httpServer.address().port}/native`;
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 90000 });
-    await page.getByRole("heading", { name: "Native accounts", exact: true }).waitFor();
-    assert.equal(page.url(), url);
-    assert.match(await page.title(), /Native Accounts/);
-    await page.getByTestId("native-endpoint").fill("https://native.fixture.test/rpc");
-    await page.getByTestId("native-network").fill("123");
-    await page.getByRole("button", { name: "Verify node", exact: true }).click();
-    await page.getByRole("status").filter({ hasText: PROFILE_READY }).waitFor();
-    await page.getByRole("button", { name: "Account & recovery", exact: true }).click();
-    await page.getByTestId("native-account-id").fill(nativeTestIdentity.accountId);
-    await page.getByRole("button", { name: "Load account", exact: true }).click();
-    await page.getByTestId("native-account-summary").waitFor();
-    const summary = (await page.getByTestId("native-account-summary").innerText())
-      .replace(/\s+/g, " ")
-      .trim();
-    assert.match(summary, /Standard recovery configured/);
-    assert.ok(summary.includes("Pending recovery"), summary);
-    await page.getByText("Account details", { exact: true }).click();
-    assert.ok((await page.getByTestId("native-account-summary").innerText()).includes("0x" + nativeTestRecovery));
-    await page
-      .getByRole("button", { name: "Use connected Neo wallet", exact: true })
-      .click();
-    await page
-      .getByRole("status")
-      .filter({ hasText: "Live wallet identity checked. No transaction was signed." })
-      .waitFor();
-    await page.getByLabel("Action", { exact: true }).selectOption("cancelRecovery");
-    await page
-      .getByLabel("Fee payer Neo address / script hash", { exact: true })
-      .fill(payer);
-    await page.getByRole("button", { name: "Review account action", exact: true }).click();
-    await page
-      .getByRole("alert")
-      .filter({ hasText: "Only custody, the recovery authority or a guardian can start or cancel recovery." })
-      .waitFor();
-    await page.screenshot({
-      path: join(evidenceDir, `${evidenceStage}-independent-payer.png`),
-      fullPage: true,
-    });
-    await writeFile(
-      join(evidenceDir, `${evidenceStage}-independent-payer.txt`),
-      await page.locator("body").innerText(),
-    );
-    assert.equal(simulations.length, 0, "an unauthorized payer never reaches simulation");
-
-    await page
-      .getByLabel("Fee payer Neo address / script hash", { exact: true })
-      .fill(nativeTestRecovery);
-    await page.getByRole("button", { name: "Review account action", exact: true }).click();
-    await page
-      .locator(".review-heading")
-      .getByText("cancelRecovery", { exact: true })
-      .waitFor();
-    assert.equal(
-      (await page.getByTestId("native-required-authorities").innerText()).trim(),
-      "0x" + nativeTestRecovery,
-    );
-    assert.equal(
-      (await page.getByTestId("native-reviewed-authority").innerText()).trim(),
-      "0x" + nativeTestRecovery,
-    );
-    assert.equal(
-      await page
-        .getByRole("button", { name: "Send to wallet for approval", exact: true })
-        .isDisabled(),
-      true,
-      "the acknowledgement gates the wallet handoff",
-    );
-    assert.equal(
-      await page
-        .getByRole("button", { name: "Export reviewed request", exact: true })
-        .isDisabled(),
-      true,
-    );
-    await page
-      .getByLabel("I reviewed the network, authority, target, scope and fee payer.", {
-        exact: true,
-      })
-      .check();
-    const recoveryDownload = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export reviewed request", exact: true }).click();
-    const recoveryReview = JSON.parse(
-      await readFile(await (await recoveryDownload).path()),
-    );
-    assert.equal(recoveryReview.submission, "wallet-invoke");
-    assert.equal(recoveryReview.feePayer, nativeTestRecovery);
-    assert.equal(recoveryReview.authority, nativeTestRecovery);
-    assert.deepEqual(recoveryReview.requiredAuthorities, [nativeTestRecovery]);
-    assert.deepEqual(recoveryReview.signers, [
-      { account: "0x" + nativeTestRecovery, scopes: "CalledByEntry" },
-    ]);
-    assert.equal(recoveryReview.request.operation, "cancelRecovery");
-    assert.equal(recoveryReview.request.scriptHash, "0x" + nativeTestRecoverySeat.contractHash);
-    assert.equal(recoveryReview.simulation.state, "HALT");
-    await writeFile(
-      join(evidenceDir, `${evidenceStage}-recovery-authority-review.json`),
-      JSON.stringify(recoveryReview, null, 2),
-    );
-    await page.screenshot({
-      path: join(evidenceDir, `${evidenceStage}-recovery-authority.png`),
-      fullPage: true,
-    });
-
-    await page
-      .getByLabel("Fee payer Neo address / script hash", { exact: true })
-      .fill(payer);
-    await page
-      .getByRole("heading", { name: "Your review appears here", exact: true })
-      .waitFor();
-    assert.equal(
-      await page.getByRole("button", { name: "Export reviewed request", exact: true }).count(),
-      0,
-      "changing the payer clears the previous export",
-    );
-    assert.equal(
-      await page.getByRole("button", { name: "Send to wallet for approval", exact: true }).count(),
-      0,
-    );
-
-    // Exactly at maturity a permissionless completion becomes available while
-    // the current custody keeps the right to cancel the pending recovery.
-    fixture.state.time = maturity;
-    await page
-      .getByRole("button", { name: "Refresh account and chain time", exact: true })
-      .click();
-    await page
-      .getByRole("status")
-      .filter({ hasText: "Account loaded from the selected node." })
-      .waitFor();
-    await page
-      .getByLabel("Fee payer Neo address / script hash", { exact: true })
-      .fill(nativeTestCustody);
-    await page.getByRole("button", { name: "Review account action", exact: true }).click();
-    await page
-      .locator(".review-heading")
-      .getByText("cancelRecovery", { exact: true })
-      .waitFor();
-    assert.equal(
-      (await page.getByTestId("native-required-authorities").innerText()).trim(),
-      "0x" + nativeTestCustody,
-      "custody still controls a recovery it has not completed",
-    );
-    assert.equal(await page.getByRole("alert").count(), 0);
-
-    await page.evaluate(
-      ({ address, hash }) => {
-        window.__nativeWalletAccount = { address, hash };
-      },
-      { address: getAddressFromScriptHash(payer), hash: payer },
-    );
-    await page
-      .getByRole("button", { name: "Use connected Neo wallet", exact: true })
-      .click();
-    await page
-      .getByRole("status")
-      .filter({ hasText: "Live wallet identity checked. No transaction was signed." })
-      .waitFor();
-    await page.getByLabel("Action", { exact: true }).selectOption("executeRecovery");
-    await page.getByRole("button", { name: "Review account action", exact: true }).click();
-    await page
-      .locator(".review-heading")
-      .getByText("executeRecovery", { exact: true })
-      .waitFor();
-    assert.match(
-      (await page.getByTestId("native-required-authorities").innerText()).trim(),
-      /Permissionless executor \/ hook proof/,
-    );
-    await page
-      .getByLabel("I reviewed the network, authority, target, scope and fee payer.", {
-        exact: true,
-      })
-      .check();
-    const executeDownload = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export reviewed request", exact: true }).click();
-    const completion = JSON.parse(
-      await readFile(await (await executeDownload).path()),
-    );
-    assert.deepEqual(completion.requiredAuthorities, []);
-    assert.equal(completion.submission, "wallet-invoke");
-    assert.deepEqual(completion.signers, [
-      { account: "0x" + payer, scopes: "CalledByEntry" },
-    ]);
-    assert.equal(completion.request.operation, "executeRecovery");
-    await page.getByRole("button", { name: "Send to wallet for approval", exact: true }).click();
-    await page.getByRole("status").filter({ hasText: "Sent to wallet." }).waitFor();
-    const invoked = simulations.filter((entry) => entry.invoked);
-    assert.equal(invoked.length, 1);
-    assert.equal(invoked[0].invoked.operation, "executeRecovery");
-    assert.deepEqual(invoked[0].invoked.signers, [
-      { account: "0x" + payer, scopes: "CalledByEntry" },
-    ]);
-    await page.screenshot({
-      path: join(evidenceDir, `${evidenceStage}-mature-permissionless.png`),
-      fullPage: true,
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({
-      path: join(evidenceDir, `${evidenceStage}-mobile.png`),
-      fullPage: true,
-    });
-    assert.equal(
-      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1),
-      false,
-      "the authority and signer scopes do not overflow mobile width",
-    );
-    assert.equal(await page.locator("vite-error-overlay").count(), 0);
-    assert.deepEqual(errors, []);
-    assert.equal(
-      simulations.filter((entry) => entry.script).length >= 2,
-      true,
-      "both the cancellation review and the permissionless completion were simulated",
-    );
-    assert.equal(
-      fixture.state.calls.some(({ method }) => method === "sendrawtransaction"),
-      false,
-    );
+    await started.promise;
+    await field.fill('ab');
+    assert.equal(await submit.count(), 1);
+    assert.equal(await submit.isEnabled(), true);
+    await submit.click();
+    await page.getByRole('alert').filter({ hasText: /session key hash/i }).waitFor();
+    await page.getByRole('group', { name: /language/i }).getByRole('button').last().click();
+    await page.getByRole('alert').filter({ hasText: '64 位十六进制' }).waitFor();
+    const summary = await page.getByTestId('native-account-summary').innerText();
+    assert.match(summary, /每次签名和管理操作至少需要 1 把后量子密钥/);
+    assert.match(summary, /关闭门限，恢复单钥托管/);
+    assert.doesNotMatch(summary, /Every valid|Disable M-of-N/);
   } finally {
-    await writeFile(join(evidenceDir, `${evidenceStage}-console.json`), JSON.stringify(errors, null, 2));
-    await browser.close();
-    await server.close();
+    release.resolve();
   }
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.getByTestId('native-session-summary').count(), 0);
+  assert.equal(await page.getByTestId('native-account-summary').count(), 1);
+  const zhField = page.getByLabel('会话密钥哈希（32 字节十六进制）');
+  assert.equal(await zhField.getAttribute('aria-invalid'), 'true');
+  await screenshot('session-input-zh.png');
+  await zhField.fill('bb'.repeat(32));
+  assert.equal(await page.getByRole('alert').count(), 0);
+  await page.getByRole('button', { name: '查询会话密钥' }).click();
+  await page.getByTestId('native-session-summary').waitFor();
+  const beforeBatch = rpc.calls.length;
+  assert.equal(await zhField.evaluate(el => el.tagName), 'TEXTAREA');
+  const inspect = page.getByRole('button', { name: '查询会话密钥' });
+  const summaries = page.getByTestId('native-session-summary');
+  await zhField.fill(Array.from({ length: 11 }, (_, i) => i.toString(16).repeat(64)).join('\n'));
+  await inspect.click();
+  await page.getByRole('alert').filter({ hasText: '分批' }).waitFor();
+  assert.equal(await summaries.count(), 0);
+  assert.equal(rpc.calls.length, beforeBatch);
+  rpc.state.sessions.set(memberClassicKeyHash, A([
+    I(250), H('d2a4cff31913016155e38e474a2c06d08be276cf'), I('9007199254740993'), I(2), I(2), I(150000000), I(0),
+  ]));
+  await page.setViewportSize({ width: 375, height: 800 });
+  await zhField.fill([memberClassicKeyHash, '', 'bb'.repeat(32), '0x' + memberClassicKeyHash.toUpperCase()].join('\n'));
+  await inspect.click();
+  await summaries.nth(1).waitFor();
+  assert.equal(await summaries.count(), 2);
+  assert.equal(rpc.calls.length - beforeBatch, 6);
+  assert.match(await summaries.first().innerText(), /活跃可用/);
+  assert.ok((await summaries.first().innerText()).includes(memberClassicKeyHash));
+  assert.match(await summaries.last().innerText(), /未查到/);
+  assert.ok((await summaries.last().innerText()).includes('bb'.repeat(32)));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot('session-batch-zh.png');
+  await zhField.fill(memberClassicKeyHash);
+  assert.equal(await summaries.count(), 0);
+  assert.deepEqual(walletCalls, []);
+  assert.deepEqual(errors, []);
+});
+
+test('stale threshold reads cannot expose outdated pending changes across trust edits', { timeout: 90_000 }, async (t) => {
+  const rpc = createNativeFixture();
+  let hold = false;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  t.after(() => release.resolve());
+  const wrap = (send) => async (method, params) => {
+    const result = send(method, params);
+    if (hold && method === 'invokescript' && result.stack.length === 6) {
+      started.resolve();
+      await release.promise;
+    }
+    return result;
+  };
+  const { page, fillTrust, verify, lookup, walletCalls, errors } = await openNativeWorkspace(t, rpc, wrap);
+  await fillTrust();
+  await verify();
+  await page.getByText('Checks passed', { exact: false }).waitFor();
+  await page.getByLabel('Account ID').fill(accountId);
+  await lookup();
+  await page.getByText('Pending threshold transition').waitFor();
+
+  hold = true;
+  await lookup();
+  await started.promise;
+  await page.getByLabel('Expected network magic').fill('124');
+  const response = page.waitForResponse((res) => res.request().postData()?.includes('invokescript'));
+  release.resolve();
+  await (await response).finished();
+  await page.getByTestId('native-account-summary').waitFor({ state: 'detached' });
+  assert.equal(await page.getByTestId('native-network-state').innerText(), 'No verified endpoint');
+
+  hold = false;
+  rpc.setSingleKey();
+  await page.getByLabel('Expected network magic').fill('123');
+  await verify();
+  await page.getByText('Checks passed', { exact: false }).waitFor();
+  await lookup();
+  await page.getByRole('heading', { name: 'Single-Key Custody' }).waitFor();
+  assert.equal(await page.getByText('Pending threshold transition', { exact: false }).count(), 0);
+
+  rpc.state.gas = A([I(0)]);
+  await lookup();
+  await page.getByRole('alert').filter({ hasText: 'Invalid GAS balance' }).waitFor();
+  assert.equal(await page.getByTestId('native-account-summary').count(), 0);
+  assert.deepEqual(walletCalls, []);
+  assert.deepEqual(errors, []);
 });

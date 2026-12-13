@@ -1,0 +1,127 @@
+{
+  "express": "3.10.1.18+3373db93dd.local",
+  "neoAssemblySha256": "e6d51d5c2ea7ddf9287d66683d76fae58165146dea6dcc4b3a7d8a9f14fde207",
+  "hostAssemblySha256": "6e681b499fa0ca3bfc2707995fdd5e3f70af659fbf42f2b5a0419cfb6af5a5c2",
+  "consensusNodes": 1,
+  "networkMagic": 2173963596,
+  "genesisHash": "0xb93c6e2f229234ca25917e082d3652c7b0cf31f41eb2b286959f0ac1a9c18fb6",
+  "temp": "0x93463501fc72d6a55ba38ead9c8b1ae91b15c2bb",
+  "relay": "0xf3396f1c63df72d4ea9c033bed3eba4b6f1f882d",
+  "deployment": {
+    "txid": "0x11000433bebb20101d8f99f8bb2ac64eb1058f6af32d72f282f29281e12417be",
+    "height": 3,
+    "blockTime": 1797113245284,
+    "vmState": "HALT",
+    "txBytes": 725,
+    "networkFee": "1708520",
+    "systemFee": "1500000000",
+    "gasConsumed": "1000983562"
+  },
+  "maxTTL": 604800000,
+  "storagePrice": 100000,
+  "feePerByte": 1000,
+  "keyBytes": 52,
+  "rows": {
+    "control": {
+      "txid": "0xab98e11de659e8d7ecbd20b4ca0f61deb2bb2258418bf80cc06fbfab703520a2",
+      "height": 4,
+      "blockTime": 1797113246310,
+      "vmState": "HALT",
+      "txBytes": 1256,
+      "networkFee": "2239520",
+      "systemFee": "100000000",
+      "gasConsumed": "13450142",
+      "validTill": 1797199645284,
+      "valueBytes": 993,
+      "recordBytes": 1062,
+      "indexBytes": 69,
+      "before": {
+        "readable": true,
+        "record": true,
+        "index": true
+      },
+      "after": {
+        "readable": true,
+        "record": true,
+        "index": true
+      }
+    },
+    "long": {
+      "txid": "0x334afcf683a40e8d30f1792cf3f6708f9a523a30c6695ce38b8469b646b886e9",
+      "height": 5,
+      "blockTime": 1797113247340,
+      "vmState": "HALT",
+      "txBytes": 2216,
+      "networkFee": "3199520",
+      "systemFee": "100000000",
+      "gasConsumed": "23050142",
+      "validTill": 1797199646310,
+      "valueBytes": 1953,
+      "recordBytes": 2022,
+      "indexBytes": 69,
+      "before": {
+        "readable": true,
+        "record": true,
+        "index": true
+      },
+      "after": {
+        "readable": true,
+        "record": true,
+        "index": true
+      }
+    },
+    "combined": {
+      "txid": "0x43b32dfa3b934abf04b285641027c36491b6bf3959e539887b26fffd81b9a37f",
+      "height": 6,
+      "blockTime": 1797113248357,
+      "vmState": "HALT",
+      "txBytes": 2249,
+      "networkFee": "3232520",
+      "systemFee": "100000000",
+      "gasConsumed": "23380142",
+      "validTill": 1797199647340,
+      "valueBytes": 1986,
+      "recordBytes": 2055,
+      "indexBytes": 69,
+      "before": {
+        "readable": true,
+        "record": true,
+        "index": true
+      },
+      "after": {
+        "readable": true,
+        "record": true,
+        "index": true
+      }
+    },
+    "short": {
+      "txid": "0x7874fcdf78db37b2d776181541b7b32fc092e175cbd8e7072f027880b094a2c0",
+      "height": 7,
+      "blockTime": 1797113249375,
+      "vmState": "HALT",
+      "txBytes": 2216,
+      "networkFee": "3199520",
+      "systemFee": "100000000",
+      "gasConsumed": "23050142",
+      "validTill": 1797113258357,
+      "valueBytes": 1953,
+      "recordBytes": 2022,
+      "indexBytes": 69,
+      "before": {
+        "readable": true,
+        "record": true,
+        "index": true
+      },
+      "after": {
+        "readable": false,
+        "record": false,
+        "index": false
+      }
+    }
+  },
+  "after": {
+    "height": 16,
+    "time": 1797113258526,
+    "hash": "0xcefc61090da217888a287260cb5cc34546eec1c4bb992681eb91aa0a0ada879a"
+  }
+}

@@ -2,29 +2,9 @@ import { ripemd160, sha256 } from 'ethers';
 import { EC } from '../config/errorCodes.js';
 import { sanitizeHex } from './hex.js';
 import { fetchWithTimeout } from './fetchWithTimeout.js';
-import {
-  createRegistrationIdentityDeriver,
-  MAX_RECOVERY_TIMELOCK_MS,
-  MIN_RECOVERY_TIMELOCK_MS,
-  REGISTRATION_SALT_MAX_BYTES,
-  REGISTRATION_SALT_MIN_BYTES,
-} from '../shared/registrationAccountId.mjs';
-
 export const DEFAULT_NEO_ADDRESS_VERSION = 53;
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const BASE58_INDEX = new Map([...BASE58_ALPHABET].map((char, index) => [char, index]));
-
-// Identity, salt and recovery-timelock bounds live in the vendored
-// shared/registrationAccountId.mjs so the frontend, the SDK and the native
-// core cannot drift apart.
-export {
-  MAX_RECOVERY_TIMELOCK_MS,
-  MIN_RECOVERY_TIMELOCK_MS,
-  REGISTRATION_SALT_MAX_BYTES,
-  REGISTRATION_SALT_MIN_BYTES,
-};
-export const MIN_RECOVERY_TIMELOCK_DAYS = MIN_RECOVERY_TIMELOCK_MS / 86_400_000;
-export const MAX_RECOVERY_TIMELOCK_DAYS = MAX_RECOVERY_TIMELOCK_MS / 86_400_000;
 
 function hexToBytes(hexValue) {
   const hex = sanitizeHex(hexValue);
@@ -125,87 +105,8 @@ export function hash160(hexValue) {
   return hash160Hex(hexValue);
 }
 
-function normalizeHash160Input(value) {
-  const trimmed = String(value || '').trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith('N') && trimmed.length === 34) {
-    return getScriptHashFromAddress(trimmed);
-  }
-  return sanitizeHex(trimmed);
-}
-
-export function deriveAccountIdHash(accountIdHexOrSeed) {
-  const normalized = sanitizeHex(accountIdHexOrSeed || '');
-  if (!normalized) {
-    throw new Error(EC.accountSeedRequired);
-  }
-  if (/^[0-9a-f]{40}$/i.test(normalized)) {
-    return normalized;
-  }
-  return hash160Hex(normalized);
-}
-
-const identityDeriver = createRegistrationIdentityDeriver({ hash160: hash160Hex });
-
-function requireHash160(value) {
-  const hash = normalizeHash160Input(value);
-  if (!/^[0-9a-f]{40}$/i.test(hash)) {
-    throw new Error(EC.addressValidationFailed);
-  }
-  return hash;
-}
-
-/**
- * v4 account identity (§16.1): accountId = hash160('aa524704' || custody || salt).
- *
- * Single-sourced in shared/registrationAccountId.mjs with the SDK, the relay
- * route and the native core. `custodyAddress` accepts a Neo N3 address or a
- * display-form hash160; `salt` is 1..128 hex-encoded bytes. The returned
- * `accountId` is big-endian display hex — exactly what createAccount expects
- * as its {type:'Hash160'} argument. No core hash and no network enter the
- * identity, so one custody+salt pair names the same account on every network.
- */
-export function deriveAccountIdentity({ custodyAddress = '', salt = '' } = {}) {
-  const custody = requireHash160(custodyAddress);
-  try {
-    return identityDeriver.deriveAccountIdentity({ custody, salt });
-  } catch (err) {
-    const message = String(err?.message || '');
-    const code = /salt/i.test(message)
-      ? EC.registrationSaltInvalid
-      : EC.addressValidationFailed;
-    throw new Error(code);
-  }
-}
-
-/**
- * The same identity in internal (little-endian) VM byte order. Only for pushing
- * the raw 20 bytes into a script, never for RPC Hash160 parameters.
- */
-export function deriveAccountIdentityChainHex(options = {}) {
-  return reverseHex(deriveAccountIdentity(options).accountId);
-}
-
-/**
- * The account-bound proxy verification script (§16.1): the account address is
- * hash160 of these bytes. `callFlags` defaults to 5 (CallFlags.ReadOnly), the
- * flag the native core pushes.
- */
-export function createProxyScript(coreContractHash, accountId, callFlags = 5) {
-  try {
-    return identityDeriver.deriveProxyScript({
-      accountId: sanitizeHex(accountId),
-      coreContractHash: sanitizeHex(coreContractHash),
-      callFlags,
-    });
-  } catch (_) {
-    throw new Error(EC.addressValidationFailed);
-  }
-}
-
-/** The account address: the proxy script's hash160 in chain (display) order. */
-export function deriveAccountAddress({ accountId, coreContractHash, callFlags = 5 } = {}) {
-  return reverseHex(hash160Hex(createProxyScript(coreContractHash, accountId, callFlags)));
+export function sha256Hex(hexValue) {
+  return sanitizeHex(sha256(hexToBytes(hexValue)));
 }
 
 export function getAddressFromScriptHash(scriptHash, addressVersion = DEFAULT_NEO_ADDRESS_VERSION) {

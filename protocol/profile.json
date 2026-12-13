@@ -1,0 +1,91 @@
+{
+  "name": "NeoSmartAccount-PostQuantum",
+  "protocolVersion": 1,
+  "recordSchemaVersion": 1,
+  "preferredPqcSchemeId": 4,
+  "transactionMaxBytes": 102400,
+  "witnessInvocationMaxBytes": 67072,
+  "verificationScriptMaxBytes": 1024,
+  "thresholdRosterMax": 10,
+  "guardianRosterMax": 10,
+  "builtinThresholdChangeDelayBlocks": 40320,
+  "builtinThresholdChangeWindowBlocks": 40320,
+  "recoveryMinDelayBlocks": 40320,
+  "recoveryWindowBlocks": 40320,
+  "baseCpuUnits": 32768,
+  "prefix": {
+    "addressIndex": 17,
+    "accountControl": 81,
+    "thresholdRoster": 87,
+    "thresholdPending": 88,
+    "sessionKey": 89,
+    "guardianRoster": 90,
+    "recoveryPending": 91,
+    "publicKey": 96
+  },
+  "scheme": [
+    {
+      "id": 1,
+      "name": "secp256r1-SHA256-prehashed",
+      "family": "ECDSA",
+      "keyBytes": 33,
+      "signatureBytes": 64,
+      "verificationCpuUnits": 32768,
+      "launchStatus": "Active"
+    },
+    {
+      "id": 2,
+      "name": "secp256k1-SHA256-prehashed",
+      "family": "ECDSA",
+      "keyBytes": 33,
+      "signatureBytes": 64,
+      "verificationCpuUnits": 32768,
+      "launchStatus": "Active"
+    },
+    {
+      "id": 3,
+      "name": "UOV-Is-pkc-OV16-160-64",
+      "family": "MQ",
+      "keyBytes": 66576,
+      "signatureBytes": 96,
+      "verificationCpuUnits": 524288,
+      "launchStatus": "Reserved"
+    },
+    {
+      "id": 4,
+      "name": "ML-DSA-65-pure",
+      "family": "Lattice",
+      "keyBytes": 1952,
+      "signatureBytes": 3309,
+      "verificationCpuUnits": 262144,
+      "launchStatus": "Active"
+    },
+    {
+      "id": 5,
+      "name": "FN-DSA-512-reserved",
+      "family": "Lattice",
+      "keyBytes": null,
+      "signatureBytes": null,
+      "verificationCpuUnits": null,
+      "launchStatus": "Reserved"
+    },
+    {
+      "id": 6,
+      "name": "Falcon-padded-512",
+      "family": "Lattice",
+      "keyBytes": 897,
+      "signatureBytes": 666,
+      "verificationCpuUnits": 524288,
+      "launchStatus": "Reserved"
+    },
+    {
+      "id": 7,
+      "name": "SLH-DSA-SHA2-128s-pure",
+      "family": "Hash",
+      "keyBytes": 32,
+      "signatureBytes": 7856,
+      "verificationCpuUnits": 524288,
+      "launchStatus": "Reserved"
+    }
+  ]
+}

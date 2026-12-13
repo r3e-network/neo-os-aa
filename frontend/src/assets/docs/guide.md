@@ -2,84 +2,38 @@
 
 # How It Works & Usage Guide
 
-## 1. One contract, many accounts
+## One address from the first payment through rotation
 
-SmartAccount is a native protocol service, not a wallet contract deployed per
-user. Every account has a stable `accountId` and a funding address derived from
-it, so creating an account costs one transaction and no deployment. Receiving and
-transferring need no module at all.
+On a network with SmartAccount and ML-DSA-65 enabled, a new account can use post-quantum signatures from the first payment. The wallet uses the same 60 B verification script from the first receiving QR code onward. The address stays the same through rotation, threshold changes, sessions and recovery.
 
-Identity is derived, not registered: `accountId = hash160('aa524704' || custody || salt)`.
-The salt is 1..128 bytes of public uniqueness input. Persist it: it is the only
-part of that preimage the chain does not hand back. Recovery replaces custody but
-never the identity or the funding address.
+| Stage | What the wallet shows | What the wallet does |
+|---|---|---|
+| First payment | Recipient, amount, registration cost and total fees | Use the tagged opening key. The same transaction can make the first payment. |
+| User approves rotation | Original address, new scheme, protection level and result | Verify both authorizations and the new epoch. Keep the receiving QR code. |
+| Next payment | Same sending account | Look up the current key by the original ID and sign with the replacement key. |
 
-## 2. Custody, modules and governance
+The wallet selects the step from the saved identity and trusted chain state. Users need no opening parameters. If the result is pending, state is unavailable or the signer does not match, reconcile before retrying.
 
-| Role | Authority |
-| --- | --- |
-| Custody | Witnesses account creation and, when no validator is installed, ordinary operations; `freezeAccount` and `revokeModuleCredentials` take effect at once |
-| Validator module (type 1) | Authorizes the exact operation; up to 32 instances per account |
-| Hook module (type 4) | Checks an operation before and after the target call; up to 8 instances |
-| Governance module | Holds every configuration change: 24-hour delay, 7-day window, at most 16 pending intents of 16 actions |
-| Recovery seat (type 5) | Holds the guardian policy and the only path to the native reset; one instance |
-| Fee payer | Signs and pays for the whole transaction; payment grants no account authority |
-| RPC, SDK, UI | Discovery, construction, simulation and submission; no authority |
+[See the payment and rotation sequence](/docs?doc=payments)
 
-Custody proposes and confirms governance intents but never writes module state
-directly: the core accepts installation, removal, configuration, built-in
-authorization changes and unfreezing only from the account's installed governance
-instance. A custody-signed direct call fails with `SA_UNAUTHORIZED`.
+## Recognizing existing addresses
 
-## 3. Creating an account
+All three formats support direct payment. Sponsorship is optional. The lengths below refer to verification scripts.
 
-- `createAccount(accountId, custody, salt, actions)` requires the custody witness.
-  The actions are install-only (at most 16) and apply atomically, so an account
-  can start with its validator, hooks, governance module and recovery seat.
-- `createAccounts(accountIds, custody, salts)` creates 1..64 accounts for one
-  custody in one transaction, all or nothing. A batch entry takes no actions.
+| Account | Verification script | After rotation |
+|---|---|---|
+| Traditional account (single key) | 40 B, embeds a P-256 public key | New address |
+| Native post-quantum account (Track A) | 39 B, commits to the scheme and public key. Each witness supplies both and a signature. | New address |
+| SmartAccount (Track B) | 60 B, binds an account ID. After registration the node reads current authority on chain. | Same address |
 
-```javascript
-const { createNativeSmartAccountClient } = require('./sdk/js/src');
+The 39 B registration-free path requires separate network activation and also supports ECDSA. Its length alone cannot identify the scheme. Traditional multisignature scripts have a separate format. Existing fixed-key addresses retain their balances until the owner explicitly transfers funds to a SmartAccount.
 
-const client = await createNativeSmartAccountClient({ rpcUrl, contractHash, networkMagic });
-await client.discover();
+## Why the address stays the same
 
-const identity = client.deriveIdentity({ custodyAddress: custody, salt });
-const plan = client.buildCreateAccountScript({ custodyAddress: custody, salt, actions });
-const state = await client.getAccount(identity.accountId);
-```
+Neo N3 SmartAccount is a **Witness-First** native protocol designed directly around Neo N3 consensus primitives. An account separates its invariant receiving address (`proxyAddress(accountId) = ScriptHash(proxyScript(accountId))`) from its current signing key (`keyHash = SHA256(U8(schemeId) ‖ publicKey)`). The custody key can rotate via `rotateCustody` or upgrade into a built-in M-of-N key threshold via `proposeThreshold` / `applyThreshold` without changing the receiving address or moving assets.
 
-## 4. Reading an account
+For a single-key account the first transaction registers the scheme and public key through `bootstrapAccount`. Later payments push only `0x00 || rawSig`. SmartAccount resolves current authority against `0x60`.
 
-`getAccount(accountId)` answers nine fields: existence, status, custody, authority
-epoch, configuration nonce, the two built-in authorization switches, the required
-validator id and the control revision. A fresh account is Active, at authority
-epoch 1 and configuration nonce 0, with both built-in switches on and no required
-validator. Modules are read with `getModules(accountId, 'validator' | 'hook' | 'recovery', ...)`
-and `getModule(accountId, moduleId)`; a pending intent is read from the governance
-module that holds it.
+## Algorithm choice and fee sponsorship
 
-## 5. Spending
-
-An operation runs through `executeUserOp(accountId, operation)`: one operation per
-call and per transaction. The 13-field operation binds the target, method and
-arguments to the nonce channel, deadline, validator id, credential generation,
-authority epoch and configuration nonce. A validator route or the built-in custody
-signature authorizes it inside that call. The account itself cannot pay fees: an
-external payer signs the transaction.
-
-## 6. Keep the right backups
-
-| Item | Purpose | What to keep |
-| --- | --- | --- |
-| Account ID | Identifies the account and its settings | Network and account ID |
-| Funding address | Holds the account's assets | The independently verified address shown after registration |
-| Public recovery descriptor | Records custody, salt, identity, funding address and configuration | A copy you can use to find and verify the account |
-| Custody wallet backup | Authorizes management and default execution | Wallet private key or recovery backup, stored safely |
-| Guardian wallet backups | Start a recovery request as a guardian quorum | A separate security backup, controlled independently from custody |
-
-The descriptor contains no private key. Until the recovery seat is installed and
-its policy confirmed, the account has no recovery path: a lost custody key cannot
-be replaced. The [SDK guide](SDK.md) describes the supported signing interfaces and
-the exact transaction review.
+Choose the signing algorithm and authorization policy separately. Launch Active schemes at `HF_PostQuantum` are `01` (`secp256r1`), `02` (`secp256k1`), and `04` (`ML-DSA-65`); schemes `03` (`UOV-Is-pkc`), `05` (`FN-DSA-512`), `06` (`Falcon-padded-512`), and `07` (`SLH-DSA-SHA2-128s`) start **Reserved** (`status = 0`). Never silently downgrade when an Active PQ scheme is unavailable. Independent fee payers (`Signers[0]` in Neo N3 `Transaction`) pay GAS natively without holding spending authority over the account.

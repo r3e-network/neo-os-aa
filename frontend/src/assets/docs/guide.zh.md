@@ -2,67 +2,38 @@
 
 # 工作原理与使用指南
 
-## 1. 一个合约，多个账户
+## 一个地址，贯穿开户、付款和换钥
 
-SmartAccount 是原生协议服务，不是为每个用户部署一份的钱包合约。每个账户都有稳定的 `accountId` 与由它派生的资金地址，
-因此创建账户只需一笔交易，不需要部署。收款与转账完全不需要模块。
+在已启用 SmartAccount 和 ML-DSA-65 的网络上，新账户可以直接用后量子签名付款。钱包从首次显示收款码起就使用同一份 60 B 验证脚本。以后更换密钥或启用门限、会话与恢复功能，地址和收款码都保持不变。
 
-身份是推导出来的，不是注册出来的：`accountId = hash160('aa524704' || custody || salt)`。
-盐是 1..128 字节的公开唯一性输入。请保管好盐：它是该原像中唯一不会被链交回的部分。恢复会更换托管，但绝不改变身份与资金地址。
+| 操作 | 钱包显示 | 后台处理 |
+|---|---|---|
+| 首次付款 | 收款人、金额、一次性登记成本和总费用 | 以初始带标签公钥开户，可在同一笔交易付款 |
+| 用户批准换钥 | 原地址、新算法、保护等级和生效结果 | 核对新旧授权和链上代际，保留原收款码 |
+| 再次付款 | 仍从同一账户付款 | 由原账户标识查询当前密钥，用新密钥签名 |
 
-## 2. 托管、模块与治理
+钱包根据已保存的身份和可信链上状态选择步骤。用户无需手动选择开户参数。若状态未知、交易仍待确认或签名器不匹配，先核实状态，避免重复开户或付款。
 
-| 角色 | 权限 |
-| --- | --- |
-| 托管 | 为账户创建见证；未安装 validator 时为普通操作见证；`freezeAccount` 与 `revokeModuleCredentials` 立即生效 |
-| Validator 模块（类型 1） | 为确切的操作授权；每个账户至多 32 个实例 |
-| Hook 模块（类型 4） | 在目标调用前后检查操作；至多 8 个实例 |
-| Governance 模块 | 持有每一次配置变更：24 小时延迟、7 天窗口，至多 16 个待生效意图，每个 16 个动作 |
-| 恢复席位（类型 5） | 持有守护者策略，是通往原生重置的唯一路径；一个实例 |
-| 费用支付方 | 为整笔交易签名并付费；付费不授予账户权限 |
-| RPC、SDK、UI | 发现、构造、模拟与提交；没有权限 |
+[查看付款与换钥的时序图](/docs?doc=payments)
 
-托管提出并确认治理意图，但绝不直接写入模块状态：核心只接受账户已安装的 governance 实例发起的安装、移除、配置、
-内置授权变更与解冻。仅由托管签名的直接调用会以 `SA_UNAUTHORIZED` 失败。
+## 识别已有地址
 
-## 3. 创建账户
+三种地址都能自行转账，代付可选。下表的长度指验证脚本。
 
-- `createAccount(accountId, custody, salt, actions)` 要求托管见证。动作只能是安装（至多 16 个）并且原子生效，
-  因此账户可以一开始就带上 validator、hook、governance 模块与恢复席位。
-- `createAccounts(accountIds, custody, salts)` 在一笔交易中为同一托管创建 1..64 个账户，全有或全无。批量条目不接受动作。
+| 账户 | 验证脚本 | 换钥后 |
+|---|---|---|
+| 传统账户（单签） | 40 B，内嵌 P-256 公钥 | 地址改变 |
+| 原生后量子账户（轨道 A） | 39 B，承诺算法和公钥，每笔随见证提供两者和签名 | 地址改变 |
+| SmartAccount 智能账户（轨道 B） | 60 B，绑定账户标识，登记后从链上读取当前权限 | 地址不变 |
 
-```javascript
-const { createNativeSmartAccountClient } = require('./sdk/js/src');
+39 B 免登记路径须由网络单独启用，也可以使用 ECDSA。仅凭长度无法判断签名算法。传统多签另有脚本格式。已有固定密钥地址的余额需要通过转账迁入 SmartAccount，钱包不能直接改写地址。
 
-const client = await createNativeSmartAccountClient({ rpcUrl, contractHash, networkMagic });
-await client.discover();
+## 地址为什么能保持不变
 
-const identity = client.deriveIdentity({ custodyAddress: custody, salt });
-const plan = client.buildCreateAccountScript({ custodyAddress: custody, salt, actions });
-const state = await client.getAccount(identity.accountId);
-```
+Neo N3 SmartAccount 采用**以见证为核心**（Witness-First）的原生架构。账户将永久收款地址（`proxyAddress(accountId) = ScriptHash(proxyScript(accountId))`）与当前托管密钥（`keyHash = SHA256(U8(schemeId) ‖ publicKey)`）解耦：用户可通过 `rotateCustody` 原址换钥，或经 `proposeThreshold` / `applyThreshold` 升级为内置 M-of-N 钥匙门限，全程无需更改收款地址或迁移资产。
 
-## 4. 读取账户
+默认的单钥账户首次交易由 `bootstrapAccount` 登记算法和公钥。后续支付只推入 `0x00 ‖ rawSig`。SmartAccount 根据当前账户授权从 `0x60` 读取密钥。
 
-`getAccount(accountId)` 返回九个字段：是否存在、状态、托管、权限 epoch、配置 nonce、两个内置授权开关、必需的 validator 与控制修订号。
-新账户处于 Active，权限 epoch 为 1、配置 nonce 为 0，两个内置开关均开启，没有必需的 validator。模块用
-`getModules(accountId, 'validator' | 'hook' | 'recovery', ...)` 与 `getModule(accountId, moduleId)` 读取；待生效意图从持有它的 governance 模块读取。
+## 算法选择与费用代付
 
-## 5. 支出
-
-操作经 `executeUserOp(accountId, operation)` 执行：每次调用、每笔交易一个操作。13 字段操作把目标、方法与参数绑定到
-nonce 通道、截止时间、validator 编号、凭据代数、权限 epoch 与配置 nonce。validator 路由或内置托管签名在该调用内部完成授权。
-账户本身不能支付费用：由外部支付方签署交易。
-
-## 6. 保管好正确的备份
-
-| 项目 | 用途 | 需要保留什么 |
-| --- | --- | --- |
-| 账户 ID | 标识账户及其设置 | 网络与账户 ID |
-| 资金地址 | 持有账户资产 | 注册后展示的、经独立核验的地址 |
-| 公开恢复描述符 | 记录托管、盐值、身份、资金地址与配置 | 一份可用于查找并核验账户的副本 |
-| 托管钱包备份 | 授权管理与默认执行 | 钱包私钥或恢复备份，妥善保管 |
-| 守护者钱包备份 | 由守护者法定人数发起恢复请求 | 与托管分离、独立控制的另一份安全备份 |
-
-描述符不含私钥。在恢复模块安装且其策略确认之前，账户没有任何恢复路径：丢失的托管密钥无法更换。
-[SDK 指南](SDK.zh-CN.md) 描述了受支持的签名接口与确切的交易审阅方式。
+算法选择与授权策略相互独立。`HF_PostQuantum` 首发 Active 算法为 `01`（secp256r1）、`02`（secp256k1）与 `04`（ML-DSA-65）；`03`（UOV-Is-pkc）、`05`（FN-DSA-512）、`06`（Falcon-padded-512）与 `07`（SLH-DSA-SHA2-128s）在首发均为 **Reserved**（状态 `0`）。当首选抗量子算法不可用时应中止，绝不静默降级。交易由原生 `Signers[0]` 支付 GAS，代付人无法授权支配账户资产。

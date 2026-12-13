@@ -1,11 +1,9 @@
 // Morpheus canonical-sync core, shared by scripts/sync_morpheus_registry.mjs and
 // frontend/tests/morpheusCanonicalSync.test.js so both compare the same bytes.
 //
-// neo-os-services is the single source of truth for the Morpheus public network
-// registry, the public runtime catalog and the confidential-envelope module. SA
-// keeps generated copies of all three under frontend/src. This module resolves
-// the neo-os-services checkout, loads its canonical exports and renders the
-// exact file contents those copies must have.
+// Registry and runtime catalog projections omit only AA's retired deployment
+// fields. The independent Morpheus data and pinned confidential envelope are
+// not locally overridden.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -37,6 +35,32 @@ export const GENERATED_FILES = Object.freeze({
   catalog: 'frontend/src/config/generatedMorpheusRuntimeCatalog.js',
 });
 
+const RETIRED_CONTRACT_KEYS = new Set([
+  'saCore', 'saWeb3AuthVerifier', 'saSessionKeyVerifier', 'saSocialRecoveryVerifier', 'saAddressMarket', 'saPaymaster',
+]);
+const RETIRED_DOMAIN_KEYS = new Set(['sa', 'saAlias', ...RETIRED_CONTRACT_KEYS]);
+const RETIRED_SPONSORSHIP_WORKFLOW = 'paymaster.authorize';
+
+function omitKeys(record, excluded) {
+  return Object.fromEntries(Object.entries(record).filter(([key]) => !excluded.has(key)));
+}
+
+function projectRegistry(registry) {
+  return Object.fromEntries(Object.entries(registry).map(([network, entry]) => [network, {
+    ...entry,
+    contracts: omitKeys(entry.contracts, RETIRED_CONTRACT_KEYS),
+    domains: omitKeys(entry.domains, RETIRED_DOMAIN_KEYS),
+  }]));
+}
+
+function projectCatalog(catalog) {
+  return {
+    ...catalog,
+    networks: projectRegistry(catalog.networks),
+    workflows: catalog.workflows.filter(({ id }) => id !== RETIRED_SPONSORSHIP_WORKFLOW),
+  };
+}
+
 const GENERATED_EXPORTS = Object.freeze([
   {
     key: 'registry',
@@ -44,6 +68,7 @@ const GENERATED_EXPORTS = Object.freeze([
     moduleName: 'lib-public-network-registry.mjs',
     loaderName: 'loadPublicNetworkRegistry',
     cliName: 'export-public-network-registry.mjs',
+    project: projectRegistry,
   },
   {
     key: 'catalog',
@@ -51,6 +76,7 @@ const GENERATED_EXPORTS = Object.freeze([
     moduleName: 'lib-public-runtime-catalog.mjs',
     loaderName: 'loadPublicRuntimeCatalog',
     cliName: 'export-public-runtime-catalog.mjs',
+    project: projectCatalog,
   },
 ]);
 
@@ -133,8 +159,8 @@ export function readCanonicalEnvelope(oracleRoot) {
 export function renderGeneratedExport(exportName, value, cliName) {
   return [
     '/* eslint-disable */',
-    `// Generated from neo-os-services/scripts/${cliName}.`,
-    '// Do not edit manually; re-export from the Morpheus canonical oracle workspace.',
+    `// AA projection of neo-os-services/scripts/${cliName}; excludes retired SmartAccount entries.`,
+    '// Do not edit manually; run scripts/sync_morpheus_registry.mjs against the reviewed checkout.',
     '',
     `export const ${exportName} = ${JSON.stringify(value, null, 2)};`,
     '',
@@ -151,9 +177,8 @@ export function renderGeneratedEnvelope(source, sha256) {
   ].join('\n');
 }
 
-// Returns the three generated files exactly as scripts/sync_morpheus_registry.mjs
-// writes them, keyed as envelope, registry and catalog. Registry and catalog
-// entries also carry the canonical value and the export name.
+// Entries carry both the projected value and the rendered bytes; consumers do
+// not load the sibling repo, and checks do not compare against a local snapshot.
 export async function computeExpectedGeneratedFiles(oracleRoot) {
   const envelope = readCanonicalEnvelope(oracleRoot);
   const expected = [
@@ -164,7 +189,8 @@ export async function computeExpectedGeneratedFiles(oracleRoot) {
     },
   ];
   for (const spec of GENERATED_EXPORTS) {
-    const value = await loadCanonicalExport(oracleRoot, spec.moduleName, spec.loaderName);
+    const upstream = await loadCanonicalExport(oracleRoot, spec.moduleName, spec.loaderName);
+    const value = spec.project(upstream);
     expected.push({
       key: spec.key,
       relativePath: GENERATED_FILES[spec.key],

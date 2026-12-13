@@ -3,12 +3,6 @@ import { connectedAccount, setConnectedAccount } from '../utils/wallet.js';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig.js';
 import { EC, isConnectRefusal } from '../config/errorCodes.js';
 import { getScriptHashFromAddress } from '../utils/neo.js';
-import { fetchWithTimeout } from '../utils/fetchWithTimeout.js';
-import { resolveSameOriginApiEndpoint } from '../utils/sameOriginEndpoint.js';
-
-export function getSmartAccountHash() {
-  return RUNTIME_CONFIG.smartAccountHash;
-}
 
 const MAINNET_MAGIC = 860833102;
 const TESTNET_MAGIC = 894710606;
@@ -768,42 +762,6 @@ class WalletService {
     const signer = await browserProvider.getSigner();
     const address = await signer.getAddress();
     return { provider: 'ethereum', address };
-  }
-
-  async signTypedDataWithEvm({ domain, types, message }) {
-    const provider = this.getEvmProvider();
-    if (!provider) {
-      throw new Error(EC.evmProviderMissing);
-    }
-
-    const browserProvider = new BrowserProvider(provider);
-    await browserProvider.send('eth_requestAccounts', []);
-    const signer = await browserProvider.getSigner();
-    return signer.signTypedData(domain, types, message);
-  }
-
-  async relayTransaction(request = {}) {
-    const { relayEndpoint, ...requestBody } = request || {};
-    // F-15 (re-verified from code): the relay broadcast POSTs a fully-signed
-    // transaction, so the endpoint must be provably same-origin. Previously any
-    // absolute URL supplied in the request was fetched, letting a misconfigured
-    // or attacker-influenced endpoint exfiltrate the signed transaction.
-    // Fail closed before any fetch.
-    if (!resolveSameOriginApiEndpoint(relayEndpoint).ok) {
-      throw new Error(EC.credentialEndpointNotSameOrigin);
-    }
-    const response = await fetchWithTimeout(relayEndpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(requestBody),
-    });
-    const responsePayload = await response.json().catch(() => ({}));
-    if (!response.ok || responsePayload?.error) {
-      const err = new Error(EC.walletRequestFailed);
-      err.rpcDetail = responsePayload?.message || responsePayload?.error || `HTTP ${response.status}`;
-      throw err;
-    }
-    return responsePayload;
   }
 
   async invokeMultiple({ invokeArgs = [], signers = [] } = {}) {

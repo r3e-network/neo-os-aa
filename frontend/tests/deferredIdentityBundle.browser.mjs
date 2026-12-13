@@ -21,9 +21,10 @@ test('built routes defer identity crypto and the bundled provider still loads', 
   assert.ok(ellipticChunks.length > 0, 'locate the actual installed Elliptic code');
   const identityService = files.find((file) => /^didService-.*\.js$/.test(file));
   assert.ok(identityService, 'the public identity service must remain bundled');
+  // The dedicated /identity workspace page was removed; every route that still
+  // ships must defer the identity dependency tree until a connection asks for it.
   const routes = [
-    ['/', /Neo SA Operations Console/i],
-    ['/identity', /Web3Auth \/ NeoDID Workspace/i],
+    ['/', /Neo N3 SmartAccount/i],
     ['/docs', /Documentation/i],
   ];
   // The public maintenance branch also uses this test before the native feature
@@ -46,6 +47,7 @@ test('built routes defer identity crypto and the bundled provider still loads', 
         });
         page.on('pageerror', (error) => errors.push(error.message));
         await page.addInitScript(() => localStorage.setItem('sa_locale', 'en'));
+        await page.route('**/*', (request) => request.request().url().startsWith(origin + '/') ? request.continue() : request.abort());
         await page.goto(origin + route, { waitUntil: 'networkidle' });
         if (route === '/docs') await page.getByLabel(/Search documentation/i).waitFor();
         else await page.getByRole('heading', { name: heading }).first().waitFor();
@@ -54,23 +56,34 @@ test('built routes defer identity crypto and the bundled provider still loads', 
         assert.deepEqual([...scripts].filter((file) => /^(?:identity-runtime|identity-analytics-runtime|walletconnect-runtime|didService)-/.test(file)), [], route);
         const scriptBytes = (await Promise.all([...scripts].map(async (file) => (await stat(path.join(assets, file))).size))).reduce((a, b) => a + b, 0);
         receipts.push({ route, scriptBytes, scriptRequests: scripts.size });
-        if (route === '/identity') {
-          // Exercise the actual production ESM chunk graph, not a separate UMD
-          // build. Loading/constructing the provider performs no wallet signing.
-          const result = await page.evaluate(async (file) => {
-            const { didService } = await import(`/assets/${file}`);
-            const modal = await didService.loadModal();
-            const client = new modal.Web3Auth({ clientId: 'bundle-contract',
-              web3AuthNetwork: modal.WEB3AUTH_NETWORK.SAPPHIRE_DEVNET, disableAnalytics: true,
-              storageType: 'session', chains: [{ chainNamespace: 'eip155', chainId: '0x1', rpcTarget: 'https://rpc.invalid' }] });
-            return { identity: typeof client.getIdentityToken, connect: typeof client.connect };
-          }, identityService);
-          assert.deepEqual(result, { identity: 'function', connect: 'function' });
-          assert.deepEqual(errors, [], 'identity initialization');
-          assert.ok(ellipticChunks.some((file) => scripts.has(file)), 'deferred provider dependency must remain available');
-        }
       } finally { await context.close(); }
     }
+    // The provider is reachable from the layout connection controls, not from a
+    // route of its own, so exercise the actual production ESM chunk graph from a
+    // plain route. Loading/constructing the provider performs no wallet signing.
+    const identityContext = await browser.newContext();
+    try {
+      const page = await identityContext.newPage();
+      const scripts = new Set(), errors = [];
+      page.on('request', (request) => {
+        if (request.resourceType() === 'script') scripts.add(new URL(request.url()).pathname.split('/').at(-1));
+      });
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addInitScript(() => localStorage.setItem('sa_locale', 'en'));
+      await page.route('**/*', (request) => request.request().url().startsWith(origin + '/') ? request.continue() : request.abort());
+      await page.goto(origin + '/', { waitUntil: 'networkidle' });
+      const result = await page.evaluate(async (file) => {
+        const { didService } = await import(`/assets/${file}`);
+        const modal = await didService.loadModal();
+        const client = new modal.Web3Auth({ clientId: 'bundle-contract',
+          web3AuthNetwork: modal.WEB3AUTH_NETWORK.SAPPHIRE_DEVNET, disableAnalytics: true,
+          storageType: 'session', chains: [{ chainNamespace: 'eip155', chainId: '0x1', rpcTarget: 'https://rpc.invalid' }] });
+        return { identity: typeof client.getIdentityToken, connect: typeof client.connect };
+      }, identityService);
+      assert.deepEqual(result, { identity: 'function', connect: 'function' });
+      assert.deepEqual(errors, [], 'identity initialization');
+      assert.ok(ellipticChunks.some((file) => scripts.has(file)), 'deferred provider dependency must remain available');
+    } finally { await identityContext.close(); }
     console.log(JSON.stringify({ ellipticChunks, testedRoutes: receipts }));
   } finally {
     await browser.close();

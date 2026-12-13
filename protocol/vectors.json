@@ -1,0 +1,449 @@
+{
+  "schema": "neo-smartaccount-vectors/v1",
+  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "profileJcsBytes": 1627,
+  "profileSha256": "93bbadf442349fba8f5de0faa8f0730759b573b2aaa75cf22644906c4f3bf132",
+  "interop4": {
+    "CheckSigGeneric": "2d9c4132",
+    "ContractCall": "627d5b52"
+  },
+  "core": {
+    "scriptHex": "380c140000000000000000000000000000000000000000100c0c536d6172744163636f756e74",
+    "scriptBytes": 38,
+    "wireHex": "8480150c393799ced53e53c5fa7e7d22f0c38d39",
+    "displayHex": "0x398dc3f0227d7efac5533ed5ce9937390c158084"
+  },
+  "fixtures": {
+    "networkMagicMainnet": 860833102,
+    "networkMagicTestnet": 894710606,
+    "txHashWireHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "sampleKeyHash04Hex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+    "sampleAccountIdWireHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c",
+    "nativeUnifiedCommitmentCHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+    "nativeUnifiedVerifScriptHex": "0c20304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690412d9c4132",
+    "nativeUnifiedVerifScriptBytes": 39,
+    "nativeUnifiedAddressWireHex": "dc7ee1de86d78dd92a027e12e8653d97e64b0c65",
+    "nativeUnifiedAddressBase58": "Ng1qqttnacsrrihgAQ1ZUNETZDcGUATtLK",
+    "smartAccountProxyScriptHex": "0c14304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c12c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
+    "smartAccountProxyScriptBytes": 60,
+    "smartAccountProxyAddressWireHex": "b4c0e578b1799e583bc1e9c7a3f97aba131f99a6",
+    "smartAccountProxyAddressBase58": "NcPhtxey1bKhrn31BFPXd8xnpFFQhuavov",
+    "thresholdGenesis2of3": {
+      "thresholdM": 2,
+      "membersHex": [
+        "1c1ea17069352a2376fea299e9cd057246c9d5bd377200040b9f8f7d58a05a32",
+        "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+        "32ca41e639a899d1af760b5a3fa8cabeb75455884a3f4ba6d63f80e4a5c80abf"
+      ],
+      "genesisHashHex": "9f53a3e38146f6bef5d88df3041a671f6d2d5d195a39f6d70202d5180e184359",
+      "accountIdWireHex": "9f53a3e38146f6bef5d88df3041a671f6d2d5d19",
+      "proxyScriptHex": "0c149f53a3e38146f6bef5d88df3041a671f6d2d5d1912c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
+      "proxyAddressWireHex": "fa5b55e446fab1311b674080d8739f926ddafbc5",
+      "proxyAddressBase58": "NijjXpJUZJbW46WncrivPzsgBnZrounRR3"
+    }
+  },
+  "signingDomains": {
+    "Dnative": {
+      "preimageBytes": 37,
+      "preimageHex": "4e454f33000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f04",
+      "digestHex": "86df9afbf6324756d84b457c1d1d48156694b8d4206361b76e1229abac2cc708"
+    },
+    "DsaTx": {
+      "preimageBytes": 101,
+      "preimageHex": "4e656f53412f5478014e454f338480150c393799ced53e53c5fa7e7d22f0c38d39304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c00000000000000010000000000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "digestHex": "fcb6fa2769529fbcdf2e41871d012df19555de275f35236f9091e7a9b4240376"
+    },
+    "DsaAdminRotate": {
+      "preimageBytes": 105,
+      "payloadHashHex": "4c8092d9935b647c8942088eba237eb65d1dcd572174d49a864659f0ad5ced9a",
+      "digestHex": "a665775cee2581f53083d7b9c36bf6ec9b433153172381b4205884674bcde385"
+    },
+    "DsaAdminProposeThreshold": {
+      "preimageBytes": 105,
+      "payloadHashHex": "a99093e8e966161a67d87766118b1af4baa9d3e838677c117186d725b3d83872",
+      "ridHex": "2bcab4ea3ab1f1af88c3ab8776bd92e3cc82723aed3811f7d60be41043ced432"
+    },
+    "DsaAdminCancelThreshold": {
+      "preimageBytes": 105,
+      "digestHex": "0bfc0826477f8eb97501f4c5ba13e7bb7b5a602c93b61038ead40348f23a92c1"
+    },
+    "DsaMsg": {
+      "preimageBytes": 134,
+      "appDomain": "app.neo.org",
+      "appDomainSha256Hex": "48215797aa3414d2ce974cc4667c753819a88b1b6935f60a2c43caaccbfea1c2",
+      "preimageHex": "4e656f53412f4d7367014e454f338480150c393799ced53e53c5fa7e7d22f0c38d39304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c0000000000000001000000000000000048215797aa3414d2ce974cc4667c753819a88b1b6935f60a2c43caaccbfea1c2000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "digestHex": "76c92f62a557d6fa9d6b0869ae89bcdebb7761cb69badba86d68f460e90804ae"
+    },
+    "DsaAdminGrantSession": {
+      "preimageBytes": 105,
+      "sessionKeyHashHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+      "scopeMode": 2,
+      "allowedContractWireHex": "cf76e28bd0062c4a478ee35561011319f3cfa4d2",
+      "allowedContractDisplayHex": "0xd2a4cff31913016155e38e474a2c06d08be276cf",
+      "validUntilBlock": 1500000,
+      "maxFeePerTxDatoshi": 100000000,
+      "sessionEpoch": 0,
+      "payloadHashHex": "1cb36c299cccf76d1645ad29fe33b5d5cf2444f34e880b3941e105a84783ce5e",
+      "digestHex": "517deebe314f21c55a671181c810b86c0dcb02c12df423d9d79cda00c472e69e"
+    },
+    "DsaAdminRevokeSession": {
+      "preimageBytes": 105,
+      "sessionKeyHashHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+      "payloadHashHex": "55f543e2b58272704cfde4e0bf5f9d98b92965033bbeb094b55a051a36cdba0f",
+      "digestHex": "32c450cbaf20ed449c66ebcba5bfe87f7894d899ef359fcc4a2cbab6df0c8ac7"
+    },
+    "DsaAdminSetGuardians": {
+      "preimageBytes": 105,
+      "guardianGen": 0,
+      "payloadHashHex": "0174e5696d6415a247a8b2918a961c426978cb1631294caf274af5627348385f",
+      "digestHex": "50fedf2a04e2a1fbacbaf5ea0c035e6c12ca003022f1a5019b09614d1df746e6"
+    },
+    "DsaGuardianInitiateRecovery": {
+      "preimageBytes": 108,
+      "payloadHashHex": "4c8092d9935b647c8942088eba237eb65d1dcd572174d49a864659f0ad5ced9a",
+      "ridHex": "622e285781664f01396f4bd791b101936bda45ef3729ed0f614d06358c1f30cf"
+    },
+    "DsaAdminCancelRecovery": {
+      "preimageBytes": 105,
+      "digestHex": "4fa2fca985345bd15ecdf4deae5b805b92c919fb614921109fd46d44252f8e55"
+    },
+    "DsaAdminRevokeAllSessions": {
+      "preimageBytes": 105,
+      "payloadHashHex": "da75bca7a4e482ce0f46ec72c3a0cac13ac94d65cdbec3a7967e085322669a31",
+      "digestHex": "6974e4b596bfcafc77b7dd1d4a0ede489bcbf14621966e1a85f3f317bfdf2baa"
+    },
+    "DsaAdminSetGuardiansGen3": {
+      "preimageBytes": 105,
+      "guardianGen": 3,
+      "payloadHashHex": "3535726c11617cfca9cd6bbb409024b944bbea3b05dbe17e8fa87a4a51b024b2",
+      "digestHex": "4e7cee47db91a909509962232fcace66359f59d1932b53e35e083c40d047a621"
+    },
+    "DsaAdminRevokeAllSessionsEpoch7": {
+      "preimageBytes": 105,
+      "sessionEpoch": 7,
+      "payloadHashHex": "67981f913ae6806a5f318f8eb59e129d314b4424f2fd5c82cc3a7fb6b745a9cc",
+      "digestHex": "10a674987f807068bcee4dddd8fe949554919c36a79307f73cc66e442f43f157"
+    }
+  },
+  "schemeMetrics": [
+    {
+      "id": 1,
+      "name": "secp256r1-SHA256-prehashed",
+      "family": "ECDSA",
+      "launchStatus": "Active",
+      "keyBytes": 33,
+      "signatureBytes": 64,
+      "verificationCpuUnits": 32768,
+      "nativeUnifiedInvocationBytes": 102,
+      "nativeUnifiedGasAtF300k": 983258,
+      "dbKeyRowBytes": 71,
+      "storageFeeDatoshiAt100k": 7100000,
+      "storageFeeGasAt100k": "0.071",
+      "smartAccountSingleProofBytes": 65,
+      "smartAccountSingleInvocationBytes": 67,
+      "smartAccountSingleGasAtF300k": 2949642,
+      "maxThresholdM_under67kAnd150M": 10,
+      "maxThresholdProofBytes": 643,
+      "maxThresholdInvocationBytes": 646,
+      "maxThresholdGasAtF300k": 11797002
+    },
+    {
+      "id": 2,
+      "name": "secp256k1-SHA256-prehashed",
+      "family": "ECDSA",
+      "launchStatus": "Active",
+      "keyBytes": 33,
+      "signatureBytes": 64,
+      "verificationCpuUnits": 32768,
+      "nativeUnifiedInvocationBytes": 102,
+      "nativeUnifiedGasAtF300k": 983258,
+      "dbKeyRowBytes": 71,
+      "storageFeeDatoshiAt100k": 7100000,
+      "storageFeeGasAt100k": "0.071",
+      "smartAccountSingleProofBytes": 65,
+      "smartAccountSingleInvocationBytes": 67,
+      "smartAccountSingleGasAtF300k": 2949642,
+      "maxThresholdM_under67kAnd150M": 10,
+      "maxThresholdProofBytes": 643,
+      "maxThresholdInvocationBytes": 646,
+      "maxThresholdGasAtF300k": 11797002
+    },
+    {
+      "id": 3,
+      "name": "UOV-Is-pkc-OV16-160-64",
+      "family": "MQ",
+      "launchStatus": "Reserved",
+      "keyBytes": 66576,
+      "signatureBytes": 96,
+      "verificationCpuUnits": 524288,
+      "nativeUnifiedInvocationBytes": 66680,
+      "nativeUnifiedGasAtF300k": 15728858,
+      "dbKeyRowBytes": 66614,
+      "storageFeeDatoshiAt100k": 6661400000,
+      "storageFeeGasAt100k": "66.614",
+      "smartAccountSingleProofBytes": 97,
+      "smartAccountSingleInvocationBytes": 99,
+      "smartAccountSingleGasAtF300k": 17695242,
+      "maxThresholdM_under67kAnd150M": 9,
+      "maxThresholdProofBytes": 867,
+      "maxThresholdInvocationBytes": 870,
+      "maxThresholdGasAtF300k": 143524362
+    },
+    {
+      "id": 4,
+      "name": "ML-DSA-65-pure",
+      "family": "Lattice",
+      "launchStatus": "Active",
+      "keyBytes": 1952,
+      "signatureBytes": 3309,
+      "verificationCpuUnits": 262144,
+      "nativeUnifiedInvocationBytes": 5268,
+      "nativeUnifiedGasAtF300k": 7864538,
+      "dbKeyRowBytes": 1990,
+      "storageFeeDatoshiAt100k": 199000000,
+      "storageFeeGasAt100k": "1.990",
+      "smartAccountSingleProofBytes": 3310,
+      "smartAccountSingleInvocationBytes": 3313,
+      "smartAccountSingleGasAtF300k": 9830922,
+      "maxThresholdM_under67kAnd150M": 10,
+      "maxThresholdProofBytes": 33093,
+      "maxThresholdInvocationBytes": 33096,
+      "maxThresholdGasAtF300k": 80609802
+    },
+    {
+      "id": 5,
+      "name": "FN-DSA-512-reserved",
+      "launchStatus": "Reserved",
+      "keyBytes": null,
+      "signatureBytes": null
+    },
+    {
+      "id": 6,
+      "name": "Falcon-padded-512",
+      "family": "Lattice",
+      "launchStatus": "Reserved",
+      "keyBytes": 897,
+      "signatureBytes": 666,
+      "verificationCpuUnits": 524288,
+      "nativeUnifiedInvocationBytes": 1570,
+      "nativeUnifiedGasAtF300k": 15728858,
+      "dbKeyRowBytes": 935,
+      "storageFeeDatoshiAt100k": 93500000,
+      "storageFeeGasAt100k": "0.935",
+      "smartAccountSingleProofBytes": 667,
+      "smartAccountSingleInvocationBytes": 670,
+      "smartAccountSingleGasAtF300k": 17695242,
+      "maxThresholdM_under67kAnd150M": 9,
+      "maxThresholdProofBytes": 5997,
+      "maxThresholdInvocationBytes": 6000,
+      "maxThresholdGasAtF300k": 143524362
+    },
+    {
+      "id": 7,
+      "name": "SLH-DSA-SHA2-128s-pure",
+      "family": "Hash",
+      "launchStatus": "Reserved",
+      "keyBytes": 32,
+      "signatureBytes": 7856,
+      "verificationCpuUnits": 524288,
+      "nativeUnifiedInvocationBytes": 7894,
+      "nativeUnifiedGasAtF300k": 15728858,
+      "dbKeyRowBytes": 70,
+      "storageFeeDatoshiAt100k": 7000000,
+      "storageFeeGasAt100k": "0.070",
+      "smartAccountSingleProofBytes": 7857,
+      "smartAccountSingleInvocationBytes": 7860,
+      "smartAccountSingleGasAtF300k": 17695242,
+      "maxThresholdM_under67kAnd150M": 8,
+      "maxThresholdProofBytes": 62851,
+      "maxThresholdInvocationBytes": 62854,
+      "maxThresholdGasAtF300k": 127795722
+    }
+  ],
+  "layer2Vectors": {
+    "bip39": {
+      "abandon12TrezorRootSeedHex": "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04",
+      "abandon12EmptyRootSeedHex": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4",
+      "zoo24Mnemonic": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote",
+      "zoo24EmptyRootSeedHex": "e28a37058c7f5112ec9e16a3437cf363a2572d70b6ceb3b6965447623d620f14d06bb321a26b33ec15fcd84a3b5ddfd5520e230c924c87aaa0d559749e044fef"
+    },
+    "pqSeedV1": {
+      "preimageBytes": 88,
+      "zoo24Vectors": [
+        {
+          "schemeId": 3,
+          "account": 0,
+          "index": 0,
+          "xiHex": "a7a6c15ac481e1ae667e8dbd154b8103ad464a6ce8d066e765fb496cd7dce1fb"
+        },
+        {
+          "schemeId": 3,
+          "account": 0,
+          "index": 1,
+          "xiHex": "deabdf224ec1a3ee7fe3967268095db878689be4c724896b32622f691b9ba7a9"
+        },
+        {
+          "schemeId": 3,
+          "account": 1,
+          "index": 0,
+          "xiHex": "320ffa51ce6078cc882e9e353d2011ec1991f7c1201f3bbdd4dc5451f20f1985"
+        },
+        {
+          "schemeId": 3,
+          "account": 1,
+          "index": 1,
+          "xiHex": "cca09f2fe4b26be9e42d86d23413c7b69636a1b654d42e860a96e67aef8117f4"
+        },
+        {
+          "schemeId": 4,
+          "account": 0,
+          "index": 0,
+          "xiHex": "428a20b8daec6fd13d137668bbd6219a8d19b8b975d47a0bc4330e78161f78ab"
+        },
+        {
+          "schemeId": 4,
+          "account": 0,
+          "index": 1,
+          "xiHex": "5610501be6659e4b5423097c904a2e14f6c3608a75b1fe3a04c85e24cd4652e5"
+        },
+        {
+          "schemeId": 4,
+          "account": 1,
+          "index": 0,
+          "xiHex": "d7eb9c9122161513c89d5ff1e47255e1e1b4f92b87c000476a546f09e0a2fcf4"
+        },
+        {
+          "schemeId": 4,
+          "account": 1,
+          "index": 1,
+          "xiHex": "7aae689ea662045f5f62c4098c5c6a785299a39fcc45033fb12e62d8e1add445"
+        },
+        {
+          "schemeId": 6,
+          "account": 0,
+          "index": 0,
+          "xiHex": "a2c3843c3e4330f4e34a099075d8e12b6709e86d594aaa9b5a7fe368607df1c6"
+        },
+        {
+          "schemeId": 6,
+          "account": 0,
+          "index": 1,
+          "xiHex": "81d758ac3176f459fe271e2e21a36d228e873537a2499ee8fb4b8ad7d53ae44e"
+        },
+        {
+          "schemeId": 6,
+          "account": 1,
+          "index": 0,
+          "xiHex": "d00d18f5d2999e533e699f9b48cc3636d23abcb95905313b1a6e2130120140e8"
+        },
+        {
+          "schemeId": 6,
+          "account": 1,
+          "index": 1,
+          "xiHex": "5b4a6fb2fe9fe8b7b4e1a4aade06ae1e37e8a7468691e4b4fd06c8a9c96234f1"
+        },
+        {
+          "schemeId": 7,
+          "account": 0,
+          "index": 0,
+          "xiHex": "7d4004224400e22f0c97a82183f10f4a9a462c8fc2f6c482f59b1a2637c77ef2"
+        },
+        {
+          "schemeId": 7,
+          "account": 0,
+          "index": 1,
+          "xiHex": "934fa2505521251b2a97c7e0453adc53d34ee91f18caed7e8c9df4806ead75f0"
+        },
+        {
+          "schemeId": 7,
+          "account": 1,
+          "index": 0,
+          "xiHex": "1e50ea0823bb016da5d5132c91df39a6e41618616dae93adf6514ba43ae48187"
+        },
+        {
+          "schemeId": 7,
+          "account": 1,
+          "index": 1,
+          "xiHex": "1da7a9de600f753641c7901a9659ac9e6a1ad695700cf3ad38e9e8cfbb4a8486"
+        }
+      ],
+      "slh128sExpanded48Hex": "0ea83b04eff54e1f28b211711a15588dea2e282d3b7c882f3e3edd4a6621260b7952912b20e28324a404e7b198652dad",
+      "mldsa65Xi04_0_0PkSha256Hex": "5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61",
+      "mldsa65Xi04_0_0KeyHashHex": "67b8303b3b2d6d36a3a7a7d3ab39c4e35e575b1432d841a4990fb9f84f773fc7",
+      "mldsa65Xi04_0_0TrackAAddress": "NYu4LAN2eQexnjDUbVqMYLizhdqJjLhNt6",
+      "watchOnlyP256PublicKeyHex": "036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
+      "watchOnlyP256KeyHashHex": "f20bb5a541b21aa3c05ed02573de2a7f40d16f3bd6cdc3cd6a5359b3de7dfc7a",
+      "watchOnlyP256TrackAAddress": "NQ47j3VVpUSUfXCL8c42RfKFQMCo7uUBgH"
+    },
+    "dmsg": {
+      "appId": "wallet.example.org",
+      "message": "Sign in to Example: nonce=8f3a2b, expires=2026-12-11T12:00:00Z",
+      "preimageBytes": 107,
+      "testMagic168496141Scheme04DigestHex": "ae80040defee06041b260051e7942f888096b85bc3e20daf9b578ec93ce8b34d",
+      "testMagic168496141Scheme01DigestHex": "f071f737f38baf0affe2a4347d1028987188ec9c7e825bf15563b80ff98a76a9",
+      "mainnet860833102Scheme04DigestHex": "7608bf95fe2bb0a694e89fccbd57a258e164ba2803ce26abd5d3c28b49ed73bd"
+    },
+    "hardwareSigner": {
+      "frameMagicAscii": "SA",
+      "frameHeaderBytes": 16,
+      "usablePayloadBytes": {
+        "HID": 48,
+        "APDU": 239,
+        "BLE": 228,
+        "QR": 224
+      },
+      "chunkMatrix": {
+        "trackANative04_5268": {
+          "totalBytes": 5268,
+          "chunks": {
+            "HID": 110,
+            "APDU": 23,
+            "BLE": 24,
+            "QR": 24
+          }
+        },
+        "smartAccountSingle04_3313": {
+          "totalBytes": 3313,
+          "chunks": {
+            "HID": 70,
+            "APDU": 14,
+            "BLE": 15,
+            "QR": 15
+          }
+        },
+        "rawMldsa65Sig_3309": {
+          "totalBytes": 3309,
+          "chunks": {
+            "HID": 69,
+            "APDU": 14,
+            "BLE": 15,
+            "QR": 15
+          }
+        },
+        "trackANative07_7894": {
+          "totalBytes": 7894,
+          "chunks": {
+            "HID": 165,
+            "APDU": 34,
+            "BLE": 35,
+            "QR": 36
+          }
+        },
+        "uovNativePk03_66576": {
+          "totalBytes": 66576,
+          "chunks": {
+            "HID": 1387,
+            "APDU": 279,
+            "BLE": 292,
+            "QR": 298
+          }
+        }
+      },
+      "firmwareKat04": {
+        "vendorPkSha256Hex": "5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61",
+        "firmwareImageSha256Hex": "dae304547aa6c1dc5a8cc911c2072ba886cf41b73d4b16b045bd7afdf6026eab",
+        "deterministicRndZeroSigSha256Hex": "a947944ea30549397fab7e7db39167c80dd2c62d2870f586cd149587d0359fd2"
+      }
+    }
+  }
+}

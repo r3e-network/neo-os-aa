@@ -1,26 +1,31 @@
 # Frontend API deployment boundary
 
-The deployable frontend contains both the browser application and `api` server
-routes. A frontend-only deployment must load every API module and run the relay
-with dependencies declared in this directory's production `dependencies`.
-Neither server route may resolve runtime packages through a sibling `sdk/js`
-checkout or its development dependencies.
+Deploy `frontend` as the application root. Bundled routes use dependencies from
+`frontend/package.json` and must not import runtime code from a sibling checkout.
 
-`@cityofzion/neon-js` 5.9.0 is a server runtime dependency for transaction signing,
-serialization and backup-owner proof verification. Browser modules continue to
-use local lightweight Neo helpers; importing Neon into the browser source graph
-is prohibited. Declaring the server dependency does not make it part of the
-Vite client graph.
+`/api/relay-transaction` returns `410 Gone` for POST. No browser or server
+environment setting can enable SmartAccount simulation, sponsorship, signing or
+forwarding. `/api/account-metadata` can read existing metadata but refuses
+writes; the retired backup-owner proof is not a SmartAccount authorization mechanism.
+`/api/draft-operator` supports claims and signed rotation of archive links only.
+Archive link keys are not wallet credentials and never authorize transactions.
 
-The proxy witness algorithm is canonical in `shared/proxyWitness.mjs`; the
-frontend-local copy is included in the deployment and must remain byte-identical.
-The relay imports that local copy. No server startup or request path may import a
-file outside `frontend`.
+The `/native` browser workspace does not select a public RPC endpoint or proxy
+RPC requests. Under the hosted `vercel.json` `connect-src` policy, arbitrary RPC
+origins and HTTP loopback are blocked. Only use trusted RPC origins permitted by
+that policy and whose server permits requests from the app origin by CORS. For
+HTTP loopback, serve the app locally and permit that app origin at the node. Do
+not widen the hosted policy to debug a connection. A generic fetch failure
+cannot distinguish CSP, CORS and endpoint reachability.
 
-`node --test tests/apiPackaging.test.js` copies the real API and application
-sources into a temporary frontend-only tree, exposes only declared production
-dependencies, imports every API module, and exercises a real relay simulation and
-the metadata owner-proof dependency path against an in-process loopback node.
-It supplies no live credentials, sends no blockchain transaction and performs no
-database mutation. This checks packaging and module resolution; contract witness
-correctness remains covered by the separate runtime and private-chain gates.
+The inspector checks the expected SmartAccount protocol identity and activation before
+account queries. It derives addresses locally, including the registered
+account's current custody script hash from the returned key hash, and rejects
+inconsistent custody records without another RPC. A working browser connection
+is not proof of protocol activation, and consistent fields do not authenticate
+the RPC server.
+
+`node --test tests/apiPackaging.test.js` loads each real API module inside an
+isolated frontend-only tree. A loopback fixture verifies that metadata reads
+still work and that both retired data paths exit without an outbound request.
+No live credentials, disclosure, or blockchain transactions are involved.

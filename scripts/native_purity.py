@@ -52,34 +52,16 @@ RULES = (
 Exception = namedtuple("Exception", "file first last rules anchor reason")
 
 PROTOCOL = "SmartAccountProtocol.cs"
+#: Both surviving exceptions are script EMISSION by the platform ScriptBuilder. Nothing in the native source
+#: reads, enumerates or decodes an opcode: the operation travels as one data literal that is sliced by bytes
+#: and deserialized, and the account push is compared, so the "opcode interpretation" rule has no pinned home
+#: left beyond the PACK that CreateCallTail emits.
 EXCEPTIONS = (
-    Exception(PROTOCOL, 49, 50, ("opcode interpretation",), (
-        "        private static ReadOnlySpan<byte> AccountPushHeader =>",
-        "            [(byte)OpCode.PUSHDATA1, (byte)UInt160.Length];",
-    ), "the two constant bytes of an account push, compared bytewise with the script prefix; never interpreted"),
-    Exception(PROTOCOL, 56, 62, ("runtime script construction", "opcode interpretation"), (
-        "        private static byte[] CreateCallTail(int argumentCount, CallFlags flags, string method)",
+    Exception(PROTOCOL, 152, 162, ("runtime script construction", "opcode interpretation"), (
+        "        private static byte[] BuildCallTail(int argCount, CallFlags flags, string method)",
         "        {",
-    ), "the fixed call tail of the proxy and entry scripts, emitted once by the platform ScriptBuilder and only ever"
-       " compared bytewise; the same platform use as Contract.CreateSignatureRedeemScript"),
-    Exception(PROTOCOL, 93, 99, ("runtime script construction",), (
-        "        internal static byte[] CreateVerificationScript(UInt160 accountId)",
-        "        {",
-    ), "the proxy verification script of an account, emitted by the platform ScriptBuilder to derive the account"
-       " address, as the platform's Contract.CreateSignatureRedeemScript does; no platform API replaces it"),
-    Exception(PROTOCOL, 150, 205, ("opcode interpretation",), (
-        "        private static Array DecodeOperationLiteral(ReadOnlyMemory<byte> literal)",
-        "        {",
-    ), "the literal decoder of the operation in front of the fixed entry tail: it accepts push opcodes, NEWARRAY0"
-       " and PACK only, refuses every other opcode and never executes, jumps or calls a byte"),
-    Exception(PROTOCOL, 229, 248, ("opcode interpretation",), (
-        "        private static Integer ReadInteger(Instruction instruction)",
-        "        {",
-    ), "reads the operand of one push accepted by the literal decoder; it decodes bytes and executes nothing"),
-    Exception(PROTOCOL, 253, 265, ("opcode interpretation",), (
-        "        private static ByteString ReadData(Instruction instruction)",
-        "        {",
-    ), "reads the operand of one push accepted by the literal decoder; it decodes bytes and executes nothing"),
+    ), "the fixed call tail of the 60-byte proxy and 70-byte bootstrap scripts, emitted once at static init"
+       " by the platform ScriptBuilder and only ever compared bytewise; no runtime script emission exists"),
 )
 
 #: The upstream Neo base class of every native contract.

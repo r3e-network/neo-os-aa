@@ -1,5 +1,7 @@
+import { isArchiveLinkMutation } from './archiveLinkMutations.js';
 import { EC } from '../../config/errorCodes.js';
 import { fetchWithTimeout } from '../../utils/fetchWithTimeout.js';
+import { resolveSameOriginApiEndpoint } from '../../utils/sameOriginEndpoint.js';
 import { canonicalizeOperatorMutationPayload, signOperatorMutationPayload } from '../../../api/operatorMutationHelpers.js';
 import {
   createOperatorKeyVault, encryptOperatorBackup, decryptOperatorBackup,
@@ -33,8 +35,9 @@ export function createOperatorMutationTransport({
   fetchImpl = globalThis.fetch,
 } = {}) {
   if (typeof fetchImpl !== 'function') return null;
+  const target = resolveSameOriginApiEndpoint(endpoint);
   const vault = createOperatorKeyVault({ store: keyStore, legacyStorage });
-  const claim = (shareSlug, accessSlug, publicKeyJwk) => postJson(endpoint, {
+  const claim = (shareSlug, accessSlug, publicKeyJwk) => postJson(target.value, {
     action: 'claim', shareSlug, accessSlug, publicKeyJwk,
   }, fetchImpl);
   async function claimLocalKey(shareSlug, accessSlug) {
@@ -54,16 +57,21 @@ export function createOperatorMutationTransport({
     }
   }
 
+  function assertArchiveAccess(shareSlug, accessSlug) {
+    assertAccess(shareSlug, accessSlug);
+    if (!target.ok) throw new Error(EC.credentialEndpointNotSameOrigin);
+  }
+
   return {
     async run({ shareSlug = '', accessSlug = '', mutation = '', payload = {} } = {}) {
-      assertAccess(shareSlug, accessSlug);
-      if (!mutation) throw new Error(EC.operatorMutationMissingParams);
+      assertArchiveAccess(shareSlug, accessSlug);
+      if (!isArchiveLinkMutation(mutation)) throw new Error('Archived drafts only support access-link management.');
       return withOperatorKeyLock(shareSlug, async () => {
         const { material, claimed } = await claimLocalKey(shareSlug, accessSlug);
         const counter = Number(claimed?.operatorCounter || 0);
         const canonicalPayload = canonicalizeOperatorMutationPayload({ shareSlug, mutation, payload, counter });
         const signature = await signOperatorMutationPayload(canonicalPayload, material.privateKey);
-        const result = await postJson(endpoint, {
+        const result = await postJson(target.value, {
           action: 'mutate', shareSlug, accessSlug: claimed?.accessSlug || accessSlug,
           mutation, payload, counter, signature,
         }, fetchImpl);
@@ -71,7 +79,7 @@ export function createOperatorMutationTransport({
       });
     },
     async exportBackup({ shareSlug = '', accessSlug = '', passphrase } = {}) {
-      assertAccess(shareSlug, accessSlug);
+      assertArchiveAccess(shareSlug, accessSlug);
       assertOperatorBackupPassphrase(passphrase);
       return withOperatorKeyLock(shareSlug, async () => {
         const { material } = await claimLocalKey(shareSlug, accessSlug);
@@ -79,7 +87,7 @@ export function createOperatorMutationTransport({
       });
     },
     async importBackup({ shareSlug = '', accessSlug = '', backup, passphrase } = {}) {
-      assertAccess(shareSlug, accessSlug);
+      assertArchiveAccess(shareSlug, accessSlug);
       const material = await decryptOperatorBackup(backup, passphrase, shareSlug);
       return withOperatorKeyLock(shareSlug, async () => {
         // Server pin verification precedes any replacement of a local key.

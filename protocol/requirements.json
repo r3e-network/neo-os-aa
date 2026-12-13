@@ -1,0 +1,93 @@
+{
+  "schema": "neo-smartaccount-requirements/v1",
+  "registryVersion": 2,
+  "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
+  "domains": [
+    "IDENT",
+    "ENC",
+    "SCHEME",
+    "NATIVE",
+    "SA",
+    "SESSION",
+    "REC",
+    "DOMAIN",
+    "TX",
+    "ABI",
+    "STORE",
+    "FEE",
+    "THRESH",
+    "ACT",
+    "WALLET",
+    "GATE"
+  ],
+  "requirements": [
+    {"id": "REQ-SA-IDENT-001", "domain": "IDENT", "title": "keyHash = SHA256(U8(schemeId) || publicKey); registration grants no authority", "specAnchor": "REQ-SA-IDENT-001"},
+    {"id": "REQ-SA-IDENT-002", "domain": "IDENT", "title": "accountId non-zero derived once at bootstrap from keyHash[0:20] (0x01) or SHA256(0x02||M||N||sortedMembers)[0:20] (0x04)", "specAnchor": "REQ-SA-IDENT-002"},
+    {"id": "REQ-SA-IDENT-003", "domain": "IDENT", "title": "SmartAccount receiving address = ScriptHash(proxyScript(core20, accountId)), invariant across rotations", "specAnchor": "REQ-SA-IDENT-003"},
+    {"id": "REQ-SA-IDENT-004", "domain": "IDENT", "title": "Native unified PQ address = ScriptHash(39 B CheckSigGeneric script), stateless and key-bound", "specAnchor": "REQ-SA-IDENT-004"},
+
+    {"id": "REQ-SA-ENC-001", "domain": "ENC", "title": "Wire-order Hash160/UInt256 internally; reverse only at display boundary", "specAnchor": "REQ-SA-ENC-001"},
+    {"id": "REQ-SA-ENC-002", "domain": "ENC", "title": "Minimal PUSHDATA encoding (0x0C U8 / 0x0D LE16 / 0x0E LE32)", "specAnchor": "REQ-SA-ENC-002"},
+    {"id": "REQ-SA-ENC-003", "domain": "ENC", "title": "Core contract 38 B script derivation = 0x398dc3f0227d7efac5533ed5ce9937390c158084", "specAnchor": "REQ-SA-ENC-003"},
+    {"id": "REQ-SA-ENC-004", "domain": "ENC", "title": "profileDigest = SHA256(NeoSmartAccount/Profile || RFC8785(profile.json))", "specAnchor": "REQ-SA-ENC-004"},
+    {"id": "REQ-SA-ENC-005", "domain": "ENC", "title": "Three-tier parameter separation (Protocol Constants / Network Parameters / Economic Parameters) and 4-version compatibility rules", "specAnchor": "REQ-SA-ENC-005"},
+
+    {"id": "REQ-SA-SCHEME-001", "domain": "SCHEME", "title": "Cross-family scheme table 01-07 including FIPS 204 ML-DSA-65 (04) and FIPS 205 SLH-DSA-SHA2-128s (07)", "specAnchor": "REQ-SA-SCHEME-001"},
+    {"id": "REQ-SA-SCHEME-002", "domain": "SCHEME", "title": "3-value wire status encoding (0=Reserved/Inactive, 1=Active, 2=Retiring)", "specAnchor": "REQ-SA-SCHEME-002"},
+    {"id": "REQ-SA-SCHEME-003", "domain": "SCHEME", "title": "Reserved-to-Active requires coordinated hardfork and 4 review materials; IDs never burned", "specAnchor": "REQ-SA-SCHEME-003"},
+    {"id": "REQ-SA-SCHEME-004", "domain": "SCHEME", "title": "Startup library self-check (WireSizes/SigningSizes) with fail-stop on missing or mismatched native verifier", "specAnchor": "REQ-SA-SCHEME-004"},
+    {"id": "REQ-SA-SCHEME-005", "domain": "SCHEME", "title": "Full 4-stage algorithm lifecycle (Reserved -> Active -> Retiring -> Post-Retirement) and 5-level PQ security taxonomy including hybridCoAuth", "specAnchor": "REQ-SA-SCHEME-005"},
+
+    {"id": "REQ-SA-NATIVE-001", "domain": "NATIVE", "title": "Fixed 39 B CheckSigGeneric VerificationScript with unified commitment C = keyHash = SHA256(U8(schemeId) || publicKey)", "specAnchor": "REQ-SA-NATIVE-001"},
+    {"id": "REQ-SA-NATIVE-002", "domain": "NATIVE", "title": "Exact 3-item minimal PUSHDATA InvocationScript (UOV pk 0E+LE32 sole exception)", "specAnchor": "REQ-SA-NATIVE-002"},
+    {"id": "REQ-SA-NATIVE-003", "domain": "NATIVE", "title": "Dnative 37 B preimage = LE32(networkMagic) || raw32(tx.Hash) || U8(schemeId)", "specAnchor": "REQ-SA-NATIVE-003"},
+    {"id": "REQ-SA-NATIVE-004", "domain": "NATIVE", "title": "Stateless System.Crypto.CheckSigGeneric execution without registry reads", "specAnchor": "REQ-SA-NATIVE-004"},
+
+    {"id": "REQ-SA-SA-001", "domain": "SA", "title": "Fixed 60 B SmartAccount proxyScript pushing accountId, PUSH2 PACK, ReadOnly CALL verify", "specAnchor": "REQ-SA-SA-001"},
+    {"id": "REQ-SA-SA-002", "domain": "SA", "title": "Single canonical minimal push P(proofBlob) in SmartAccount InvocationScript", "specAnchor": "REQ-SA-SA-002"},
+    {"id": "REQ-SA-SA-003", "domain": "SA", "title": "Tagged binary proofBlob (0x00 single-key, 0x01 bootstrap, 0x02 bitmask M-of-N threshold, 0x03 scoped delegation, 0x04 threshold genesis) with exact length & no trailing bytes", "specAnchor": "REQ-SA-SA-003"},
+    {"id": "REQ-SA-SA-004", "domain": "SA", "title": "Normative multi-dimensional Account State Machine, Mode-1 fallback custody invariant, and cross-dimension transition interference matrix", "specAnchor": "REQ-SA-SA-004"},
+    {"id": "REQ-SA-SESSION-001", "domain": "SESSION", "title": "Generic dual-mode Scoped Delegation (0x59, 58 B) with validUntilBlock, maxFeePerTx fee cap, DirectContract/CalledByGuard scopes, and O(1) (epoch, rosterGen, sessionEpoch) invalidation", "specAnchor": "REQ-SA-SESSION-001"},
+    {"id": "REQ-SA-SESSION-002", "domain": "SESSION", "title": "CalledByGuard (WitnessRules) Layer-2 PolicyGuard composition via getTxSessionKey(accountId), OracleResponse async boundary, and O(1) kill-switch revokeAllSessions", "specAnchor": "REQ-SA-SESSION-002"},
+
+    {"id": "REQ-SA-REC-001", "domain": "REC", "title": "Native non-reentrant Social Recovery (0x5A guardians, 0x5B pending) with DsaGuardian domain, calibrated recoveryMinDelayBlocks/recoveryWindowBlocks (40,320-block 15 s floor), monotonic guardianGen anti-replay, and expired-request replacement", "specAnchor": "REQ-SA-REC-001"},
+
+    {"id": "REQ-SA-DOMAIN-001", "domain": "DOMAIN", "title": "Exactly five protocol signing domains (Dnative, DsaTx, DsaAdmin, DsaGuardian, DsaMsg)", "specAnchor": "REQ-SA-DOMAIN-001"},
+    {"id": "REQ-SA-DOMAIN-002", "domain": "DOMAIN", "title": "DsaTx 101 B preimage binding networkMagic, core20, accountId, epoch, rosterGen, raw32(tx.Hash)", "specAnchor": "REQ-SA-DOMAIN-002"},
+    {"id": "REQ-SA-DOMAIN-003", "domain": "DOMAIN", "title": "DsaAdmin 105 B preimage binding actionTags 0x01..0x08 and DsaGuardian 108 B preimage for initiation", "specAnchor": "REQ-SA-DOMAIN-003"},
+    {"id": "REQ-SA-DOMAIN-004", "domain": "DOMAIN", "title": "DsaMsg 134 B preimage binding (networkMagic, core20, accountId, epoch, rosterGen, SHA256(appDomain), payloadHash32)", "specAnchor": "REQ-SA-DOMAIN-004"},
+
+    {"id": "REQ-SA-TX-001", "domain": "TX", "title": "Arbitrary Neo N3 Transaction v0 script support bounded natively by Signers[].Scopes (WitnessScope)", "specAnchor": "REQ-SA-TX-001"},
+    {"id": "REQ-SA-TX-002", "domain": "TX", "title": "Native fee sponsorship via Signers[0]=payer(None) and Signers[1]=accountProxy", "specAnchor": "REQ-SA-TX-002"},
+    {"id": "REQ-SA-TX-003", "domain": "TX", "title": "Zero on-chain nonce storage using native Transaction.Nonce + ValidUntilBlock + dBFT finality", "specAnchor": "REQ-SA-TX-003"},
+    {"id": "REQ-SA-TX-004", "domain": "TX", "title": "16-feature Neo N3 ecosystem interop matrix covering NEP-17/11, NEO voting, GAS claim, CalculateNetworkFee, invokescript, Oracle/Notary, NEP-6 metadata, and atomic legacy migration", "specAnchor": "REQ-SA-TX-004"},
+
+    {"id": "REQ-SA-ABI-001", "domain": "ABI", "title": "Closed 23-method / 13-event SmartAccount native ABI", "specAnchor": "REQ-SA-ABI-001"},
+    {"id": "REQ-SA-ABI-002", "domain": "ABI", "title": "registerKey idempotent insert billing (37+1+len(pk))*StoragePrice only on creation", "specAnchor": "REQ-SA-ABI-002"},
+    {"id": "REQ-SA-ABI-003", "domain": "ABI", "title": "bootstrapAccount entry-frame only supporting 0x01 single-key and 0x04 direct threshold genesis with Application re-verification and Witness-First default governance", "specAnchor": "REQ-SA-ABI-003"},
+    {"id": "REQ-SA-ABI-004", "domain": "ABI", "title": "verify restricted to TriggerType.Verification, Transaction container, and CallingScriptHash == EntryScriptHash == proxyAddress", "specAnchor": "REQ-SA-ABI-004"},
+    {"id": "REQ-SA-ABI-005", "domain": "ABI", "title": "rotateCustody atomic dual-signature swap using unified Mode 0/Mode 1 authority incrementing epoch with zero dual-active window", "specAnchor": "REQ-SA-ABI-005"},
+    {"id": "REQ-SA-ABI-006", "domain": "ABI", "title": "3-step threshold lifecycle: proposeThreshold & cancelThreshold via unified Mode 0/Mode 1 authority with worst-case expressibility, and permissionless applyThreshold", "specAnchor": "REQ-SA-ABI-006"},
+    {"id": "REQ-SA-ABI-007", "domain": "ABI", "title": "Single-call getAccount state read and unified getProtocolInfo on-chain discovery (height-dependent storagePrice never cached)", "specAnchor": "REQ-SA-ABI-007"},
+    {"id": "REQ-SA-ABI-008", "domain": "ABI", "title": "Read-only ERC-1271 equivalent verifyMessage bound to DsaMsg and (epoch, rosterGen)", "specAnchor": "REQ-SA-ABI-008"},
+
+    {"id": "REQ-SA-STORE-001", "domain": "STORE", "title": "Eight SmartAccount storage prefixes (0x11, 0x51 67B fixed, 0x57, 0x58, 0x59 58B fixed, 0x5A, 0x5B 90B fixed, 0x60) using zero-alloc codecs", "specAnchor": "REQ-SA-STORE-001"},
+    {"id": "REQ-SA-STORE-002", "domain": "STORE", "title": "Storage billing uses 37 B database key (4 B contractId + 1 B prefix + 32 B keyHash)", "specAnchor": "REQ-SA-STORE-002"},
+    {"id": "REQ-SA-STORE-003", "domain": "STORE", "title": "Long-term state growth quantification (2,105 B ML-DSA delegation footprint) and physical slot reuse/cleanup distinction vs O(1) logical invalidation", "specAnchor": "REQ-SA-STORE-003"},
+
+    {"id": "REQ-SA-FEE-001", "domain": "FEE", "title": "Zero outer-operation decode surcharge; Verification charges exact scheme verificationCpuUnits", "specAnchor": "REQ-SA-FEE-001"},
+    {"id": "REQ-SA-FEE-002", "domain": "FEE", "title": "Fail-closed pre-verification budget check (NetworkFee - byte/attr fees, 150M MaxVerificationGas cap) and mempool DoS rate limits", "specAnchor": "REQ-SA-FEE-002"},
+    {"id": "REQ-SA-THRESH-001", "domain": "THRESH", "title": "Separated 4-timelock block-height delays/windows (40,320-block 15 s floor calibrated via Policy.GetMillisecondsPerBlock to 201,600 blocks at 3 s MainNet) and wallet wall-clock display", "specAnchor": "REQ-SA-THRESH-001"},
+    {"id": "REQ-SA-THRESH-002", "domain": "THRESH", "title": "M-of-N bitmask capacity up to 10-of-10 ML-DSA-65 (33,096 B / 0.806 GAS) and 8-of-10 SLH-DSA-SHA2-128s under 67,072 B witness ceiling", "specAnchor": "REQ-SA-THRESH-002"},
+
+    {"id": "REQ-SA-ACT-001", "domain": "ACT", "title": "Three-layer decoupled activation: Layer 0 HF_PostQuantum, Track A PostQuantumWitnessHeight >= HF_PostQuantum, and Track B SmartAccountEnabled + SmartAccountActivationHeight >= HF_PostQuantum", "specAnchor": "REQ-SA-ACT-001"},
+    {"id": "REQ-SA-ACT-002", "domain": "ACT", "title": "dBFT consensus validator ExtensiblePayload (1,024 B) stays on an independent future track", "specAnchor": "REQ-SA-ACT-002"},
+
+    {"id": "REQ-SA-WALLET-001", "domain": "WALLET", "title": "Zero node-side PQ keystore; wallet layer uses neo-pq-keystore + BIP39 flat derivation and forbids PQ seeds in NEP-2", "specAnchor": "REQ-SA-WALLET-001"},
+    {"id": "REQ-SA-WALLET-002", "domain": "WALLET", "title": "Mandatory (accountId, receivingAddress) backup on bootstrap/rotate and manual known-address rebinding verified via getAccount", "specAnchor": "REQ-SA-WALLET-002"},
+    {"id": "REQ-SA-WALLET-003", "domain": "WALLET", "title": "Off-chain dApp login MUST query live getAccount bound to (networkMagic, accountId, epoch, rosterGen) with no static key pinning", "specAnchor": "REQ-SA-WALLET-003"},
+    {"id": "REQ-SA-WALLET-004", "domain": "WALLET", "title": "Post-Quantum Protected label allowed in Mode 0 when custody is Active PQ, or in Mode 1 when N_classic < M, and N_classic,guardian < M_guardian when guardians are configured", "specAnchor": "REQ-SA-WALLET-004"},
+
+    {"id": "REQ-SA-GATE-001", "domain": "GATE", "title": "Three mandatory operational drills before mainnet launch (old-key double rejection, 10-of-10 ML-DSA full-stack, spare-device restore)", "specAnchor": "REQ-SA-GATE-001"}
+  ]
+}

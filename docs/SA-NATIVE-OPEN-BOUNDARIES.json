@@ -1,90 +1,93 @@
 {
   "schema": "aa-native-formal-open-boundaries/v2",
-  "date": "2026-10-08",
-  "lastReviewed": "2026-11-24",
-  "profileVersion": 4,
-  "abiVersion": 4,
+  "date": "2026-12-12",
+  "lastReviewed": "2026-12-13",
+  "protocolVersion": 1,
+  "abiVersion": 1,
+  "recordSchemaVersion": 1,
+  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
   "gateSource": "contracts/native/profile.json#openGates",
+  "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
+  "normativeParameters": "protocol/profile.json",
   "ownerTypes": {
-    "repo": "The evidence is produced and reviewed inside this repository: models, sources, tests and tracked receipts.",
-    "external": "Closing the gate needs an event outside this repository (Neo N3 acceptance, hardfork activation, network deployment); this repository can only pin the resulting receipt."
+    "repo": "The evidence is produced and reviewed inside this repository: Coq models, native overlays, C#/.NET/JS/Python tests, and reproducible manifests.",
+    "external": "Closing the gate requires action outside this repository (Neo N3 maintainer acceptance, hardfork scheduling, hardware signer firmware, or live public-network readback)."
   },
   "status": "OPEN_BOUNDARIES_RETAINED",
   "implementationVerified": false,
   "boundaries": [
     {
-      "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
-      "status": "OPEN",
-      "owner": "external",
-      "scope": "The deployed bytes of the current profile have not been read back from a network. Local VM probes prove the built artifacts only on a local chain.",
-      "evidence": "A tracked receipt that deploys the digest-pinned native build, reads the deployed script and manifest bytes back from the network and binds them to the packaged NEF and manifest digests. Local VM probes and the packaging receipt do not establish it."
-    },
-    {
       "id": "EXTERNAL-PROTOCOL-ACCEPTANCE",
       "status": "OPEN",
       "owner": "external",
-      "scope": "Acceptance of the SmartAccount specification by Neo is external to this repository.",
-      "evidence": "Recorded acceptance of the SmartAccount specification and parameter set (profileVersion 4, abiVersion 4) by the Neo N3 maintainers, with the accepted revision pinned here. Local tests cannot substitute for it."
-    },
-    {
-      "id": "FORMAL-NEOVM-COMPILER-REFINEMENT",
-      "status": "OPEN",
-      "owner": "repo",
-      "scope": "Handwritten models are not source, bytecode or VM refinement. The native core's compiled behavior is covered by runtime tests and source pins, not by a proof.",
-      "evidence": "A reviewed refinement from the formal/coq models to the nccs-compiled bytecode and NeoVM execution of the native core. Until then the models are handwritten and the correspondence rests on runtime tests and source pins."
-    },
-    {
-      "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
-      "status": "OPEN",
-      "owner": "repo",
-      "scope": "Bounded callback charge models do not prove complete fee estimation, execution limits, maximum roster cost or resource liveness of the native core.",
-      "evidence": "Formal fee and resource bounds for the complete operation path (fee estimation, execution limits, maximum roster cost) proved against the native implementation. The current models bound only selected callbacks."
+      "scope": "Neo N3 core maintainer acceptance of SmartAccount Witness-First is external to this repository.",
+      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6) by Neo N3 maintainers."
     },
     {
       "id": "PUBLIC-HARDFORK-ACTIVATION",
       "status": "OPEN",
       "owner": "external",
-      "scope": "No public network runs the native SmartAccount VM and storage semantics. The profile stays draft-unactivated.",
-      "evidence": "The Neo N3 hardfork that activates the native SmartAccount VM and storage semantics, with the activated height or protocol revision recorded here. The profile stays draft-unactivated until then."
+      "scope": "No public Neo N3 network runs HF_PostQuantum / SmartAccount yet.",
+      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, Track A PostQuantumWitnessHeight >= HF_PostQuantum, and Track B SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
+    },
+    {
+      "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
+      "status": "OPEN",
+      "owner": "external",
+      "scope": "Local VM unit tests and compiled fixtures do not establish public-network state.",
+      "evidence": "Independent public-network RPC readback verifying getcontractstate manifest abiVersion=1, profileParameterDigest, and getProtocolInfo() 10-element tuple against reviewed node binaries."
+    },
+    {
+      "id": "FORMAL-NEOVM-COMPILER-REFINEMENT",
+      "status": "OPEN",
+      "owner": "repo",
+      "scope": "The protocol models and three compiled arithmetic methods have separate Coq checks. Full native contract execution, Runtime dispatch, the CLR semantics of the CIL subset and NeoVM correspondence remain open.",
+      "evidence": "Machine-checked refinement or independent audit connecting formal/coq/SmartAccountWitnessFirst.v abstractions to compiled contracts/native/SmartAccount and Runtime/*.cs IL/NeoVM semantics."
+    },
+    {
+      "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
+      "status": "OPEN",
+      "owner": "repo",
+      "scope": "Bounded CPU/fee checks exist in tests and Helper.cs, but formal end-to-end mempool P2P anti-DoS stress proofs remain open.",
+      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering CheckSigGeneric, SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
+    },
+    {
+      "id": "MULTI-VALIDATOR-TESTNET-DRILLS",
+      "status": "OPEN",
+      "owner": "repo",
+      "scope": "REQ-SA-GATE-001 end-to-end operational drills on a multi-validator testnet have not yet been executed against a live cluster.",
+      "evidence": "Execution receipts for all three REQ-SA-GATE-001 drills on a real multi-validator testnet: old-key double rejection (on-chain + off-chain login), 4-of-5 and 10-of-10 ML-DSA-65 full-stack stress test, and spare-device seed + known-address recovery."
+    },
+    {
+      "id": "HARDWARE-WALLET-PQ-SIGNING",
+      "status": "OPEN",
+      "owner": "external",
+      "scope": "Signing adapters are tested with @noble/curves and @noble/post-quantum in software; hardware signer integration is external.",
+      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over Dnative/DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
+    },
+    {
+      "id": "POST-QUANTUM-SCHEME-ACTIVATION-BACKLOG",
+      "status": "OPEN",
+      "owner": "external",
+      "scope": "Launch Active schemes are 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65). Schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) remain Reserved at H_SA.",
+      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 03 (UOV), 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
+    }
+  ],
+  "supersededLegacyGates": [
+    {
+      "id": "REKEY-REGISTRY-REMOVAL",
+      "status": "SUPERSEDED",
+      "note": "Rekey registry (ContractManagement.Rekey.cs / registerRekey / HF_AccountRekey) is completely excluded and removed from SmartAccount overlays and tests."
+    },
+    {
+      "id": "OPERATION-DECODE-FEE-REACHABILITY",
+      "status": "SUPERSEDED",
+      "note": "13-field UserOperation and 4,096 CPU decode surcharge are completely removed in Witness-First (REQ-SA-FEE-001); authentication occurs directly via TriggerType.Verification."
     },
     {
       "id": "GOVERNANCE-CALLBACK-RESOURCE-CORRESPONDENCE",
-      "status": "OPEN",
-      "owner": "repo",
-      "scope": "Governed policy confirmation is implemented in the local candidate; full VM and callback correspondence of every governance callback path and its resource charging is not established.",
-      "evidence": "Proof or exhaustive VM evidence that every governance callback path and its resource charging in the native build corresponds to the modelled core configuration batches and callback ordering. See localGovernedPolicies."
-    },
-    {
-      "id": "POLICY-STATE-OWNERSHIP-CORRESPONDENCE",
-      "status": "OPEN",
-      "owner": "repo",
-      "scope": "The pinned governance module holds the message and spending rosters in its storage; correspondence between that storage and the modelled policy state and its ownership is not established.",
-      "evidence": "Proof or exhaustive VM evidence that the storage layout of the provider and digest authenticated rosters, maturity and review state in the pinned governance module corresponds to the modelled policy state and its ownership."
-    },
-    {
-      "id": "GOVERNANCE-MODULE-CODE-REBINDING",
-      "status": "OPEN",
-      "owner": "repo",
-      "scope": "Governance action 6 (module code rebinding) has no native landing method; the governance module refuses the action.",
-      "evidence": "Either a specified and tested native landing method for governance action 6 (module code rebinding) with its authorization and delay path, or a recorded protocol decision that the action stays rejected. The governance module currently refuses the action as not deployed."
+      "status": "SUPERSEDED",
+      "note": "Module governance/recovery callback slots are removed from Layer-1 core and replaced by built-in M-of-N key threshold with 40,320-block height delay."
     }
-  ],
-  "modelLimitations": [
-    {
-      "id": "FORMAL-CRYPTO-WITNESS-ATTESTATION-ZK",
-      "status": "PARTIAL",
-      "scope": "Domain and witness predicates are modeled; crypto verification and arbitrary plugins remain external assumptions."
-    },
-    {
-      "id": "FORMAL-MULTISIG-FUTURE-PLUGIN",
-      "status": "PARTIAL",
-      "scope": "Finite topology and lifecycle models do not establish arbitrary-plugin behavior or operational liveness."
-    },
-    {
-      "id": "FORMAL-AUTHORITY-EPOCH-BYTE-STORAGE",
-      "status": "PARTIAL",
-      "scope": "Abstract account/epoch tuple separation assumes no future-generation writes. Concrete 0xA2 key encoding, exact native epoch reads and complete module use require source review and VM tests."
-    }
-  ],
-  "modelLimitationsNote": "Limits of the models that are not gates of the native profile. Carried over unchanged from the v1 ledger; they do not close or open any gate above."
+  ]
 }

@@ -30,7 +30,7 @@ namespace Neo.SmartContract.Native
     {
         private class NativeContractsCache
         {
-            public record CacheEntry(Dictionary<int, ContractMethodMetadata> Methods, byte[] Script);
+            public record CacheEntry(Dictionary<int, ContractMethodMetadata> Methods, ContractMethodDescriptor[] Descriptors, byte[] Script);
 
             internal Dictionary<int, CacheEntry> NativeContracts { get; set; } = new();
 
@@ -39,7 +39,23 @@ namespace Neo.SmartContract.Native
                 if (NativeContracts.TryGetValue(native.Id, out var value)) return value;
 
                 uint index = engine.PersistingBlock is null ? Ledger.CurrentIndex(engine.SnapshotCache) : engine.PersistingBlock.Index;
-                CacheEntry methods = native.GetAllowedMethods(engine.ProtocolSettings.IsHardforkEnabled, index);
+                uint effectiveSaIndex = engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache);
+                ContractState? stored = engine.PersistingBlock is null && engine.SnapshotCache is not null
+                    ? ContractManagement.GetContract(engine.SnapshotCache, native.Hash)
+                    : null;
+                CacheEntry methods = native.GetAllowedMethods(
+                    (hf, h) => engine.PersistingBlock is null && hf is Hardfork.HF_PostQuantum
+                        ? stored is not null
+                            && (native is SmartAccount
+                                ? engine.ProtocolSettings.IsSmartAccountEnabled(effectiveSaIndex)
+                                : engine.IsHardforkEnabled(hf))
+                            && native._methodDescriptors
+                                .Where(m => m.ActiveIn is Hardfork.HF_PostQuantum)
+                                .All(m => stored.Manifest.Abi.GetMethod(m.Name, m.Parameters.Length) is not null)
+                        : (native is SmartAccount && hf is Hardfork.HF_PostQuantum
+                            ? engine.ProtocolSettings.IsSmartAccountEnabled(h)
+                            : engine.ProtocolSettings.IsHardforkEnabled(hf, h)),
+                    index);
                 NativeContracts[native.Id] = methods;
                 return methods;
             }
@@ -203,14 +219,23 @@ namespace Neo.SmartContract.Native
         private NativeContractsCache.CacheEntry GetAllowedMethods(IsHardforkEnabledDelegate hfChecker, uint blockHeight)
         {
             Dictionary<int, ContractMethodMetadata> methods = new();
+            List<ContractMethodDescriptor> descriptors = new();
 
-            // Reflection to get the ContractMethods
+            // Reflection to get the ContractMethods without mutating shared singleton descriptors across threads
             byte[] script;
             using (ScriptBuilder sb = new())
             {
                 foreach (ContractMethodMetadata method in _methodDescriptors.Where(u => IsActive(u, hfChecker, blockHeight)))
                 {
-                    method.Descriptor.Offset = sb.Length;
+                    int offset = sb.Length;
+                    descriptors.Add(new ContractMethodDescriptor
+                    {
+                        Name = method.Descriptor.Name,
+                        Parameters = method.Descriptor.Parameters,
+                        ReturnType = method.Descriptor.ReturnType,
+                        Safe = method.Descriptor.Safe,
+                        Offset = offset,
+                    });
                     sb.EmitPush(0); //version
                     methods.Add(sb.Length, method);
                     sb.EmitSysCall(ApplicationEngine.System_Contract_CallNative);
@@ -219,7 +244,7 @@ namespace Neo.SmartContract.Native
                 script = sb.ToArray();
             }
 
-            return new NativeContractsCache.CacheEntry(methods, script);
+            return new NativeContractsCache.CacheEntry(methods, descriptors.ToArray(), script);
         }
 
         /// <summary>
@@ -229,7 +254,10 @@ namespace Neo.SmartContract.Native
         /// <param name="blockHeight">Block index</param>
         /// <returns>The <see cref="ContractState"/>.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public ContractState GetContractState(ProtocolSettings settings, uint blockHeight) => GetContractState(settings.IsHardforkEnabled, blockHeight);
+        public ContractState GetContractState(ProtocolSettings settings, uint blockHeight) =>
+            this is SmartAccount
+                ? GetContractState((hf, h) => hf is Hardfork.HF_PostQuantum ? settings.IsSmartAccountEnabled(h) : settings.IsHardforkEnabled(hf, h), blockHeight)
+                : GetContractState(settings.IsHardforkEnabled, blockHeight);
 
         internal static bool IsActive(IHardforkActivable u, IsHardforkEnabledDelegate hfChecker, uint blockHeight)
         {
@@ -269,8 +297,7 @@ namespace Neo.SmartContract.Native
                     Events = _eventsDescriptors
                         .Where(u => IsActive(u, hfChecker, blockHeight))
                         .Select(p => p.Descriptor).ToArray(),
-                    Methods = allowedMethods.Methods.Values
-                        .Select(p => p.Descriptor).ToArray()
+                    Methods = allowedMethods.Descriptors
                 },
                 Permissions = [ContractPermission.DefaultPermission],
                 Trusts = WildcardContainer<ContractPermissionDescriptor>.Create(),
@@ -300,6 +327,16 @@ namespace Neo.SmartContract.Native
         /// <returns>True if the native contract must be initialized</returns>
         internal bool IsInitializeBlock(ProtocolSettings settings, uint index, [NotNullWhen(true)] out Hardfork[]? hardforks)
         {
+            if (this is SmartAccount)
+            {
+                if (settings.TryGetSmartAccountActivationHeight(out uint saHeight) && saHeight == index)
+                {
+                    hardforks = [Hardfork.HF_PostQuantum];
+                    return true;
+                }
+                hardforks = null;
+                return false;
+            }
             var hfs = new List<Hardfork>();
 
             // If is in the hardfork height, add them to return array
@@ -344,6 +381,7 @@ namespace Neo.SmartContract.Native
         /// <returns>True if the native contract is active</returns>
         public bool IsActive(ProtocolSettings settings, uint blockHeight)
         {
+            if (this is SmartAccount) return settings.IsSmartAccountEnabled(blockHeight);
             if (ActiveIn is null) return true;
 
             if (!settings.Hardforks.TryGetValue(ActiveIn.Value, out var activeIn))
@@ -352,7 +390,7 @@ namespace Neo.SmartContract.Native
                 // activation entry keeps its native service disabled rather than silently
                 // treating it as a genesis activation. Existing hardforked native contracts
                 // retain the historical omission behavior.
-                if (ActiveIn == Hardfork.HF_SmartAccountV1)
+                if (ActiveIn is Hardfork.HF_PostQuantum)
                     return false;
 
                 // If is not set in the configuration is treated as enabled from the genesis
@@ -468,8 +506,14 @@ namespace Neo.SmartContract.Native
                 // Check if the method is allowed
                 var context = engine.CurrentContext!;
                 var method = currentAllowedMethods[context.InstructionPointer];
-                if (method.ActiveIn is not null && !engine.IsHardforkEnabled(method.ActiveIn.Value))
-                    throw new InvalidOperationException($"Cannot call this method before hardfork {method.ActiveIn}.");
+                if (method.ActiveIn is not null)
+                {
+                    bool active = this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_PostQuantum
+                        ? engine.ProtocolSettings.IsSmartAccountEnabled(engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache))
+                        : engine.IsHardforkEnabled(method.ActiveIn.Value);
+                    if (!active)
+                        throw new InvalidOperationException($"Cannot call this method before hardfork {method.ActiveIn}.");
+                }
                 if (method.DeprecatedIn is not null && engine.IsHardforkEnabled(method.DeprecatedIn.Value))
                     throw new InvalidOperationException($"Cannot call this method after hardfork {method.DeprecatedIn}.");
                 var state = context.GetState<ExecutionContextState>();

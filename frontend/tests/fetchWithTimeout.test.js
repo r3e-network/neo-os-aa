@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout } from '../src/utils/fetchWithTimeout.js';
 import { invokeReadFunction } from '../src/utils/neo.js';
-import { computeArgsHash } from '../src/features/operations/metaTx.js';
 
 test('fetchWithTimeout resolves with the response, passes an abort signal and refuses redirect overrides', async () => {
   const calls = [];
@@ -76,27 +75,4 @@ test('invokeReadFunction forwards the injected fetchImpl instead of dropping it'
   assert.equal(calls[0][0], 'https://rpc.example.org');
   assert.equal(calls[0][1].method, 'invokefunction');
   assert.equal(calls[0][1].params[1], 'getVerifier');
-});
-
-test('metaTx invokeRead surfaces non-OK responses as EC_rpc_request_failed instead of a parse error', async () => {
-  const fetchImpl = async () => ({
-    ok: false,
-    status: 502,
-    async text() {
-      return '<html>Bad Gateway</html>';
-    },
-    async json() {
-      throw new SyntaxError('Unexpected token <');
-    },
-  });
-
-  await assert.rejects(
-    () => computeArgsHash({
-      rpcUrl: 'https://rpc.example.org',
-      saContractHash: '5be915aea3ce85e4752d522632f0a9520e377aaf',
-      args: [],
-      fetchImpl,
-    }),
-    /EC_rpc_request_failed/,
-  );
 });

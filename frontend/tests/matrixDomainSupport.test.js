@@ -7,17 +7,13 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8');
 
-test('matrix domain helpers remain available while the V3 workspace rejects legacy reverse discovery', () => {
+test('matrix domain helpers remain available independently of the native inspector', () => {
   const servicePath = path.resolve(root, 'src/services/matrixDomainService.js');
   assert.equal(fs.existsSync(servicePath), true, 'expected matrixDomainService to exist');
   const serviceSource = fs.readFileSync(servicePath, 'utf8');
   assert.match(serviceSource, /\.matrix/);
   assert.match(serviceSource, /resolveMatrixDomain/);
 
-  const loadPanel = read('src/features/operations/components/LoadAccountPanel.vue');
-  assert.match(loadPanel, /\.matrix/);
-
-  const workspace = read('src/features/operations/components/HomeOperationsWorkspace.vue');
-  assert.match(workspace, /\.matrix domain/);
-  assert.match(workspace, /cannot be discovered/);
+  const native = read('src/features/native/NativeAccountWorkspace.vue');
+  assert.doesNotMatch(native, /resolveMatrixDomain|AccountDiscoveryPanel/);
 });

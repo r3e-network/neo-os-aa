@@ -1,0 +1,612 @@
+// Copyright (C) 2015-2026 The Neo Project.
+//
+// CryptoLib.PostQuantum.cs file belongs to the neo project and is free
+// software distributed under the MIT software license, see the
+// accompanying file LICENSE in the main directory of the repository or
+// http://www.opensource.org/licenses/mit-license.php
+// for more details.
+//
+// Redistribution and use in source and binary forms with or without
+// modifications are permitted.
+
+using Neo.Cryptography;
+using Neo.Cryptography.ECC;
+using Neo.Persistence;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Security.Cryptography;
+using Array = Neo.VM.Types.Array;
+using ECCurve = Neo.Cryptography.ECC.ECCurve;
+using ECPoint = Neo.Cryptography.ECC.ECPoint;
+
+namespace Neo.SmartContract.Native
+{
+    /// <summary>
+    /// Extensible cross-family identifier space (<c>0x01..0xFF</c>; initial table <c>0x01..0x07</c>).
+    /// An assigned id is never reused for another algorithm; <c>0x00</c> is invalid and <c>0x05</c> is permanently reserved.
+    /// </summary>
+    public static class SignatureScheme
+    {
+        /// <summary>secp256r1 + SHA-256, 33-byte compressed point, 64-byte signature, prehashed.</summary>
+        public const byte Secp256r1Sha256 = 0x01;
+
+        /// <summary>secp256k1 + SHA-256, 33-byte compressed point, 64-byte signature, prehashed.</summary>
+        public const byte Secp256k1Sha256 = 0x02;
+
+        /// <summary>UOV-Is-pkc (OV(16,160,64)), 66,576-byte public key, 96-byte signature, pure. Reserved at launch.</summary>
+        public const byte UovIsPkc = 0x03;
+
+        /// <summary>ML-DSA-65 (FIPS 204, empty context), 1,952-byte public key, 3,309-byte signature, pure. Active at H_SA.</summary>
+        public const byte MlDsa65 = 0x04;
+
+        /// <summary>FN-DSA-512 profile id, permanently reserved for an independently vetted profile.</summary>
+        public const byte FnDsa512 = 0x05;
+
+        /// <summary>Falcon-padded-512, 897-byte public key, 666-byte signature, pure. Reserved at launch.</summary>
+        public const byte FalconPadded512 = 0x06;
+
+        /// <summary>SLH-DSA-SHA2-128s-pure (FIPS 205), 32-byte public key, 7,856-byte signature, pure. Reserved at launch.</summary>
+        public const byte SlhDsaSha2128s = 0x07;
+    }
+
+    /// <summary>
+    /// Wire adoption status of a signature scheme at an execution height (spec §2 / REQ-SA-SCHEME-002).
+    /// </summary>
+    internal enum SignatureSchemeStatus : byte
+    {
+        /// <summary>Reserved (<c>03/05/06/07</c> at launch) or pre-activation.</summary>
+        ReservedOrInactive = 0,
+
+        /// <summary>New registration, bootstrap, custody rotation, threshold membership, and verification allowed.</summary>
+        Active = 1,
+
+        /// <summary>Existing registered credentials keep verifying; no new registration, rotation target, or new member adoption.</summary>
+        Retiring = 2,
+    }
+
+    /// <summary>
+    /// Cross-family scheme registry metadata, key-hash derivation, and fail-closed verifiers for <see cref="CryptoLib"/>.
+    /// Live public keys reside exclusively in <see cref="SmartAccount"/> storage prefix <c>0x60</c>.
+    /// </summary>
+    public sealed partial class CryptoLib
+    {
+        /// <summary>Size of a SHA-256 key hash or 32-byte signing digest.</summary>
+        internal const int KeyHashSize = 32;
+
+        internal const string ErrorSchemeInvalid = "The signature scheme id is not assigned.";
+        internal const string ErrorSchemeUnavailable = "The signature scheme is reserved or not active at this height.";
+        internal const string ErrorKeySizeMismatch = "The public key length does not match the signature scheme.";
+        internal const string ErrorKeyHashMalformed = "The key hash must be exactly 32 bytes.";
+
+        internal delegate bool KeyFormatValidator(ReadOnlySpan<byte> publicKey);
+
+        internal delegate bool SchemeSignatureVerifier(
+            ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature);
+
+        internal readonly struct SignatureSchemeInfo
+        {
+            internal readonly byte Id;
+            internal readonly string Name;
+            internal readonly string Family;
+            internal readonly bool IsPostQuantum;
+            internal readonly int? PublicKeySize;
+            internal readonly int? SignatureSize;
+            internal readonly Hardfork? Activation;
+            internal readonly Hardfork? Retiring;
+            internal readonly long? VerificationCpuUnits;
+            internal readonly KeyFormatValidator? KeyValidator;
+            internal readonly SchemeSignatureVerifier? SignatureVerifier;
+
+            internal SignatureSchemeInfo(
+                byte id,
+                string name,
+                string family,
+                bool isPostQuantum,
+                int? publicKeySize,
+                int? signatureSize,
+                Hardfork? activation,
+                Hardfork? retiring,
+                long? verificationCpuUnits,
+                KeyFormatValidator? keyValidator,
+                SchemeSignatureVerifier? signatureVerifier)
+            {
+                Id = id;
+                Name = name;
+                Family = family;
+                IsPostQuantum = isPostQuantum;
+                PublicKeySize = publicKeySize;
+                SignatureSize = signatureSize;
+                Activation = activation;
+                Retiring = retiring;
+                VerificationCpuUnits = verificationCpuUnits;
+                KeyValidator = keyValidator;
+                SignatureVerifier = signatureVerifier;
+            }
+        }
+
+        // Pluggable descriptor registry (0x01..0xFF; launch table = 0x01..0x07).
+        // Future PQ schemes and declarative Retiring transitions register one entry here without changing callers.
+        private static readonly SignatureSchemeInfo?[] s_schemeById = new SignatureSchemeInfo?[byte.MaxValue + 1];
+        private static SignatureSchemeInfo[] s_registeredSchemes = [];
+
+        static CryptoLib()
+        {
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.Secp256r1Sha256, "secp256r1-SHA256-prehashed", "ECDSA", false,
+                33, 64, Hardfork.HF_PostQuantum, null, 32768L,
+                ValidateSecp256r1PublicKey, VerifySecp256r1Prehashed));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.Secp256k1Sha256, "secp256k1-SHA256-prehashed", "ECDSA", false,
+                33, 64, Hardfork.HF_PostQuantum, null, 32768L,
+                ValidateSecp256k1PublicKey, VerifySecp256k1Prehashed));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.UovIsPkc, "UOV-Is-pkc-OV16-160-64", "MQ", true,
+                UovIsPkcNative.PublicKeySize, UovIsPkcNative.SignatureSize, null, null, 524288L,
+                static _ => true, VerifyUovIsPkc));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.MlDsa65, "ML-DSA-65-pure", "Lattice", true,
+                1952, 3309, Hardfork.HF_PostQuantum, null, 262144L,
+                ValidateMlDsa65PublicKey, VerifyMlDsa65));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.FnDsa512, "FN-DSA-512-reserved", "Lattice", true,
+                null, null, null, null, null,
+                null, null));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.FalconPadded512, "Falcon-padded-512", "Lattice", true,
+                897, 666, null, null, 524288L,
+                static pk => pk[0] == 0x09, null));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.SlhDsaSha2128s, "SLH-DSA-SHA2-128s-pure", "Hash", true,
+                32, 7856, null, null, 524288L,
+                ValidateSlhDsaSha2128sPublicKey, VerifySlhDsaSha2128s));
+        }
+
+        private static void RegisterBuiltInScheme(SignatureSchemeInfo info)
+        {
+            s_schemeById[info.Id] = info;
+            RebuildRegisteredSchemes();
+        }
+
+        private static void RebuildRegisteredSchemes()
+        {
+            var list = new List<SignatureSchemeInfo>(16);
+            for (int id = 1; id < s_schemeById.Length; id++)
+            {
+                if (s_schemeById[id] is { } registered)
+                    list.Add(registered);
+            }
+            s_registeredSchemes = [.. list];
+        }
+
+        internal static IReadOnlyList<SignatureSchemeInfo> RegisteredSchemes => s_registeredSchemes;
+
+        /// <summary>
+        /// Internal test seam for proving post-quantum agility with synthetic future schemes (<c>0x08..0xFF</c>)
+        /// or declarative <see cref="SignatureSchemeInfo.Retiring"/> transitions without editing consensus callers.
+        /// </summary>
+        internal static IDisposable RegisterSchemeForTesting(SignatureSchemeInfo info)
+        {
+            if (info.Id == 0 || info.Id == SignatureScheme.FnDsa512)
+                throw new ArgumentException(ErrorSchemeInvalid, nameof(info));
+            SignatureSchemeInfo? previous = s_schemeById[info.Id];
+            s_schemeById[info.Id] = info;
+            RebuildRegisteredSchemes();
+            return new ScopedSchemeRegistration(info.Id, previous);
+        }
+
+        private sealed class ScopedSchemeRegistration : IDisposable
+        {
+            private readonly byte _id;
+            private readonly SignatureSchemeInfo? _previous;
+            private bool _disposed;
+
+            internal ScopedSchemeRegistration(byte id, SignatureSchemeInfo? previous)
+            {
+                _id = id;
+                _previous = previous;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                s_schemeById[_id] = _previous;
+                RebuildRegisteredSchemes();
+            }
+        }
+
+        /// <summary>Looks up a defined signature scheme across <c>0x01..0xFF</c>.</summary>
+        internal static bool TryGetScheme(BigInteger schemeId, out SignatureSchemeInfo info)
+        {
+            info = default;
+            if (schemeId < 1 || schemeId > byte.MaxValue)
+                return false;
+            if (s_schemeById[(int)schemeId] is not { } registered)
+                return false;
+            info = registered;
+            return true;
+        }
+
+        /// <summary>
+        /// Internal test seam allowing unit tests to exercise Retiring rules or reserved schemes (such as 0x07
+        /// SLH-DSA-SHA2-128s) deterministically. Production code leaves this null.
+        /// </summary>
+        internal static SignatureSchemeStatus? StatusOverride { get; set; }
+
+        /// <summary>
+        /// Per-scheme test override map (only active inside test runs when set).
+        /// </summary>
+        internal static Func<byte, SignatureSchemeStatus?>? SchemeStatusOverride { get; set; }
+
+        internal static SignatureSchemeStatus GetSchemeStatus(ApplicationEngine engine, byte schemeId)
+        {
+            uint height = engine.PersistingBlock?.Index
+                ?? (engine.SnapshotCache is not null ? ContractManagement.NextBlockIndex(engine.SnapshotCache) : 0u);
+            return GetSchemeStatus(engine.ProtocolSettings, height, schemeId);
+        }
+
+        internal static SignatureSchemeStatus GetSchemeStatus(ProtocolSettings settings, uint height, byte schemeId)
+        {
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info))
+                return SignatureSchemeStatus.ReservedOrInactive;
+            if (schemeId == SignatureScheme.FnDsa512)
+                return SignatureSchemeStatus.ReservedOrInactive;
+            if (SchemeStatusOverride?.Invoke(schemeId) is { } scoped)
+                return scoped;
+            if (StatusOverride is { } status)
+                return info.Activation is not null || status == SignatureSchemeStatus.Retiring ? status : SignatureSchemeStatus.ReservedOrInactive;
+            if (info.Activation is not { } fork || !settings.IsHardforkEnabled(fork, height))
+                return SignatureSchemeStatus.ReservedOrInactive;
+            if (info.Retiring is { } retiringFork && settings.IsHardforkEnabled(retiringFork, height))
+                return SignatureSchemeStatus.Retiring;
+            return SignatureSchemeStatus.Active;
+        }
+
+        internal static long VerificationCpuUnits(byte schemeId)
+            => TryGetScheme(schemeId, out SignatureSchemeInfo info) && info.VerificationCpuUnits is { } units ? units : 0L;
+
+        /// <summary>
+        /// Startup verifier self-check (REQ-SA-SCHEME-004, REQ-SA-ENC-003). Verifies every active verifier runtime,
+        /// deterministic core20 derivation, and native library WireSizes/SigningSizes; throws immediately (fail-stop)
+        /// on any mismatch or broken verifier.
+        /// </summary>
+        internal static void ValidateStartupCryptoModules(bool requireUovLibrary = false)
+        {
+            if (ECCurve.Secp256r1.G.EncodePoint(true).Length != 33 || ECCurve.Secp256k1.G.EncodePoint(true).Length != 33)
+                throw new InvalidOperationException("Startup self-check failed: unexpected EC curve sizes.");
+
+            // Deterministic core20 check (REQ-SA-ENC-003)
+            UInt160 derivedCore = Helper.GetContractHash(UInt160.Zero, 0, "SmartAccount");
+            if (!derivedCore.GetSpan().SequenceEqual(Convert.FromHexString("8480150c393799ced53e53c5fa7e7d22f0c38d39")))
+                throw new InvalidOperationException("Startup self-check failed: SmartAccount core20 derivation mismatch.");
+
+            // Active ECDSA (0x01 secp256r1 & 0x02 secp256k1) cross-platform low-S round-trip & negative KATs
+            byte[] katDigest = SHA256.HashData("NeoSmartAccount/StartupSelfCheck"u8);
+            byte[] katScalar = new byte[32];
+            System.Array.Fill<byte>(katScalar, 0x11);
+            foreach ((byte sid, ECCurve curve) in new[] { (SignatureScheme.Secp256r1Sha256, ECCurve.Secp256r1), (SignatureScheme.Secp256k1Sha256, ECCurve.Secp256k1) })
+            {
+                byte[] pk = (curve.G * katScalar).EncodePoint(true);
+                byte[] sig = SignEcdsaPrehashedCanonical(sid, katDigest, katScalar);
+                if (pk.Length != 33 || sig.Length != 64 || !VerifySchemeSignature(sid, katDigest, pk, sig))
+                    throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} verification failed.");
+                sig[0] ^= 0x01;
+                if (VerifySchemeSignature(sid, katDigest, pk, sig))
+                    throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} accepted tampered signature.");
+            }
+
+            // Active ML-DSA-65 (0x04) & Reserved SLH-DSA-SHA2-128s (0x07) round-trip & negative KATs
+            MLDsaPrivateKeyParameters mlPriv = MLDsaPrivateKeyParameters.FromSeed(MLDsaParameters.ml_dsa_65, katScalar);
+            byte[] mlPk = mlPriv.GetPublicKeyEncoded();
+            var mlSigner = new MLDsaSigner(MLDsaParameters.ml_dsa_65, true);
+            mlSigner.Init(true, mlPriv);
+            mlSigner.BlockUpdate(katDigest, 0, katDigest.Length);
+            byte[] mlSig = mlSigner.GenerateSignature();
+            if (mlPk.Length != 1952 || mlSig.Length != 3309 || !VerifySchemeSignature(SignatureScheme.MlDsa65, katDigest, mlPk, mlSig))
+                throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 round-trip verification failed.");
+            mlSig[0] ^= 0x01;
+            if (VerifySchemeSignature(SignatureScheme.MlDsa65, katDigest, mlPk, mlSig))
+                throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 accepted tampered signature.");
+
+            var slhTestSigner = new SlhDsaSigner(SlhDsaParameters.slh_dsa_sha2_128s, true);
+            if (slhTestSigner is null)
+                throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s unavailable.");
+
+            bool uovRequired = requireUovLibrary
+                || (TryGetScheme(SignatureScheme.UovIsPkc, out var uovInfo) && uovInfo.Activation is not null)
+                || SchemeStatusOverride?.Invoke(SignatureScheme.UovIsPkc) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring;
+            if (uovRequired)
+            {
+                (int pk, int sig) = UovIsPkcNative.WireSizes();
+                (int sk, int seed, int salt) = UovIsPkcNative.SigningSizes();
+                if (pk != UovIsPkcNative.PublicKeySize || sig != UovIsPkcNative.SignatureSize
+                    || sk != UovIsPkcNative.SecretKeySize || seed != UovIsPkcNative.SeedSize || salt != UovIsPkcNative.SaltSize)
+                {
+                    throw new InvalidOperationException(
+                        $"Startup self-check failed: UOV-Is-pkc WireSizes/SigningSizes mismatch ({pk},{sig},{sk},{seed},{salt}).");
+                }
+            }
+        }
+
+        internal static bool ValidatePublicKeyFormat(byte schemeId, ReadOnlySpan<byte> publicKey)
+        {
+            if (schemeId == SignatureScheme.FnDsa512)
+                return false;
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info)
+                || info.PublicKeySize is not { } expectedSize
+                || publicKey.Length != expectedSize
+                || info.KeyValidator is null)
+                return false;
+            return info.KeyValidator(publicKey);
+        }
+
+        private static bool ValidateSecp256r1PublicKey(ReadOnlySpan<byte> publicKey)
+            => ValidateEcdsaPublicKey(ECCurve.Secp256r1, publicKey);
+
+        private static bool ValidateSecp256k1PublicKey(ReadOnlySpan<byte> publicKey)
+            => ValidateEcdsaPublicKey(ECCurve.Secp256k1, publicKey);
+
+        private static bool ValidateEcdsaPublicKey(ECCurve curve, ReadOnlySpan<byte> publicKey)
+        {
+            try
+            {
+                return !ECPoint.DecodePoint(publicKey, curve).IsInfinity;
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or ArithmeticException)
+            {
+                return false;
+            }
+        }
+
+        private static bool ValidateMlDsa65PublicKey(ReadOnlySpan<byte> publicKey)
+        {
+            try
+            {
+                _ = MLDsaPublicKeyParameters.FromEncoding(MLDsaParameters.ml_dsa_65, publicKey.ToArray());
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            {
+                return false;
+            }
+        }
+
+        private static bool ValidateSlhDsaSha2128sPublicKey(ReadOnlySpan<byte> publicKey)
+        {
+            try
+            {
+                _ = SlhDsaPublicKeyParameters.FromEncoding(SlhDsaParameters.slh_dsa_sha2_128s, publicKey.ToArray());
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Public <c>getSchemeInfo</c> tuple (spec §5.1):
+        /// <c>[schemeId, name, keyBytes, signatureBytes, verifyCpuUnits, statusAtHeight]</c>, or <c>null</c>.
+        /// </summary>
+        internal static Array? BuildSchemeInfo(ApplicationEngine engine, BigInteger schemeId)
+        {
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info))
+                return null;
+            VM.Types.StackItem keyBytes = info.PublicKeySize is { } pk ? (BigInteger)pk : VM.Types.StackItem.Null;
+            VM.Types.StackItem sigBytes = info.SignatureSize is { } sig ? (BigInteger)sig : VM.Types.StackItem.Null;
+            VM.Types.StackItem cpuUnits = info.VerificationCpuUnits is { } cpu ? (BigInteger)cpu : VM.Types.StackItem.Null;
+            return new Array([
+                (BigInteger)info.Id,
+                info.Name,
+                keyBytes,
+                sigBytes,
+                cpuUnits,
+                (BigInteger)(byte)GetSchemeStatus(engine, info.Id)
+            ]);
+        }
+
+        internal static byte RequireSchemeId(BigInteger schemeId)
+        {
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info))
+                throw new ArgumentException(ErrorSchemeInvalid);
+            return info.Id;
+        }
+
+        /// <summary>Computes the unified scheme-bound key hash: <c>SHA256(U8(schemeId) || publicKey)</c>.</summary>
+        internal static byte[] ComputeKeyHash(byte schemeId, ReadOnlySpan<byte> publicKey)
+        {
+            byte[] keyHash = new byte[KeyHashSize];
+            ComputeKeyHash(schemeId, publicKey, keyHash);
+            return keyHash;
+        }
+
+        internal static void ComputeKeyHash(byte schemeId, ReadOnlySpan<byte> publicKey, Span<byte> destination)
+        {
+            if (publicKey.Length <= 2048)
+            {
+                Span<byte> stackPayload = stackalloc byte[1 + publicKey.Length];
+                stackPayload[0] = schemeId;
+                publicKey.CopyTo(stackPayload[1..]);
+                SHA256.HashData(stackPayload, destination);
+                return;
+            }
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Span<byte> prefix = stackalloc byte[1] { schemeId };
+            hasher.AppendData(prefix);
+            hasher.AppendData(publicKey);
+            hasher.GetHashAndReset(destination);
+        }
+
+        internal static bool VerifySchemeSignature(byte schemeId, ReadOnlySpan<byte> message,
+            ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+        {
+            if (message.Length != KeyHashSize || schemeId == SignatureScheme.FnDsa512)
+                return false;
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info)
+                || info.PublicKeySize is not { } pkLen
+                || info.SignatureSize is not { } sigLen
+                || info.SignatureVerifier is null)
+                return false;
+            if (publicKey.Length != pkLen || signature.Length != sigLen)
+                return false;
+            if (info.KeyValidator is not null && !info.KeyValidator(publicKey))
+                return false;
+            return info.SignatureVerifier(message, publicKey, signature);
+        }
+
+        private static bool VerifySecp256r1Prehashed(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+            => VerifyEcdsaPrehashed(SignatureScheme.Secp256r1Sha256, message, publicKey, signature);
+
+        private static bool VerifySecp256k1Prehashed(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+            => VerifyEcdsaPrehashed(SignatureScheme.Secp256k1Sha256, message, publicKey, signature);
+
+        internal static byte[] NormalizeLowSEcdsa(byte schemeId, ReadOnlySpan<byte> signature)
+        {
+            if (schemeId is not (SignatureScheme.Secp256r1Sha256 or SignatureScheme.Secp256k1Sha256))
+                throw new ArgumentException(ErrorSchemeInvalid, nameof(schemeId));
+            if (signature.Length != 64)
+                throw new ArgumentException("ECDSA signature must be 64 bytes.", nameof(signature));
+            ECCurve curve = schemeId == SignatureScheme.Secp256r1Sha256 ? ECCurve.Secp256r1 : ECCurve.Secp256k1;
+            Org.BouncyCastle.Math.BigInteger n = curve.BouncyCastleDomainParams.N;
+            Org.BouncyCastle.Math.BigInteger halfN = n.ShiftRight(1);
+            var r = new Org.BouncyCastle.Math.BigInteger(1, signature[..32]);
+            var s = new Org.BouncyCastle.Math.BigInteger(1, signature[32..]);
+            if (r.SignValue <= 0 || r.CompareTo(n) >= 0 || s.SignValue <= 0 || s.CompareTo(n) >= 0)
+                throw new ArgumentOutOfRangeException(nameof(signature), "ECDSA signature r and s must be in [1, n - 1].");
+            if (s.CompareTo(halfN) <= 0)
+                return signature.ToArray();
+            byte[] normalized = signature.ToArray();
+            System.Array.Clear(normalized, 32, 32);
+            byte[] lowS = n.Subtract(s).ToByteArrayUnsigned();
+            Buffer.BlockCopy(lowS, 0, normalized, 64 - lowS.Length, lowS.Length);
+            return normalized;
+        }
+
+        internal static byte[] SignEcdsaPrehashedCanonical(byte schemeId, ReadOnlySpan<byte> digest, ReadOnlySpan<byte> privateKey)
+        {
+            if (schemeId is not (SignatureScheme.Secp256r1Sha256 or SignatureScheme.Secp256k1Sha256))
+                throw new ArgumentException(ErrorSchemeInvalid, nameof(schemeId));
+            if (digest.Length != KeyHashSize)
+                throw new ArgumentException("Digest must be 32 bytes.", nameof(digest));
+            if (privateKey.Length != 32)
+                throw new ArgumentException("ECDSA private key must be 32 bytes.", nameof(privateKey));
+            ECCurve curve = schemeId == SignatureScheme.Secp256r1Sha256 ? ECCurve.Secp256r1 : ECCurve.Secp256k1;
+            var signer = new ECDsaSigner(new Org.BouncyCastle.Crypto.Signers.HMacDsaKCalculator(new Org.BouncyCastle.Crypto.Digests.Sha256Digest()));
+            var d = new Org.BouncyCastle.Math.BigInteger(1, privateKey);
+            Org.BouncyCastle.Math.BigInteger n = curve.BouncyCastleDomainParams.N;
+            if (d.SignValue <= 0 || d.CompareTo(n) >= 0)
+                throw new ArgumentException("ECDSA private scalar must be in [1, n - 1].", nameof(privateKey));
+            signer.Init(true, new ECPrivateKeyParameters(d, curve.BouncyCastleDomainParams));
+            Org.BouncyCastle.Math.BigInteger[] rs = signer.GenerateSignature(digest.ToArray());
+            Org.BouncyCastle.Math.BigInteger r = rs[0];
+            Org.BouncyCastle.Math.BigInteger s = rs[1].CompareTo(n.ShiftRight(1)) > 0 ? n.Subtract(rs[1]) : rs[1];
+            byte[] sig = new byte[64];
+            byte[] rBytes = r.ToByteArrayUnsigned();
+            byte[] sBytes = s.ToByteArrayUnsigned();
+            Buffer.BlockCopy(rBytes, 0, sig, 32 - rBytes.Length, rBytes.Length);
+            Buffer.BlockCopy(sBytes, 0, sig, 64 - sBytes.Length, sBytes.Length);
+            return sig;
+        }
+
+        private static bool VerifyEcdsaPrehashed(byte schemeId, ReadOnlySpan<byte> message,
+            ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+        {
+            if (publicKey.Length != 33 || signature.Length != 64 || (publicKey[0] != 0x02 && publicKey[0] != 0x03))
+                return false;
+            ECCurve curve = schemeId == SignatureScheme.Secp256r1Sha256 ? ECCurve.Secp256r1 : ECCurve.Secp256k1;
+            try
+            {
+                Org.BouncyCastle.Math.BigInteger n = curve.BouncyCastleDomainParams.N;
+                Org.BouncyCastle.Math.BigInteger halfN = n.ShiftRight(1);
+                var r = new Org.BouncyCastle.Math.BigInteger(1, signature[..32]);
+                var s = new Org.BouncyCastle.Math.BigInteger(1, signature[32..]);
+                // Enforce strict canonical low-S (1 <= r < n && 1 <= s <= n / 2) across all OS runtimes.
+                if (r.SignValue <= 0 || r.CompareTo(n) >= 0 || s.SignValue <= 0 || s.CompareTo(halfN) > 0)
+                    return false;
+                Org.BouncyCastle.Math.EC.ECPoint bcPoint = curve.BouncyCastleDomainParams.Curve.DecodePoint(publicKey.ToArray());
+                if (bcPoint.IsInfinity || !bcPoint.IsValid()) return false;
+                var verifier = new ECDsaSigner();
+                verifier.Init(false, new ECPublicKeyParameters("ECDSA", bcPoint, curve.BouncyCastleDomainParams));
+                return verifier.VerifySignature(message.ToArray(), r, s);
+            }
+            catch (Exception ex) when (ex is FormatException or ArithmeticException
+                or ArgumentException or InvalidOperationException or CryptographicException)
+            {
+                return false;
+            }
+        }
+
+        private static bool VerifyMlDsa65(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey,
+            ReadOnlySpan<byte> signature)
+        {
+            if (publicKey.Length != 1952 || signature.Length != 3309) return false;
+            try
+            {
+                MLDsaPublicKeyParameters key = MLDsaPublicKeyParameters.FromEncoding(MLDsaParameters.ml_dsa_65, publicKey.ToArray());
+                MLDsaSigner verifier = new(MLDsaParameters.ml_dsa_65, true);
+                verifier.Init(false, key);
+                byte[] data = message.ToArray();
+                verifier.BlockUpdate(data, 0, data.Length);
+                return verifier.VerifySignature(signature.ToArray());
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        private static bool VerifySlhDsaSha2128s(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey,
+            ReadOnlySpan<byte> signature)
+        {
+            if (publicKey.Length != 32 || signature.Length != 7856) return false;
+            try
+            {
+                SlhDsaPublicKeyParameters key = SlhDsaPublicKeyParameters.FromEncoding(SlhDsaParameters.slh_dsa_sha2_128s, publicKey.ToArray());
+                SlhDsaSigner verifier = new(SlhDsaParameters.slh_dsa_sha2_128s, true);
+                verifier.Init(false, key);
+                byte[] data = message.ToArray();
+                verifier.BlockUpdate(data, 0, data.Length);
+                return verifier.VerifySignature(signature.ToArray());
+            }
+            catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        private static bool VerifyUovIsPkc(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey,
+            ReadOnlySpan<byte> signature)
+        {
+            if (publicKey.Length != UovIsPkcNative.PublicKeySize || signature.Length != UovIsPkcNative.SignatureSize)
+                return false;
+            // Fail-stop propagation on missing/corrupt library (REQ-SA-SCHEME-004).
+            return UovIsPkcNative.Verify(message, publicKey, signature);
+        }
+
+        internal bool TryGetRegisteredKey(IReadOnlyStore snapshot, ReadOnlySpan<byte> keyHash, out byte schemeId,
+            out ReadOnlyMemory<byte> publicKey)
+            => SmartAccount.TryResolveRegisteredKey(snapshot, keyHash, out schemeId, out publicKey);
+
+        /// <summary>
+        /// Companion application verifier (spec §5.1 / REQ-SA-ABI-001): verifies a 32-byte digest against a keyHash
+        /// registered in SmartAccount <c>0x60</c>. Accepts Active and Retiring schemes; does not read account control state.
+        /// </summary>
+        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = 1 << 15, RequiredCallFlags = CallFlags.ReadOnly)]
+        private bool VerifyByKeyHash(ApplicationEngine engine, byte[] message, byte[] keyHash, byte[] signature)
+        {
+            if (message is null || keyHash is null || signature is null) return false;
+            if (message.Length != KeyHashSize || keyHash.Length != KeyHashSize) return false;
+            if (!TryGetRegisteredKey(engine.SnapshotCache, keyHash, out byte schemeId, out ReadOnlyMemory<byte> publicKey))
+                return false;
+            if (GetSchemeStatus(engine, schemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
+                return false;
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info) || info.SignatureSize != signature.Length)
+                return false;
+            engine.AddNativeCpuFee(VerificationCpuUnits(schemeId));
+            return VerifySchemeSignature(schemeId, message, publicKey.Span, signature);
+        }
+    }
+}

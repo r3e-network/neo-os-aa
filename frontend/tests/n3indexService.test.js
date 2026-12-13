@@ -64,35 +64,3 @@ test("n3index service builds network-specific status and summary endpoints", () 
     /fetchNetworkStatus\(\{\s*baseUrl,\s*fetchImpl,\s*network:\s*["']testnet["'],?\s*\}\)/,
   );
 });
-
-test("home and console request n3index data for the active runtime network", () => {
-  const homeSource = fs.readFileSync(
-    path.resolve("src/views/HomeView.vue"),
-    "utf8",
-  );
-  const consoleSource = fs.readFileSync(
-    path.resolve("src/views/ConsoleView.vue"),
-    "utf8",
-  );
-  const combined = `${homeSource}\n${consoleSource}`;
-
-  assert.doesNotMatch(combined, /fetchTestnet(Status|Summary)/);
-  assert.match(homeSource, /resolveRuntimeNetwork\(\)/);
-  assert.match(consoleSource, /resolveRuntimeNetwork\(\)/);
-  assert.match(
-    homeSource,
-    /fetchNetworkSummary\(\{\s*network:\s*runtimeNetwork,?\s*\}\)/,
-  );
-  assert.match(
-    homeSource,
-    /fetchNetworkStatus\(\{\s*network:\s*runtimeNetwork,?\s*\}\)/,
-  );
-  assert.match(
-    consoleSource,
-    /fetchNetworkSummary\(\{\s*network:\s*runtimeNetwork,?\s*\}\)/,
-  );
-  assert.match(
-    consoleSource,
-    /fetchNetworkStatus\(\{\s*network:\s*runtimeNetwork,?\s*\}\)/,
-  );
-});

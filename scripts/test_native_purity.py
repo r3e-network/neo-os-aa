@@ -112,26 +112,32 @@ class NativePurityTests(unittest.TestCase):
     def test_a_rule_an_exception_does_not_name_still_fails_inside_it(self):
         protocol = self.copy_of_repository()
         lines = protocol.read_text(encoding="utf-8").split("\n")
-        lines.insert(97, "            long budget = BudgetDatoshi;")
+        lines.insert(121, "            long budget = BudgetDatoshi;")
         protocol.write_text("\n".join(lines), encoding="utf-8", newline="")
         problems = native_purity.evaluate(self.source)
         self.assertEqual(sum("[self-built gas budget]" in p for p in problems), 1)
-        self.assertIn("SmartAccountProtocol.cs:98: [self-built gas budget]", problems[0])
+        self.assertIn("SmartAccountProtocol.cs:122: [self-built gas budget]", problems[0])
 
     def test_a_drifted_exception_asks_for_review(self):
         protocol = self.copy_of_repository()
         original = protocol.read_text(encoding="utf-8")
         mutations = {
             "anchor rewritten": original.replace(
-                "        private static Array DecodeOperationLiteral(ReadOnlyMemory<byte> literal)",
-                "        private static Array DecodeOperationLiteralBytes(ReadOnlyMemory<byte> literal)"),
+                "        private static byte[] BuildCallTail(int argCount, CallFlags flags, string method)",
+                "        private static byte[] ConstructCallTail(int argCount, CallFlags flags, string method)"),
             "code shifted down": original.replace(
-                "        internal static UInt160 GetAccountAddress(UInt160 accountId) =>",
-                "        // one more line\n        internal static UInt160 GetAccountAddress(UInt160 accountId) =>"),
-            "opcode cleaned up": original.replace("[(byte)OpCode.PUSHDATA1, (byte)UInt160.Length];",
-                                                 "[(byte)0x0c, (byte)UInt160.Length];"),
-            "method removed": original.replace("private static Array DecodeOperationLiteral(", "private static Array Renamed(")
-                               .replace("DecodeOperationLiteral(literal)", "Renamed(literal)"),
+                "        private static byte[] BuildCallTail(",
+                "        // one more line\n        private static byte[] BuildCallTail("),
+            "emitter removed": original.replace(
+                "            using ScriptBuilder sb = new();\n"
+                "            sb.EmitPush(argCount)\n"
+                "              .Emit(OpCode.PACK)\n"
+                "              .EmitPush((int)flags)\n"
+                "              .EmitPush(method)\n"
+                "              .EmitPush(ServiceHashBytes)\n"
+                "              .EmitSysCall(ApplicationEngine.System_Contract_Call);\n"
+                "            return sb.ToArray();",
+                "            return Array.Empty<byte>();"),
         }
         for name, text in mutations.items():
             with self.subTest(mutation=name):
@@ -141,27 +147,29 @@ class NativePurityTests(unittest.TestCase):
                 self.assertTrue(any(p.startswith(REVIEW) for p in problems), problems)
 
     def test_the_call_tail_exception_covers_its_function_and_nothing_else(self):
-        """The platform ScriptBuilder is accepted inside CreateCallTail only."""
-        tail = next(e for e in native_purity.EXCEPTIONS if "CreateCallTail(" in e.anchor[0])
+        """The platform ScriptBuilder is accepted inside BuildCallTail only."""
+        tail = next(e for e in native_purity.EXCEPTIONS if "BuildCallTail(" in e.anchor[0])
         without = tuple(e for e in native_purity.EXCEPTIONS if e is not tail)
         protocol = self.copy_of_repository()
-        # Without the exception the gate refuses every line of the call it accepts.
         refused = re.findall(r"SmartAccountProtocol\.cs:(\d+): \[([^\]]+)\]",
                              "\n".join(native_purity.evaluate(self.source, without)))
         self.assertTrue(all(tail.first <= int(number) <= tail.last for number, _ in refused), refused)
         self.assertEqual(sorted(rule for _, rule in refused), [
-            "opcode interpretation", "runtime script construction",
-            "runtime script construction", "runtime script construction"])
+            "opcode interpretation",
+            "runtime script construction",
+            "runtime script construction",
+            "runtime script construction",
+            "runtime script construction",
+            "runtime script construction",
+            "runtime script construction",
+        ])
         lines = protocol.read_text(encoding="utf-8").split("\n")
         first = lines.index(tail.anchor[0])
         last = first + tail.last - tail.first
-        # The range is the method alone: its summary comment sits on the line above it.
         self.assertEqual((first + 1, lines[first + 1], lines[last]), (tail.first, "        {", "        }"))
-        self.assertTrue(lines[first - 1].lstrip().startswith("///"), lines[first - 1])
-        removed = lines[:first + 2] + ["            return FixedTails[argumentCount];"] * 4 + lines[last:]
+        removed = lines[:first + 2] + ["            return Array.Empty<byte>();"] * 6 + lines[last:]
         mutations = {
-            # (the source after the mutation, the problem the gate must report, whether it is a review)
-            "anchor rewritten": ("\n".join(lines).replace("CreateCallTail(", "BuildCallTail("),
+            "anchor rewritten": ("\n".join(lines).replace("BuildCallTail(", "ConstructCallTail("),
                                  f"SmartAccountProtocol.cs:{tail.first} no longer reads", True),
             "code shifted down": ("\n".join(lines[:first] + ["        // one more line"] + lines[first:]),
                                   f"SmartAccountProtocol.cs:{tail.first} no longer reads", True),
@@ -185,7 +193,7 @@ class NativePurityTests(unittest.TestCase):
     def test_every_exception_is_tight_against_the_repository_source(self):
         """Each range is one member that names exactly the rules its own lines hit."""
         lines = (REPOSITORY / "SmartAccountProtocol.cs").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(native_purity.EXCEPTIONS), 6)
+        self.assertEqual(len(native_purity.EXCEPTIONS), 1)
         for exception in native_purity.EXCEPTIONS:
             with self.subTest(anchor=exception.anchor[0].strip()):
                 first, last = exception.first - 1, exception.last - 1

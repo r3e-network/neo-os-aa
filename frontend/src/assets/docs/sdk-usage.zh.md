@@ -2,117 +2,169 @@
 
 # SDK 使用
 
-## 节点检查
+## 一个账户，一份验证脚本
 
-`discover()` 核对网络、原生合约地址、名称、负数原生 ID、清单的参数指纹、方法签名与事件名。节点还须返回固定编码标记和实现名 `NativeSmartAccount`。任何不匹配均停止操作，重新验证失败会清除原先的连接状态。
+推荐的新账户路径只需要 `HF_PostQuantum` 的算法表和 SmartAccount。全新网络可启用 `SmartAccountEnabled`，在 `SmartAccountActivationHeight`（省略时取硬分叉高度）激活，并省略 `PostQuantumWitnessHeight`。这样就能使用后量子签名，无需同时启用 39 B 独立见证。已有网络须保留已激活规则与历史地址。
 
-## 类型化字节与身份
+1. 用初始带标签公钥派生单钥 `accountId`，固定 `VerificationScript = proxyScript(accountId)`。钱包保存原始标识和收款地址。
+2. 首笔付款用 `0x01` 证明，调用 `bootstrapAccount` 后继续转账。后续单签用 `0x00` 证明。算法和公钥从链上读取。
+3. 换钥或启用门限、会话时，继续使用原始标识和同一份脚本。授权证明放入 `InvocationScript`，不把新算法、新公钥或策略重新写进地址。
 
-Hash160 输入为显示顺序的十六进制；`nativeCodec.hashValue(hash)` 会将其转换为线序 ByteString。ByteString 值始终是十六进制，绝不是隐式 base64；UTF-8 请使用 `c.stringValue(text)`。大整数使用十进制字符串或 BigInt。精确的 Array / Struct 类型会被保留；Map、Buffer、循环值与违反配置约束的值都会被拒绝。读取使用 `invokescript`，因此 Struct 值能完整穿过 RPC。
+39 B 通用脚本仅用于单独启用的免登记路径。钱包导入时按实际脚本识别，不能把该地址重解释为代理地址。
 
-身份是推导出来的，不是注册出来的：`accountId = hash160('aa524704' || custody || salt)`，盐值长度为 1..128 字节。账户地址由账户 id 与原生合约哈希决定，因此 `(custody, salt)` 能重新推导出同一个账户。
+## 钱包怎样生成收款码
 
-```js
-const identity = client.deriveIdentity({ custodyAddress: custodyWallet.account, salt });
-```
-
-## 创建
-
-`createAccount(Hash160 accountId, Hash160 custody, ByteArray salt, Array actions)` 一次性承诺身份。托管地址必须见证该交易；核心会从 `(custody, salt)` 重新推导 id，不匹配即报错。
-
-`actions` 数组是 24 小时意图延迟的原子例外：核心在创建过程中执行它，因此账户可以带着第一个验证器启动。只要应用了任何动作，账户结束时就必须至少有一个验证器模块，除非默认操作授权处于开启状态。
+`resolveAccountIdentity` 在本地计算账户标识、收款脚本哈希和验证脚本。新建单钥账户时传初始带标签公钥。恢复账户时使用备份的原始标识。两者必须且只能提供一个。
 
 ```js
-const create = {
-  custodyAddress: custodyWallet.account,
-  salt: randomBytesHex,
-};
-const plan = client.buildCreateAccountScript(create);
-const limits = {maxSystemFee:'1000000000', maxNetworkFee:'300000000', maxTotalFee:'1300000000'};
-const tx = await client.prepareTransaction(plan, {
-  feePayer: payerWallet,
-  recipe: { method: 'buildCreateAccountScript', input: create },
-  ...limits,
-});
-const signed = await client.signTransaction(tx);
-await client.preflightTransaction(signed);
-await client.broadcastTransaction(signed);
+const first = sdk.resolveAccountIdentity({ initialPublicKey: taggedKey });
+const saved = sdk.resolveAccountIdentity({ accountId: first.accountId });
+const address = sdk.toNeoAddress(saved.receivingAddress);
 ```
 
-`prepareTransaction` 按评审时使用的 `recipe` 重建脚本，并拒绝重建字节对不上的脚本，因此归档的评审始终可复核。它把费用支付方解析为 `None` 作用域，把每个 `authorizers` 条目限定到确切的 core hash。账户代理不能作为费用支付方，也不能同时被列为授权方。费用上限是强制的。同一钱包被显式选入多个角色时，只会编码一次并仅带上推导出的作用域；标准钱包多签统计的是单个钱包见证内的公钥，与作用在模块上的阈值策略不同。
+两次返回的 `verificationScript` 逐字节相同，长度都是 60 B。`receivingAddress` 是 20 B 线序脚本哈希。请同时备份原始标识和收款地址，恢复时核对二者。不要根据轮换后的日常公钥重新生成账户标识。直接门限开户先用 `thresholdGenesisAccountId` 计算标识，再用相同入口恢复脚本。
 
-请等待已确认回执，并对照独立推导的身份读取 `getAccount`。持久保存盐值：恢复不会替换身份。提交返回 `{submitted:true,confirmed:false}`；`getTransactionReceipt(signed)` 校验持久化的原始字节并返回 Application 结果。未知或待处理的交易可能产生 RPC 错误——请以有界重试轮询同一个 txid，绝不要在超时之后悄悄签署替代交易。
+离线计算不发起 RPC，也无法证明网络已激活、账户已登记或密钥仍有授权。签名前用 `prepareSingleKeyGasPayment` 读取可信网络状态。字段冲突、零标识、长度错误或未识别的密钥格式会报错，钱包不自动改用其他脚本。
 
-## 账户状态
+## SDK 入口与校验
 
-`getAccount(accountId)` 对未注册账户返回 `null`；已注册账户只可能正常或冻结。核心返回 9 个字段：存在标记、状态、托管地址、权限代际、配置 nonce、两个内置授权开关、必需验证器编号与控制记录修订号；客户端在此基础上补充推导出的 `accountId` 与 `accountAddress`。核心不保存恢复记录，待处理的恢复请求要读取已安装的恢复席位。开户时权限代际为 1，配置计数为 0。
+使用入口 `@r3e-network/neo-smart-account` 或 `@r3e-network/neo-smart-account/native`（同时支持 CommonJS、ESM 及 1:1 校验对齐的 TypeScript 类型声明）。线序哈希（`UInt160` / `UInt256`）一律为原始小端序 `Uint8Array`，仅在显示边界调用 `fromDisplayHash160` / `toDisplayHash160` 或 `toNeoAddress` / `fromNeoAddress`；计数器（`epoch`、`rosterGen`、`sessionEpoch`、`guardianGen`）用 `bigint`，UInt32 参数（`networkMagic`、`expiryBlock`、`validUntilBlock`）用 `number`。
 
-## 执行
+从仓库根目录验证规范黄金向量、真实 FIPS 204 ML-DSA-65 / FIPS 205 SLH-DSA-SHA2-128s 签名、`nep-pq-keystore` v1 向量及 TypeScript 类型检查：
 
-`buildExecutionScript({accountId, operation})` 发出一次 `executeUserOp(accountId, op)` 调用。没有批量入口，传入 `operations` 数组会被拒绝。操作是十三字段的数组：版本、目标、方法、参数、nonce、nonce 子键、截止时间、验证器 id、凭据代次、授权 epoch、配置 nonce、签名与钩子证明。
+```sh
+python protocol/verify_protocol.py
+cd sdk/js && npm run build && npm test && npm run types:check && npm run test:package
+```
 
-`deriveNonceRouting(accountId, routing)` 在本地计算通道；`getNonce` 读取打包后的 nonce，`getNonceSequence` 读取通道游标。签名前用本地 `operationDigest` 计算摘要，签名字段可以为空。链上 `getOperationDigest` 要求传入非空签名字段，但会清空该字段再计算摘要，不验证签名。签好后用 `validateUserOp` 预检，不消耗 nonce。应用验证消息签名时调用 `client.verifyMessage({ ... })`：客户端解析已安装的、具备消息能力的验证器模块，并以调用应用作为 `originalSender` 调用该模块的 `isValidSignature` 入口。消息验证从不经过原生核心。
+`sdk/js` 导出核心能力：
+- **轨道 A（原生统一抗量子见证）：** `createSchemeRegistry`、`pushSchemeId`、`computeCommitment`、`nativeUnifiedScript`、`nativeUnifiedAddress`、`nativeUnifiedInvocation`、`parseNativeUnifiedInvocation`、`nativeDigest`、`nativeMessageDigest`、`verifyNativeOffchainMessage`、`estimateUnifiedWitnessFee`、`CRYPTOLIB_HASH`、`verifyByKeyHashScript`、`buildLegacyAccountMigrationScript`。
+- **轨道 B（签名摘要、见证证明与 NeoVM 脚本构造器）：** `keyHash`、`accountIdFromKeyHash`、`thresholdGenesisHash`、`thresholdGenesisAccountId`、`proxyScript`、`proxyAddress`、`bootstrapPrefixScript`、`contractCallScript`、`batchContractCallsScript`、`registerKeyScript`、`rotateCustodyScript`、`proposeThresholdScript`、`applyThresholdScript`、`cancelThresholdScript`、`grantSessionKeyScript`、`revokeSessionKeyScript`、`revokeAllSessionsScript`、`setGuardiansScript`、`initiateRecoveryScript`、`cancelRecoveryScript`、`finalizeRecoveryScript`（8 个 `DsaAdmin` 构造器默认支持空 `authProof` / `oldAuth` 即 `Uint8Array(0)` 走 Witness-First 入口帧自证，并接受主签名标签 `0x00`/`0x02`/`0x04`）、`txDigest`、`messageDigest`、`rotateDigest`、`proposeThresholdDigest`、`cancelThresholdDigest`、`grantSessionDigest`、`revokeSessionDigest`、`revokeAllSessionsDigest`、`setGuardiansDigest`、`initiateRecoveryDigest`、`cancelRecoveryDigest`、`buildSessionSigner`、`validateSessionSignerScope`、`buildSponsoredSigners`、`buildSingleProof`、`buildBootstrapProof`、`buildThresholdProof`、`buildSessionProof`、`buildThresholdBootstrapProof`、`smartAccountInvocation`、`parseSmartAccountInvocation`、`normalizeLowSEcdsa`、`pushInt`、`estimateRegisterKeyFee`、`estimateProxyWitnessFee`、`estimateTimelockWindow`、`checkRosterExpressibility` 及含 `parseThresholdBootstrapProof` 的 proof 解析器（并在 Node 24+ 环境下通过 `node:crypto` 自动提供 ML-DSA-65 与 SLH-DSA-SHA2-128s 原生零依赖验签降级通路）。
+- **抗量子 Keystore、三项演练与硬件签名协议（`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`）：** `mnemonicToRootSeed`（内置 2,048 词 BIP-39 词表与 SHA-256 校验和验证）、`entropyToMnemonic`、`assessMnemonicEntropy`、`derivePqSeedXi`、`expandSlhDsa128sSeed`、`encryptPqKeystore`、`decryptPqKeystore`、`createRefPqKeystore`、`createWatchOnlyPqKeystore`、`validateKeystoreHeader`、`verifyKeystoreAddressBinding`、`validateNep6PqAccountEntry`、`assertNotNep2ForPq`、`canonicalizeJcs`、`checkPqQuorumCompleteness`、`createPostRotationBackupRecord`、`verifySpareDeviceRebinding`（Drill 3 备用设备重绑）、`buildOffchainLoginChallenge`、`verifyOffchainLogin`（Drill 1 实时登录验签）、`quoteRegisterKeyFee`、`validateHardwareSignerCapability`、`assertHardwareSigningPreflight`、`buildClearSigningPacket`、`encodeHardwareFrames`、`decodeHardwareFrames`、`createHardwareFrameReassembler` 与 `verifyHardwareFirmwareManifest`。
 
-`getNonce` 接收 `{validatorId, nonceSubkey}`。同时提供 `credentialGeneration` 和 `authorityEpoch` 时，客户端会校验返回的通道与本地推导一致；两者都省略时使用核心结果。`resolveCredentialGeneration` 对已注册账户的托管路径返回 1，对已安装的验证器返回实例凭据代次，对已生效的强制多签策略返回该策略的凭据代次。
+请注意：本地 SDK 测试与隔离 RPC 检验不代表公网硬分叉已激活。发布前务必核对费用模拟并查看运维说明 (`docs/OPERATIONS.zh-CN.md`)与开放边界台账 (`docs/SA-NATIVE-OPEN-BOUNDARIES.json`)。
+
+## 估算首次授权与撤销
+
+选用已核验网络上的可用算法和当前存储单价 `storagePrice`，单位为 datoshi/字节。以下示例用测试单价计算同一账户的两把不同 ML-DSA-65 密钥。
 
 ```js
-const plan = client.buildExecutionScript({ accountId: state.accountId, operation });
+const { estimateSessionStorage } = require('@r3e-network/neo-smart-account');
+const costs = estimateSessionStorage(4, 100000n, { count: 2 });
+costs.grant.feeDatoshi       // 421000000n
+costs.revokeEach.feeDatoshi  // 逐个撤销两把合计另付 1400000n
+costs.revokeAll.feeDatoshi   // 一次全部撤销另付 1700000n
+costs.revokeEach.retainedBytes // 4144n
+costs.revokeAll.retainedBytes  // 4210n
 ```
 
-代理见证由 SDK 合成：代理签名方的作用域是 `WitnessRules`，恰好带一条规则——对 `CalledByContract(core)` 的 `Allow`；见证是空调用加规范验证脚本。该脚本不携带任何秘密；链接受它只是因为脚本调用了 `core.verify(accountId)`，而后者在 Verification 触发下只检查准入：代理是调用方且不是支付方、账户处于 Active、交易脚本恰好是对该账户的一次 `executeUserOp` 调用（通过固定尾部字节比较与字面量解码识别，不执行脚本），并且截止时间、权限代际、配置 nonce 与 nonce 均为当前值。这里不校验任何签名。操作自身的 13 字段目标只在 `executeUserOp` 内部由 validator 或内建签名授权一次，绝不由见证作用域授权。因此无效签名能通过见证检查，但会让交易 FAULT 且不改变状态，手续费被销毁：发送前先模拟。托管与恢复见证由核心内部的 `Runtime.CheckWitness` 识别，因此以 `CustomContracts` 限定到确切的 core hash；不担任授权方的费用支付方以 `None` 作用域签名。仅支付方支付永远不授予账户权限。
+默认计算一把未登记的公钥。若所有公钥均已全局登记，传入 `registered: true`。扩展算法表通过 `schemes` 传入。每把密钥在该账户的会话槽必须从未写过，查询会话返回空值无法证明这一点。两种撤销方式分别计算，全部撤销会影响账户下所有会话。字节数表示相对授权前新增的逻辑数据量，费用不含执行费和网络费。
 
-`validateNativeInvocationResult` 在签名之前检查执行证据，并在确切的已签名交易上再次检查。操作必须返回恰好一个格式正确、可序列化的 VM 项；不存在批量结果数组。名为 `transfer` 的方法必须严格返回 Boolean `true`；缺失、截断、类型错误、false 或非 Boolean 的转账结果都不能授权提交。其他目标方法保留其原生返回语义，包括 Boolean `false` 与 Null。生命周期调用合法地返回空栈是允许的，但缺失或畸形的栈会被拒绝。出错的模拟仍可用于诊断，且绝不会自动给出费用批准。
+## 估算跨代重新授权
 
-## 凭据代次
+公钥已登记且确认代际改变时，可用 `estimateSessionStorage(4, 100000n, { registered: true, priorSlot: 'staleRevocation' })` 模拟覆盖旧代撤销记录。授权写入费为 4000000n，净增 33 B。覆盖旧代完整会话记录时改用 `'staleSession'`，授权写入费为 1500000n，净增 0 B。再次逐个撤销后，后者的 `retainedBytes` 为 -33n，表示相对操作前净减少 33 B，无退款。
 
-内建托管路径的操作凭据代次固定为 1。已安装的验证器使用 `getModule` 返回的凭据代次；门限成员使用其自身模块的凭据代次，也就是 `resolveCredentialGeneration` 返回的值。过期的代次或权限代际会改变 nonce 通道，不能用于当前操作。
+默认值 `'empty'` 适用于首次授权。旧槽与未登记公钥的组合、未知类型都会报错。同批密钥须有相同的初始状态。仅过期、逐个撤销或空查询结果都无法证明允许重授。
 
-## 模块
+## 公钥登记费与开户费
 
-基础账户收款和转账无需安装模块。启用可选功能时，按[具名模块条款](proposals/SMARTACCOUNT-MODULE-NEPS.zh-CN.md)选择权限和安装参数。注册可附带最多 16 个安装动作。已有活动账户直接调用安装入口时，核心会读取模块合约的声明：
+通过 `chain.quoteRegisterKeyFee(4, publicKey)` 查询这把 ML-DSA-65 公钥的新增存储费。参数是原始公钥，不含算法前缀。启用 `batchSigningReads` 后，SDK 在同一份只读脚本中先取 `getProtocolInfo` 的存储单价和算法状态，再按公钥承诺查询 `getKey`。请求只发 32 B 承诺。算法描述符已知时只需一次 RPC。当前连接首次遇到未知的扩展算法时，还需额外调用一次 `getSchemeInfo`。每次报价都会重新读取算法状态和存储单价。未启用批量读取的网关仍分两次查询。批量执行失败或返回值不一致时停止报价，不自动重试另一条路径。
+
+例如单价为每字节 100,000 datoshi 时，首次写入 1,990 B 的 `storageFeeDatoshi` 是 199,000,000。相同公钥已登记时，`alreadyRegistered` 为真，新增公钥行存储费为零。仅传算法编号时按新增行估算，不判断登记状态。开户控制记录、地址索引、执行费与网络费另计。总费用预估已包含的存储费不要重复相加。
+
+## 一次查询取得签名前状态
+
+支持 `invokescript` 的可信节点可启用 `batchSigningReads`。钱包连接时只需设置一次。开户、日常签名与换钥仍使用原账户。默认关闭，兼容只开放单项查询的网关。
 
 ```js
-const install = client.buildAccountActionScript({
-  method: 'installModule',
-  accountId: state.accountId,
-  args: [moduleTypeCode, moduleContractHash, initData],
-});
+const chain = await sdk.discoverAccount(rpc, trust, { batchSigningReads: true })
+const plan = await sdk.prepareSingleKeyGasPayment(chain, { accountId, recipient, amount })
 ```
 
-安装类型码为验证器 1、钩子 4、恢复席位 5。安装成功返回正整数实例编号。正常卸载启用的具名模块时调用 `removeModule(accountId, moduleId, [])`，按实例编号移除。注册及批量安装动作还会比对预期声明摘要。直接管理模块（安装、卸载、配置、内置授权开关、必需验证器）只能由账户已绑定且代码绑定有效的 governance 实例在延迟后提交；托管方单独调用以 `SA_UNAUTHORIZED` 失败。冻结与撤销凭据是即时路径：冻结只接受托管见证，撤销接受托管见证或 governance 实例。
+两种查询方式均返回 `plan.height`，表示准备单钥交易时读取的账本高度。钱包可据此在网络允许的范围内设置 `ValidUntilBlock`。若签名前高度已过时，应重新准备交易。对已开户单钥，计划仍返回原收款地址、当前签名算法和待签脚本。一次只读执行依次获取 `Ledger.currentIndex`、`getProtocolInfo`、`getAccountAddress`、`getAccount`。仅当账户存在且为单钥模式时才从该账户记录取出当前公钥哈希，追加 `getKey`。见证格式和签名域保持不变。
 
-`getModules(accountId, 'recovery', {cursor, limit})` 分页读取恢复席位；另外两类使用 `'validator'`、`'hook'`。`getModule(accountId, moduleId)` 读取单个实例。核心按已安装序列执行钩子；编排模块可以确认现有顺序并请求撤销凭据。撤销会推进凭据代次，保留实例；卸载后重装则分配新的编号。
+首笔准备从 4 次 RPC 降到 1 次，后续单签从 5 次降到 1 次。含开户的回执确认仍需独立读取交易日志。以上按内置算法、已完成节点发现计算，不含报价、广播或额外算法描述符查询。读取出错立即停止，不混用其他快照。节点状态在签名后仍可能改变，每笔重新查询并核对执行结果。详见复验方法 (`tests/localchain/README.md`)。
 
-## 账户动作
+## 单钥开户与后续支付
 
-托管人始终可以冻结活动账户。只有账户已绑定且代码绑定有效的 governance 实例可以解冻：标准 GovernanceModule 在 24 小时延迟与 7 天确认窗口之后提交，托管方直接解冻以 `SA_UNAUTHORIZED` 失败。冻结与解冻都推进权限代际、配置 nonce 与控制记录修订号。已安装的恢复席位不受影响，绑定旧代际的请求失效。
+新建可换钥账户默认由 SmartAccount 管理和鉴权。首次交易的 `0x01` 见证携带算法号、公钥和签名，入口调用 `bootstrapAccount` 登记密钥。后续单签见证只推入 `0x00 ‖ rawSig`，节点从当前账户和合约密钥表读取算法及公钥。ML-DSA-65 的调用脚本由 5,266 B 降至 3,313 B。普通无状态账户仍使用独立的 39 B 验证脚本。
 
-使用 `client.buildGovernanceModulePlan({ accountId, action, intentId })`，通过已安装的治理模块准备解冻。`action: 'unfreezeAccount'` 提出单动作意图；模块返回意图编号，因此提案的模拟结果必须是正整数。`action: 'confirmConfiguration'` 配合该 `intentId` 进行确认，SDK 只在意图已成熟、处于其 7 天窗口内且记录于当前权限代际与配置 nonce 时才会构建。两个计划都以该模块为目标，只列出托管作为见证方：把计划交给 `prepareTransaction`，以 `{ method: 'buildGovernanceModulePlan', input }` 作为配方、以托管作为 `authorizers` 条目，托管见证的作用域限定到该模块。`getGovernanceSeat(accountId)` 发布该模块、其延迟以及待生效意图及其 `kind`（`configure` 或 `unfreeze`）。
+两次调用分别对应开户和确认后的支付。`initialPublicKey` 由 `encodeTaggedPublicKey` 生成。保存开户计划中的 `accountId` 与 `receivingAddress`。支付时按返回的 `schemeId` 和 `taggedPublicKey` 选择签名器。先按计划的 `script`、代理签名者、作用域及费用构造最终交易，再传入其原始 32 字节哈希。状态不一致、签名错误或处于门限模式时停止。此 API 不广播交易。
 
-使用 `client.buildRecoveryModulePlan({ accountId, action, authority, newCustody })`，通过已安装的恢复席位准备发起、取消或执行请求。非零新托管人必须提供见证。方案携带席位的策略快照与待处理请求供审阅；模块入口只接收账户 id 并读取自己的记录。若发起时记录的权限代际或配置 nonce 已与账户不一致，或尚未到成熟时间，SDK 会拒绝构建执行。只有席位可以落地原生重置。参见[恢复模块条款](proposals/nep-smartaccount-module-profiles.mediawiki#RecoveryModule)与[模块自身的 ABI](proposals/smartaccount-module-abis.md#recoverymodule)。
+```js
+const opening = await sdk.prepareSingleKeyTransaction(chain, { initialPublicKey })
+const payment = await sdk.prepareSingleKeyTransaction(chain, { accountId, script })
+const feeInvocation = payment.buildNetworkFeeInvocation()
+const digest = payment.signingDigest(rawTxHash)
+const invocation = payment.buildInvocation(rawTxHash, await signer.sign(digest))
+```
 
-## 费用与最终预检
+开户时传入首笔支付的 `script`，即可合并开户和支付。GAS 转账应在调用后追加 `ASSERT`，要求转账成功。确认开户回执后，还须核对 GAS 的 `Transfer` 事件，再将支付标记为完成。单独开户时省略 `script`。合并开户已完成的支付切勿重发。
 
-来自 RPC 的费用必须是规范的非负 Int64 十进制字符串；畸形值在签名之前被拒绝。原生合约没有单次调用预算、没有总量上限，也没有最低准入费用：声明的 `SystemFee` 是交易唯一的 gas 上限，节点将其全额销毁。因此 `prepareTransaction` 对构建好的交易做模拟，并把模拟消耗的 gas（`gasconsumed`）原样声明为 `SystemFee`，不叠加预算推导的最低值，也不留余量。显式传入的 `systemFee` 同样是一种声明：必须覆盖消耗的 gas，且不得超过已批准的上限。`calculatenetworkfee` 会考虑完整的见证形态，并在最终已签名见证上重复计算。
+用 `plan.buildNetworkFeeInvocation()` 和 `plan.verificationScript` 构造仅供 `calculatenetworkfee` 询价的草稿。该方法每次返回新的调用脚本，签名区等长且全零，只有开户携带带标签的公钥。开户询价时 RPC 能看到公钥，请使用可信节点。切勿广播草稿。单独确定系统费，填入网络费报价，再签署最终交易并调用 `buildInvocation`。Neo Express 对照实验中的系统费估算只适用于该测试流程。
 
-`preflightTransaction` 调用 `invoketransaction(base64RawTx)`，并要求哈希与网络匹配、快照身份一致、Verification 为 Succeed、Application 为 HALT、`relayed:false`、`mempoolChecked:false`，且 `gasconsumed` 不超过已签名的 SystemFee。它还要求 RPC 的 `simulation` 声明满足：`mode:'single-transaction-next-block'`、`height:snapshot.height+1`、规范的 UInt64 十进制字符串 `timestamp`、UInt8 `primaryIndex`、`view:0`、`transactionCount:1`、`onPersist:'HALT'`，以及规范的 UInt160 `nextConsensus`。这确认了原生费用处理已在一次性的单交易次区块上下文中先于 Application 运行；它不预测其他交易、下一任 primary 或时间戳，也不预测内存池接受情况。广播会在完全相同的已签名字节上重复预检。
+默认开户且未追加权限变更时，交易入块后调用 `await chain.confirmSingleKeyOpening(rawOpeningHash, initialPublicKey)`。传入链上字节序的 32 字节交易哈希与原始带标签公钥。成功时返回 `accountId`、`receivingAddress`、`keyHash`、`schemeId`、`epoch: 1n`、`rosterGen: 0n`。请将网络、账户 ID 和收款地址一起备份。
 
-已提交的 FAULT 仍会向费用支付方收费。一旦尝试过 `sendrawtransaction`，其结果就会被保留；错误会携带 txid 与 `submissionAttempted`，因此超时应通过查询该 txid 来解决。不要在拒绝之后自行提高费用或重新签名。
+该只读确认需要支持 [getapplicationlog](https://docs.neo.org/docs/n3/reference/rpc/getapplicationlog.html) 的可信 RPC。先核对交易 ID、Application 的 HALT 状态以及原生合约为此账户发出的唯一 `AccountCreated` 事件，再核对当前代理地址、已登记密钥和权限。日志缺失、状态不一致或已换钥时停止确认，刷新状态后再判断，切勿重复开户。该结果只确认开户。追加的业务调用须另查执行结果。同笔换钥的可选方案按 epoch 2 单独检查。
 
-## 链上时间
+## 比较单钥见证
 
-截止时间与延迟使用链上毫秒，而不是客户端时钟。标准见证的 Verification 读取快照中持久化的区块时间；Application 读取执行区块时间。正好等于截止时间仍然有效，但下一个区块可能已经太晚。最终预检使用其声明的假设时间戳，因此在成功重放之后仍要检查持久化结果。配置与恢复的成熟是包含边界的。
+签名前用 `measureSingleKeyWitnesses(schemeId, { schemes })` 在本地估算单个签名者的见证长度。可选的算法表提供公钥和签名长度。计算使用常量空间，无需密钥，也不发起 RPC 请求。
 
-## 工件与浏览器边界
+```js
+const sizes = sdk.measureSingleKeyWitnesses(4)
+sizes.native       // { invocationBytes: 5268, verificationBytes: 39, witnessBytes: 5311 }
+sizes.opening      // { invocationBytes: 5266, verificationBytes: 60, witnessBytes: 5330 }
+sizes.payment      // { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 }
+sizes.registrationBytes // 1990
+```
 
-`client.exportSignedTransaction(signed)` 生成带版本号的公开工件，包含确切的已签名字节、交易字段、配置与见证。浏览器可以导入它，以复用同一份经评审的方案，校验钱包签名与费用上限，执行完整的已签名预检，并显式发送这些字节。导入不会让工作台获得签名密钥。
+每份见证包含两个脚本及各自的长度前缀。见证总数、应用脚本（含开户调用）、其他签名者和费用均另计。第一行对应原生通用见证，不适用于传统 CheckSig 账户。后两行对应同一 SmartAccount 地址。后续付款省去已登记的算法编号和公钥，比开户见证少 1,953 B。首次写入新公钥行占用 1,990 B。使用已核对的存储单价和 `estimateRegisterKeyFee` 单独估算该行的登记成本。
 
-默认 RPC 传输会保留 JSON-RPC 错误的数值 `code` 与结构化 `data`；已签名预检错误会保留原始 `cause`，广播会附加不可变的 `txid`。
+未知算法或未定义长度时抛出异常。某条路径超出调用脚本上限时，仅该行返回 `null`。可计算大小不代表可用，仍要分别核对激活高度和实时算法状态。新增接口无需迁移状态或变更编码。
 
-## 证据与边界
+## 谁选择开户参数
 
-原生测试覆盖 编码向量、epoch 与计数器最大值、确切的操作编码、严格类型、恶意 RPC 响应、nonce 路由、模拟得到的系统费、真实 P-256 交易签名与预检拒绝。`npm run test:package` 会在仓库之外安装真实的 tarball，并检查 CJS / ESM / 类型。
+用户始终选择原 SmartAccount。钱包保存网络、原始 `accountId` 和收款地址，先核对可信节点返回的地址和账户状态。只有已知是新建、确认尚未开户且没有待定开户交易时才传 `initialPublicKey`。已开户的单钥账户传原 `accountId`。这两个参数标记不同的交易阶段，钱包无需向用户提供切换账户的按钮。门限账户走门限流程。查询失败、身份不符或历史开户结果未知时暂停，不能推断账户不存在。
 
-本地原生 VM 测试运行编译后的核心与标准模块，参见[构建说明](../contracts/native/README.md)。公共网络激活需要独立证据。
+下列 SDK 接口负责构造计划和核对结果。钱包负责决定是否允许开户、展示费用、征得授权、签名和广播。
 
-协议要求与剩余的激活门禁，映射在[issue 242 一致性评审](proposals/SMARTACCOUNT-ISSUE-242-CONFORMANCE.md) 中。
+## 单钥账户支付 GAS
+
+钱包可以始终传 `accountId`。对于本地新建、没有待定开户且允许首次支付时开户的账户，额外传 `openIfMissing`，值为原始带标签公钥。SDK 先核对该公钥派生的 ID，再用同一次签名状态读取选择路径。只有 `exists === false` 才准备合并开户。已开户只采用链上当前单钥，即使已经更换算法。门限账户、身份不匹配、状态不明或查询失败时停止。已知开户完成或结果待核对时不得允许再次开户。
+
+原有两种显式输入继续有效。仅传 `accountId` 要求账户已开户。仅传 `initialPublicKey` 要求账户尚未开户，不可与另外两个字段混用。`recipient` 是链上字节序的非零 20 字节收款脚本哈希，`amount` 是正整数，使用 bigint，单位为 datoshi。SDK 从代理地址确定付款人，生成附带 `ASSERT` 的 GAS `transfer`，数据参数为 null。该接口拒绝给自己转账和附加自定义脚本。其他调用继续使用 `prepareSingleKeyTransaction`。
+
+```js
+const request = { accountId, recipient, amount: 100_000_000n }
+if (mayOpenNewAccount) request.openIfMissing = initialPublicKey
+const plan = await sdk.prepareSingleKeyGasPayment(chain, request)
+const payment = plan.getPaymentIntent()
+const budget = plan.checkBudget({ balance, systemFee, networkFee, maxFee })
+```
+
+计划中的 `opensAccount` 明确标识是否需要开户。签名前展示实际登记费与总费用，取得用户同意。用 `getPaymentIntent` 取得本次确定的支付参数副本，与签名后的交易哈希一起保存。首次合并支付的副本含 `initialPublicKey`，日常支付只含 `accountId` 和转账参数。回执只接受这两种已确定的输入，不能传入仍含 `openIfMissing` 的请求。此选项只影响 SDK 计划，不新增链上字段或 RPC，也无需迁移备份。
+
+代理自行付费时，在取得网络费报价后、签名前调用 `checkBudget`。四个参数均为 bigint，单位为 datoshi。提供当前余额、正的系统费和网络费，以及明确的两费合计上限。检查费用的有符号 64 位范围。费用超限或余额不足会报错。例如余额 200,000,000、系统费 10,000,000、网络费 12,000,000、费用上限 25,000,000 时，上例返回 `{ totalFee: 22000000n, totalDebit: 122000000n, remaining: 78000000n }`。示例仅演示算术。请使用实时数据，并确保签署的交易与确认内容一致。此操作不会预留余额或广播。
+
+入块后，调用可信 RPC 上的 `await chain.confirmGasPayment(rawTxHash, payment)`，一次读取应用日志，返回 `{ sender, recipient, amount, opening }`。要求执行结果为 HALT，且该代理只有一笔转出的原生 GAS，收款方和金额均须符合预期。开户即支付时，还按上节核对开户事件和当前开户权限。后续支付的 `opening` 为 null，只确认历史转账。缺失日志、事件不一致或开户后权限已变化时，应先核对链上结果，避免重复付款。此方法不判断最终性，也不统计其他余额变动。
+
+## 在换钥或会话授权时直接使用登记结果
+
+`keyFromRegistration(schemeId, publicKey, options?)` 生成一个仅用于组装脚本的参数，保存登记脚本快照。可传给 `rotateCustodyScript` 的第三个参数或 `grantSessionKeyScript` 的第二个参数。已有登记记录时直接传 32 B 哈希更短。新公钥的登记和使用需要在同一交易完成时，NeoVM 会把 `registerKey` 返回的哈希直接装进外层参数数组。与 `registerKey → DROP → 推入哈希` 相比，每次少 35 B。作用域、签名和链上存储均不变。
+
+```js
+const key = sdk.keyFromRegistration(4, publicKey)
+const script = sdk.grantSessionKeyScript(accountId, key,
+  sdk.SESSION_SCOPE_DIRECT_CONTRACT, target, validUntilBlock, maxFeePerTx, expiryBlock)
+```
+
+本地构造不会登记公钥。公钥长度或换入算法不匹配会抛出异常。钱包仍需核对目标、费用、期限和算法状态。签署轮换接受证明或独立管理证明时仍用 `sdk.keyHash(4, publicKey)`，交易签名必须覆盖最终脚本。多次授权合并时逐项展示，核对总预算。全部操作共同提交或回滚，失败交易仍有费用。现有字节数组参数与已签脚本不变，升级 SDK 即可，不需要节点迁移。签名设备不识别该组合时继续使用原编码并重新签名。
+
+## 门限提案和恢复请求的执行窗口
+
+`timelockStatus(height, { readyHeight, endHeight, stale })` 接收已确认高度和链上记录中的两个含端点高度。不要按今天的出块速度重新推算旧提案的截止高度。调用方先校验代际，门限核对 `epoch` 和 `rosterGen`，恢复核对 `epoch`、`guardianGen` 和守护人配置。`stale` 是布尔值，默认 false。若尚未核对代际，只能用结果说明时间范围。
+
+`ready` 与 `expired` 描述已确认高度，`nextBlockInWindow` 说明下一块是否还在时间范围内。窗口为 100 至 120 时，已确认第 99 块返回 `ready=false`、`nextBlockInWindow=true`，已确认第 120 块则相反。失效记录的三个标志都为 false。`blocksUntilReady` 和 `blocksRemaining` 是相对已确认高度的非负距离。输入高度必须是 UInt32，逆序窗口或非法参数会抛错。该函数本地计算，不查链、不判断完整执行条件，也不改变版本或部署要求。
+
+`remainingWindowBlocks` 表示窗口内尚未确认的候选区块数。记录有效时取 `blocksRemaining` 和含端点宽度 `endHeight - readyHeight + 1` 中的较小值，代际失效时返回零。假设窗口为 [100, 120]，已确认高度为 98，距截止还有 22 块，其中只有 21 块在窗口内。到第 119 块只剩一次机会，第 120 块确认后归零。使用原始端点和同一快照中的高度。SDK 仅增加返回字段，共识和三个状态标志保持不变。比较完整对象的调用方需要同步更新预期结构。

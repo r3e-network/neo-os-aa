@@ -92,6 +92,12 @@ class OwnershipTest(unittest.TestCase):
         self.assertTrue(any("'SA_INTENT_'" in item for item in found))
         self.assertTrue(any("ModuleProtocol constant table" in item for item in found))
 
+    def test_v5_roster_and_seat_helpers_stay_outside_native(self):
+        helpers = ("V5Roster", "V5Seat", "V5SeatPlan")
+        found = self.violations("\n".join(f"        private {name} field;" for name in helpers))
+        for name in helpers:
+            self.assertTrue(any(f"'{name}'" in item for item in found), found)
+
     def test_native_module_protocol_scope_is_not_a_module_dependency(self):
         self.assertEqual(budget.ownership_violations(
             [write(self.source, "SmartAccount.cs", "x = SmartAccountModuleProtocol.MaxModuleCount;\n")]), [])

@@ -1,324 +1,361 @@
 // Copyright (C) 2015-2026 The Neo Project.
 //
-// SmartAccountRecords.cs file belongs to the neo project and is free software distributed under the MIT software
-// license, see the accompanying file LICENSE in the main directory of the repository or
+// SmartAccountRecords.cs file belongs to the neo project and is free
+// software distributed under the MIT software license, see the
+// accompanying file LICENSE in the main directory of the repository or
 // http://www.opensource.org/licenses/mit-license.php for more details.
 //
-// Redistribution and use in source and binary forms with or without modifications are permitted.
+// Redistribution and use in source and binary forms with or without
+// modifications are permitted.
 
-// TRUE SOURCE: this is the only editable copy of this SmartAccount native
-// contract file. The neo-native-core checkout carries a generated copy —
-// regenerate it via scripts/sync_native_smartaccount.py.
-
-using Neo.Extensions;
-using Neo.IO;
 using Neo.VM.Types;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Numerics;
 using Array = Neo.VM.Types.Array;
 
 namespace Neo.SmartContract.Native
 {
-    internal enum SmartAccountStatus { Active, Frozen }
-
-    /// <summary> Explicit v4.1 schema identity. A canonical record starts with <c>[kind, version]</c>, so an unknown
-    /// version, a record of the other kind, or any untagged arity fails closed instead of being guessed into a version.
-    /// There is exactly one record shape: the tagged current one. </summary>
-    internal static class SmartAccountRecordSchema
-    {
-        internal const int Version = 1;
-
-        internal const int AccountControlFields = 9;
-        internal const int AccountControlTaggedFields = 2 + AccountControlFields;
-
-        internal const int ModuleInstanceFields = 14;
-        internal const int ModuleInstanceTaggedFields = 2 + ModuleInstanceFields;
-
-        private static readonly byte[] AccountControlKind = "SA:AC"u8.ToArray();
-        private static readonly byte[] ModuleInstanceKind = "SA:MI"u8.ToArray();
-
-        internal static byte[] AccountControlTag => AccountControlKind;
-
-        internal static byte[] ModuleInstanceTag => ModuleInstanceKind;
-
-        internal static bool IsAccountControlTag(StackItem item) => IsTag(item, AccountControlKind);
-
-        internal static bool IsModuleInstanceTag(StackItem item) => IsTag(item, ModuleInstanceKind);
-
-        private static bool IsTag(StackItem item, byte[] kind) =>
-            item is ByteString value && value.Size == kind.Length && value.GetSpan().SequenceEqual(kind);
-
-        internal static void RequireVersion(StackItem item, string record)
-        {
-            if (SmartAccountRecordCodec.Unsigned(item) != Version)
-                throw new FormatException($"The {record} schema version is not supported.");
-        }
-    }
-
-    /// <summary> Canonical record codec. Every record is a positional Array encoded with the NeoVM binary serializer; decoding
-    /// rejects any byte string that does not re-encode to itself, so a record can never carry two encodings. </summary>
+    /// <summary>
+    /// Canonical Record Schema 1 compact binary codecs for <c>0x51</c> (<see cref="AccountControlRecord"/>),
+    /// <c>0x57</c> (<see cref="ThresholdRosterRecord"/>), <c>0x58</c> (<see cref="PendingThresholdRecord"/>),
+    /// <c>0x59</c> (<see cref="SessionKeyRecord"/>), <c>0x5A</c> (guardian roster),
+    /// and <c>0x5B</c> (<see cref="PendingRecoveryRecord"/>). Eliminates per-read NeoVM BinarySerializer allocations.
+    /// </summary>
     internal static class SmartAccountRecordCodec
     {
-        private const uint MaxBytes = 16384;
-        private const uint MaxItems = 16384;
+        private const int ControlSize = 67;        // U8(1) + U8(scheme) + kh(32) + U8(mode) + BE64(epoch) + BE64(gen) + BE64(sessionEpoch) + BE64(guardianGen)
+        private const int RosterHeader = 3;        // U8(1) + U8(M) + U8(N)
+        private const int ProposalHeader = 61;     // U8(1) + rid(32) + BE32(ready) + BE32(end) + BE64(ep) + BE64(gen) + U8(M) + U8(N) + U16(0)
+        private const int SessionSize = 58;        // U8(1) + U8(scopeMode) + BE32(validUntil) + contract(20) + BE64(maxFee) + BE64(ep) + BE64(gen) + BE64(sessEp)
+        private const int RevokedSessionSize = 25; // U8(0) + BE64(ep) + BE64(gen) + BE64(sessEp)
+        private const int PendingRecoverySize = 90; // U8(1) + rid(32) + U8(scheme) + kh(32) + BE32(ready) + BE32(end) + BE64(ep) + BE64(guardianGen)
 
-        internal static byte[] Encode(Array record) => BinarySerializer.Serialize(record, MaxBytes, MaxItems);
-
-        internal static Array Decode(ReadOnlyMemory<byte> bytes)
+        internal static byte[] ReadFixedBytes(StackItem item, int length)
         {
-            if (bytes.Length == 0) throw new FormatException("A SmartAccount record is empty.");
-            MemoryReader reader = new(bytes);
-            StackItem item = BinarySerializer.Deserialize(ref reader, MaxBytes, MaxItems);
-            if (reader.Position != bytes.Length || item.Type != StackItemType.Array)
-                throw new FormatException("A SmartAccount record must be one canonical Array.");
-            Array record = (Array)item;
-            ValidateRecordTree(record);
-            if (!bytes.Span.SequenceEqual(Encode(record)))
-                throw new FormatException("A SmartAccount record must have a canonical byte encoding.");
-            return record;
+            if (item is null || item.Type is not (StackItemType.ByteString or StackItemType.Buffer))
+                throw new FormatException("Unexpected fixed-length ByteArray field.");
+            ReadOnlySpan<byte> span = item.GetSpan();
+            if (span.Length != length)
+                throw new FormatException("Unexpected fixed-length ByteArray size.");
+            return span.ToArray();
         }
 
-        /// <summary> A record is a positional Array of scalars only: nested records are Arrays, leaves are Integer, ByteString or
-        /// Boolean. Every other stack item (Struct, Buffer, Map, Null, interop) would carry a type marker that no record field ever
-        /// produces, so it is rejected here instead of being silently flattened by whichever field reads it later. </summary>
-        private static void ValidateRecordTree(StackItem root)
+        internal static byte[][] ReadMemberArray(StackItem item, int expectedMin, int expectedMax)
         {
-            Stack<StackItem> pending = new();
-            pending.Push(root);
-            while (pending.Count > 0)
+            if (item.Type != StackItemType.Array || item is not Array arr)
+                throw new FormatException("Expected Array of member key hashes.");
+            if (arr.Count < expectedMin || arr.Count > expectedMax)
+                throw new FormatException("Member list count out of bounds.");
+            var members = new byte[arr.Count][];
+            byte[]? prev = null;
+            for (int i = 0; i < arr.Count; i++)
             {
-                StackItem item = pending.Pop();
-                switch (item)
-                {
-                    case Neo.VM.Types.Boolean:
-                    case Integer:
-                    case ByteString:
-                        break;
-                    case Struct:
-                        throw new FormatException("A SmartAccount record field is outside the record type domain.");
-                    case Array array:
-                        foreach (StackItem child in array) pending.Push(child);
-                        break;
-                    default:
-                        throw new FormatException("A SmartAccount record field is outside the record type domain.");
-                }
+                byte[] hash = ReadFixedBytes(arr[i], SmartAccountProtocol.KeyHashSize);
+                if (prev is not null && prev.AsSpan().SequenceCompareTo(hash) >= 0)
+                    throw new FormatException("Members must be strictly ascending and unique.");
+                prev = hash;
+                members[i] = hash;
             }
+            return members;
         }
 
-        internal static byte[] Fixed(StackItem item, int size)
+        // Callers have checked the exact payload length. RID-only reads still validate every pair.
+        private static void CheckMemberOrder(ReadOnlySpan<byte> span)
         {
-            if (item is not ByteString value || value.Size != size)
-                throw new FormatException("The SmartAccount record field must be a fixed-width ByteString.");
-            return value.GetSpan().ToArray();
+            const int size = SmartAccountProtocol.KeyHashSize;
+            for (int i = size; i < span.Length; i += size)
+                if (span.Slice(i - size, size).SequenceCompareTo(span.Slice(i, size)) >= 0)
+                    throw new FormatException("Stored members must be strictly ascending and unique.");
         }
 
-        internal static UInt160 Address(StackItem item)
+        private static byte[][] CopyMembers(ReadOnlySpan<byte> span, int count)
         {
-            if (item is not ByteString value || value.Size != UInt160.Length)
-                throw new FormatException("The SmartAccount record field must be a fixed-width ByteString.");
-            return new UInt160(value.GetSpan());
+            var members = new byte[count][];
+            for (int i = 0; i < count; i++)
+                members[i] = span.Slice(i * SmartAccountProtocol.KeyHashSize, SmartAccountProtocol.KeyHashSize).ToArray();
+            return members;
         }
 
-        internal static BigInteger Unsigned(StackItem item)
+        internal static byte[] EncodeControl(AccountControlRecord control)
         {
-            if (item is not Integer value || value.GetInteger() < 0 || (value.GetInteger() >> 64) != BigInteger.Zero)
-                throw new FormatException("The SmartAccount record field must be an unsigned 64-bit Integer.");
-            return value.GetInteger();
+            byte[] buf = new byte[ControlSize];
+            buf[0] = SmartAccountProtocol.RecordSchemaVersion;
+            buf[1] = control.CustodySchemeId;
+            control.CustodyKeyHash.CopyTo(buf, 2);
+            buf[34] = control.Mode;
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(35, 8), control.AuthorityEpoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(43, 8), control.RosterGen);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(51, 8), control.SessionEpoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(59, 8), control.GuardianGen);
+            return buf;
         }
 
-        internal static bool Boolean(StackItem item)
+        internal static AccountControlRecord DecodeControl(ReadOnlyMemory<byte> bytes)
         {
-            if (item is not Neo.VM.Types.Boolean value)
-                throw new FormatException("The SmartAccount record field must be a Boolean.");
-            return value.GetBoolean();
+            var fields = ReadControlFields(bytes.Span);
+            return new AccountControlRecord(fields.CustodySchemeId, bytes.Span.Slice(2, SmartAccountProtocol.KeyHashSize).ToArray(),
+                fields.Mode, fields.AuthorityEpoch, fields.RosterGen, fields.SessionEpoch, fields.GuardianGen);
+        }
+
+        // Session checks need the validated counters, without a mutable account or a copy of its custody hash.
+        internal static (byte CustodySchemeId, byte Mode, ulong AuthorityEpoch, ulong RosterGen, ulong SessionEpoch, ulong GuardianGen)
+            ReadControlFields(ReadOnlySpan<byte> s)
+        {
+            if (s.Length != ControlSize || s[0] != SmartAccountProtocol.RecordSchemaVersion)
+                throw new FormatException("Malformed SmartAccount control record.");
+            byte scheme = s[1];
+            if (scheme == 0) throw new FormatException("Invalid custody scheme id.");
+            byte mode = s[34];
+            if (mode > SmartAccountProtocol.ModeThreshold)
+                throw new FormatException("Invalid account mode.");
+            ulong epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(35, 8));
+            ulong rosterGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(43, 8));
+            ulong sessionEpoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(51, 8));
+            ulong guardianGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(59, 8));
+            if (epoch < 1) throw new FormatException("Invalid authority epoch.");
+            return (scheme, mode, epoch, rosterGen, sessionEpoch, guardianGen);
+        }
+
+        internal static byte[] EncodeRoster(ThresholdRosterRecord roster)
+        {
+            int n = roster.Members.Length;
+            byte[] buf = new byte[RosterHeader + n * SmartAccountProtocol.KeyHashSize];
+            buf[0] = SmartAccountProtocol.RecordSchemaVersion;
+            buf[1] = roster.ThresholdM;
+            buf[2] = (byte)n;
+            for (int i = 0; i < n; i++)
+                roster.Members[i].CopyTo(buf, RosterHeader + i * SmartAccountProtocol.KeyHashSize);
+            return buf;
+        }
+
+        internal static ThresholdRosterRecord DecodeRoster(ReadOnlyMemory<byte> bytes)
+        {
+            ReadOnlySpan<byte> s = bytes.Span;
+            if (s.Length < RosterHeader || s[0] != SmartAccountProtocol.RecordSchemaVersion)
+                throw new FormatException("Malformed threshold roster record.");
+            byte m = s[1];
+            byte n = s[2];
+            if (n < 1 || n > SmartAccountProtocol.ThresholdRosterMax || m < 1 || m > n
+                || s.Length != RosterHeader + n * SmartAccountProtocol.KeyHashSize)
+                throw new FormatException("Invalid threshold M for roster.");
+            CheckMemberOrder(s[RosterHeader..]);
+            byte[][] members = CopyMembers(s[RosterHeader..], n);
+            return new ThresholdRosterRecord(m, members);
+        }
+
+        internal static byte[] EncodeProposal(PendingThresholdRecord proposal)
+        {
+            int n = proposal.Members.Length;
+            byte[] buf = new byte[ProposalHeader + n * SmartAccountProtocol.KeyHashSize];
+            buf[0] = SmartAccountProtocol.RecordSchemaVersion;
+            proposal.Rid.CopyTo(buf, 1);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(33, 4), proposal.ReadyHeight);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(37, 4), proposal.EndHeight);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(41, 8), proposal.Epoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(49, 8), proposal.RosterGen);
+            buf[57] = proposal.ThresholdM;
+            buf[58] = (byte)n;
+            // Reserved bytes [59..61) stay zero (or explicit padding for 61-byte aligned header)
+            for (int i = 0; i < n; i++)
+                proposal.Members[i].CopyTo(buf, ProposalHeader + i * SmartAccountProtocol.KeyHashSize);
+            return buf;
+        }
+
+        internal static ReadOnlySpan<byte> ReadProposalRid(ReadOnlySpan<byte> s)
+        {
+            if (s.Length < ProposalHeader || s[0] != SmartAccountProtocol.RecordSchemaVersion || s[59] != 0 || s[60] != 0)
+                throw new FormatException("Malformed threshold proposal record.");
+            byte m = s[57];
+            byte n = s[58];
+            if (n > SmartAccountProtocol.ThresholdRosterMax || (m == 0 && n != 0) || (m > 0 && m > n)
+                || s.Length != ProposalHeader + n * SmartAccountProtocol.KeyHashSize)
+                throw new FormatException("Invalid threshold proposal parameters.");
+            CheckMemberOrder(s[ProposalHeader..]);
+            return s.Slice(1, 32);
+        }
+
+        internal static PendingThresholdRecord DecodeProposal(ReadOnlyMemory<byte> bytes)
+        {
+            ReadOnlySpan<byte> s = bytes.Span;
+            byte[] rid = ReadProposalRid(s).ToArray();
+            uint ready = BinaryPrimitives.ReadUInt32BigEndian(s.Slice(33, 4));
+            uint end = BinaryPrimitives.ReadUInt32BigEndian(s.Slice(37, 4));
+            ulong epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(41, 8));
+            ulong rosterGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(49, 8));
+            return new PendingThresholdRecord(rid, ready, end, epoch, rosterGen, s[57], CopyMembers(s[ProposalHeader..], s[58]));
+        }
+
+        internal static byte[] EncodeSession(SessionKeyRecord session)
+        {
+            byte[] buf = new byte[SessionSize];
+            buf[0] = SmartAccountProtocol.RecordSchemaVersion;
+            buf[1] = session.ScopeMode;
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(2, 4), session.ValidUntilBlock);
+            session.AllowedContract.GetSpan().CopyTo(buf.AsSpan(6, UInt160.Length));
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(26, 8), session.MaxFeePerTx);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(34, 8), session.Epoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(42, 8), session.RosterGen);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(50, 8), session.SessionEpoch);
+            return buf;
+        }
+
+        internal static SessionKeyRecord DecodeSession(ReadOnlyMemory<byte> bytes)
+        {
+            ReadOnlySpan<byte> s = bytes.Span;
+            var (maxFee, epoch, rosterGen, sessionEpoch) = ReadSessionFields(s);
+            return new SessionKeyRecord(s[1], BinaryPrimitives.ReadUInt32BigEndian(s.Slice(2, 4)),
+                new UInt160(s.Slice(6, UInt160.Length)), maxFee, epoch, rosterGen, sessionEpoch);
+        }
+
+        private static (ulong MaxFee, ulong Epoch, ulong RosterGen, ulong SessionEpoch) ReadSessionFields(ReadOnlySpan<byte> s)
+        {
+            if (s.Length != SessionSize || s[0] != SmartAccountProtocol.RecordSchemaVersion)
+                throw new FormatException("Malformed session key record.");
+            byte scopeMode = s[1];
+            ulong maxFee = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(26, 8));
+            ulong epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(34, 8));
+            ulong rosterGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(42, 8));
+            ulong sessionEpoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(50, 8));
+            if ((scopeMode != SmartAccountProtocol.SessionScopeDirectContract && scopeMode != SmartAccountProtocol.SessionScopeCalledByGuard)
+                || !s.Slice(6, UInt160.Length).ContainsAnyExcept((byte)0) || maxFee == 0 || epoch < 1)
+                throw new FormatException("Invalid session key constraints.");
+            return (maxFee, epoch, rosterGen, sessionEpoch);
+        }
+
+        // Expiry does not free a slot. Both record forms reserve it for the current generation.
+        internal static bool IsCurrentSessionSlot(ReadOnlyMemory<byte> bytes, AccountControlRecord control, out bool revoked)
+        {
+            revoked = IsRevokedSessionTombstone(bytes, out ulong epoch, out ulong rosterGen, out ulong sessionEpoch);
+            if (!revoked) (_, epoch, rosterGen, sessionEpoch) = ReadSessionFields(bytes.Span);
+            return epoch == control.AuthorityEpoch && rosterGen == control.RosterGen && sessionEpoch == control.SessionEpoch;
+        }
+
+        internal static byte[] EncodeRevokedSessionTombstone(ulong epoch, ulong rosterGen, ulong sessionEpoch)
+        {
+            byte[] buf = new byte[RevokedSessionSize];
+            buf[0] = 0;
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(1, 8), epoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(9, 8), rosterGen);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(17, 8), sessionEpoch);
+            return buf;
+        }
+
+        internal static bool IsRevokedSessionTombstone(ReadOnlyMemory<byte> bytes,
+            out ulong epoch, out ulong rosterGen, out ulong sessionEpoch)
+        {
+            epoch = 0;
+            rosterGen = 0;
+            sessionEpoch = 0;
+            ReadOnlySpan<byte> s = bytes.Span;
+            if (s.Length != RevokedSessionSize || s[0] != 0)
+                return false;
+            epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(1, 8));
+            rosterGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(9, 8));
+            sessionEpoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(17, 8));
+            return true;
+        }
+
+        internal static byte[] EncodePendingRecovery(PendingRecoveryRecord recovery)
+        {
+            byte[] buf = new byte[PendingRecoverySize];
+            buf[0] = SmartAccountProtocol.RecordSchemaVersion;
+            recovery.Rid.CopyTo(buf, 1);
+            buf[33] = recovery.TargetSchemeId;
+            recovery.TargetKeyHash.CopyTo(buf, 34);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(66, 4), recovery.ReadyHeight);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(70, 4), recovery.EndHeight);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(74, 8), recovery.Epoch);
+            BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(82, 8), recovery.GuardianGen);
+            return buf;
+        }
+
+        private static (uint Ready, uint End, ulong Epoch, ulong GuardianGen) ReadRecoveryFields(ReadOnlySpan<byte> s)
+        {
+            if (s.Length != PendingRecoverySize || s[0] != SmartAccountProtocol.RecordSchemaVersion)
+                throw new FormatException("Malformed pending recovery record.");
+            byte scheme = s[33];
+            uint ready = BinaryPrimitives.ReadUInt32BigEndian(s.Slice(66, 4));
+            uint end = BinaryPrimitives.ReadUInt32BigEndian(s.Slice(70, 4));
+            ulong epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(74, 8));
+            ulong guardianGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(82, 8));
+            if (scheme == 0 || epoch < 1 || guardianGen < 1 || end < ready)
+                throw new FormatException("Invalid pending recovery parameters.");
+            return (ready, end, epoch, guardianGen);
+        }
+
+        internal static ReadOnlySpan<byte> ReadRecoveryRid(ReadOnlySpan<byte> s)
+        {
+            ReadRecoveryFields(s);
+            return s.Slice(1, 32);
+        }
+
+        internal static PendingRecoveryRecord DecodePendingRecovery(ReadOnlyMemory<byte> bytes)
+        {
+            ReadOnlySpan<byte> s = bytes.Span;
+            var (ready, end, epoch, guardianGen) = ReadRecoveryFields(s);
+            return new PendingRecoveryRecord(s.Slice(1, 32).ToArray(), s[33], s.Slice(34, SmartAccountProtocol.KeyHashSize).ToArray(),
+                ready, end, epoch, guardianGen);
         }
     }
 
-    /// <summary>v4 account control metadata (spec §7.2, §10), stored under 0x51 + accountId: custody/status, replay
-    /// counters, built-in route switches and the generic mandatory-validator route. Recovery, threshold,
-    /// message-roster and hook-order policy belong to modules. The only recognized shape is the tagged current one:
-    /// [kind, version, 9 fields]. </summary>
-    internal sealed class AccountControl
+    /// <summary>Record Schema 1 control record (<c>0x51 || accountId</c>).</summary>
+    internal sealed class AccountControlRecord(byte custodySchemeId, byte[] custodyKeyHash, byte mode,
+            ulong epoch, ulong rosterGen, ulong sessionEpoch, ulong guardianGen)
     {
-        internal SmartAccountStatus Status;
-        internal UInt160 Custody = UInt160.Zero;
-        internal ulong AuthorityEpoch;
-        internal ulong ConfigurationNonce;
-        internal ulong NextModuleId;
-        internal bool DefaultOperationAuthorization;
-        internal bool DefaultMessageAuthorization;
-        internal ulong RequiredValidatorId;
-        internal ulong ControlRevision;
-
-        internal static AccountControl Create(UInt160 custody) => new()
-        {
-            Status = SmartAccountStatus.Active, Custody = custody, AuthorityEpoch = 1, ConfigurationNonce = 0,
-            NextModuleId = 1, DefaultOperationAuthorization = true, DefaultMessageAuthorization = true,
-            RequiredValidatorId = 0, ControlRevision = 1,
-        };
-
-        internal BigInteger AllocateModuleId()
-        {
-            if (NextModuleId == ulong.MaxValue)
-                throw new InvalidOperationException("The module id allocator is exhausted.");
-            return NextModuleId++;
-        }
-
-        /// <summary> Closes a configuration transition: the configuration nonce kills every operation that signed against the
-        /// previous module model and the control revision records that the account was reshaped. </summary>
-        internal void Advance()
-        {
-            (ConfigurationNonce, ControlRevision) = (checked(ConfigurationNonce + 1), checked(ControlRevision + 1));
-        }
-
-        internal void AdvanceAuthority()
-        {
-            ulong epoch = checked(AuthorityEpoch + 1);
-            Advance();
-            AuthorityEpoch = epoch;
-        }
-
-        internal Array ToStackItem()
-        {
-            Array record = new()
-            {
-                SmartAccountRecordSchema.AccountControlTag,
-                SmartAccountRecordSchema.Version,
-                (int)Status,
-                Custody.ToArray(),
-                AuthorityEpoch,
-                ConfigurationNonce,
-                NextModuleId,
-                DefaultOperationAuthorization,
-                DefaultMessageAuthorization,
-                RequiredValidatorId,
-                ControlRevision,
-            };
-            return record;
-        }
-
-        internal byte[] Serialize() => SmartAccountRecordCodec.Encode(ToStackItem());
-
-        internal static AccountControl Decode(ReadOnlyMemory<byte> bytes)
-        {
-            Array record = SmartAccountRecordCodec.Decode(bytes);
-            if (record.Count != SmartAccountRecordSchema.AccountControlTaggedFields)
-                throw new FormatException("The account control record has an unknown field count.");
-            if (!SmartAccountRecordSchema.IsAccountControlTag(record[0]))
-                throw new FormatException("The tagged record is not an account control record.");
-            SmartAccountRecordSchema.RequireVersion(record[1], "account control");
-            AccountControl control = new()
-            {
-                Status = StatusOf(record[2]), Custody = SmartAccountRecordCodec.Address(record[3]),
-                AuthorityEpoch = (ulong)SmartAccountRecordCodec.Unsigned(record[4]),
-                ConfigurationNonce = (ulong)SmartAccountRecordCodec.Unsigned(record[5]),
-                NextModuleId = (ulong)SmartAccountRecordCodec.Unsigned(record[6]),
-                DefaultOperationAuthorization = SmartAccountRecordCodec.Boolean(record[7]),
-                DefaultMessageAuthorization = SmartAccountRecordCodec.Boolean(record[8]),
-                RequiredValidatorId = (ulong)SmartAccountRecordCodec.Unsigned(record[9]),
-                ControlRevision = (ulong)SmartAccountRecordCodec.Unsigned(record[10]), };
-            RequireDomain(control);
-            return control;
-        }
-
-        private static SmartAccountStatus StatusOf(StackItem item)
-        {
-            BigInteger status = SmartAccountRecordCodec.Unsigned(item);
-            if (status > (int)SmartAccountStatus.Frozen)
-                throw new FormatException("The account status is not defined.");
-            return (SmartAccountStatus)(int)status;
-        }
-
-        private static void RequireDomain(AccountControl control)
-        {
-            if (control.Custody == UInt160.Zero || control.AuthorityEpoch < 1 || control.NextModuleId < 1
-                || control.ControlRevision < 1)
-                throw new FormatException("The account control record is outside the protocol domain.");
-        }
+        internal byte CustodySchemeId { get; set; } = custodySchemeId;
+        internal byte[] CustodyKeyHash { get; set; } = custodyKeyHash;
+        internal byte Mode { get; set; } = mode;
+        internal ulong AuthorityEpoch { get; set; } = epoch;
+        internal ulong RosterGen { get; set; } = rosterGen;
+        internal ulong SessionEpoch { get; set; } = sessionEpoch;
+        internal ulong GuardianGen { get; set; } = guardianGen;
     }
 
-    /// <summary> v4 module instance record (spec §7.2/§7.3), stored under 0x52 + accountId + moduleId[8 BE]. The core
-    /// stores module identity, code binding, credential generation and generic capability metadata only. The only
-    /// recognized shape is the tagged current one: [kind, version, 14 fields]. </summary>
-    internal sealed class ModuleInstance
+    /// <summary>Committed threshold roster (<c>0x57 || accountId</c>).</summary>
+    internal sealed class ThresholdRosterRecord(byte thresholdM, byte[][] members)
     {
-        internal byte ModuleType;
-        internal UInt160 ContractHash = UInt160.Zero;
-        internal ulong ContractId;
-        internal ulong UpdateCounter;
-        internal byte[] NefSha256 = new byte[32];
-        internal byte[] ProfileSha256 = new byte[32];
-        internal ulong ModuleRevision;
-        internal ulong CredentialGeneration;
-        internal bool InstanceIsolation;
-        internal bool MessageCapability;
-        internal bool ThresholdMemberEligible;
-        internal bool CompositeLayer;
-        internal bool Governance;
-        internal bool HookPlanner;
+        internal byte ThresholdM { get; } = thresholdM;
+        internal byte[][] Members { get; } = members;
+    }
 
-        internal bool IsValidator => ModuleType == SmartAccountModuleProtocol.ModuleTypeCodeValidator;
-        internal bool IsHook => ModuleType == SmartAccountModuleProtocol.ModuleTypeCodeHook;
-        internal bool IsRecovery => ModuleType == SmartAccountModuleProtocol.ModuleTypeCodeRecovery;
+    /// <summary>Sole pending threshold change proposal (<c>0x58 || accountId</c>).</summary>
+    internal sealed class PendingThresholdRecord(byte[] rid, uint readyHeight, uint endHeight, ulong epoch, ulong rosterGen,
+            byte thresholdM, byte[][] members)
+    {
+        internal byte[] Rid { get; } = rid;
+        internal uint ReadyHeight { get; } = readyHeight;
+        internal uint EndHeight { get; } = endHeight;
+        internal ulong Epoch { get; } = epoch;
+        internal ulong RosterGen { get; } = rosterGen;
+        internal byte ThresholdM { get; } = thresholdM;
+        internal byte[][] Members { get; } = members;
+    }
 
-        internal Array ToStackItem() => new()
-        {
-            SmartAccountRecordSchema.ModuleInstanceTag,
-            SmartAccountRecordSchema.Version,
-            (int)ModuleType,
-            ContractHash.ToArray(),
-            ContractId,
-            UpdateCounter,
-            NefSha256,
-            ProfileSha256,
-            ModuleRevision,
-            CredentialGeneration,
-            InstanceIsolation,
-            MessageCapability,
-            ThresholdMemberEligible,
-            CompositeLayer,
-            Governance,
-            HookPlanner,
-        };
+    /// <summary>Dual-mode scoped AI-Agent session key (<c>0x59 || accountId || sessionKeyHash</c>).</summary>
+    internal sealed class SessionKeyRecord(byte scopeMode, uint validUntilBlock, UInt160 allowedContract,
+            ulong maxFeePerTx, ulong epoch, ulong rosterGen, ulong sessionEpoch)
+    {
+        internal byte ScopeMode { get; } = scopeMode;
+        internal uint ValidUntilBlock { get; } = validUntilBlock;
+        internal UInt160 AllowedContract { get; } = allowedContract;
+        internal ulong MaxFeePerTx { get; } = maxFeePerTx;
+        internal ulong Epoch { get; } = epoch;
+        internal ulong RosterGen { get; } = rosterGen;
+        internal ulong SessionEpoch { get; } = sessionEpoch;
+    }
 
-        internal byte[] Serialize() => SmartAccountRecordCodec.Encode(ToStackItem());
-
-        internal static ModuleInstance Decode(ReadOnlyMemory<byte> bytes)
-        {
-            Array record = SmartAccountRecordCodec.Decode(bytes);
-            if (record.Count != SmartAccountRecordSchema.ModuleInstanceTaggedFields)
-                throw new FormatException("The module instance record has an unknown field count.");
-            if (!SmartAccountRecordSchema.IsModuleInstanceTag(record[0]))
-                throw new FormatException("The tagged record is not a module instance record.");
-            SmartAccountRecordSchema.RequireVersion(record[1], "module instance");
-            return Read(record, 2);
-        }
-
-        private static ModuleInstance Read(Array record, int offset)
-        {
-            BigInteger type = SmartAccountRecordCodec.Unsigned(record[offset]);
-            if (!SmartAccountModuleProtocol.IsModuleTypeCode(type))
-                throw new FormatException("The module type code is not supported.");
-            ModuleInstance module = new()
-            {
-                ModuleType = (byte)type, ContractHash = SmartAccountRecordCodec.Address(record[offset + 1]),
-                ContractId = (ulong)SmartAccountRecordCodec.Unsigned(record[offset + 2]),
-                UpdateCounter = (ulong)SmartAccountRecordCodec.Unsigned(record[offset + 3]),
-                NefSha256 = SmartAccountRecordCodec.Fixed(record[offset + 4], 32),
-                ProfileSha256 = SmartAccountRecordCodec.Fixed(record[offset + 5], 32),
-                ModuleRevision = (ulong)SmartAccountRecordCodec.Unsigned(record[offset + 6]),
-                CredentialGeneration = (ulong)SmartAccountRecordCodec.Unsigned(record[offset + 7]),
-                InstanceIsolation = SmartAccountRecordCodec.Boolean(record[offset + 8]),
-                MessageCapability = SmartAccountRecordCodec.Boolean(record[offset + 9]),
-                ThresholdMemberEligible = SmartAccountRecordCodec.Boolean(record[offset + 10]),
-                CompositeLayer = SmartAccountRecordCodec.Boolean(record[offset + 11]),
-                Governance = SmartAccountRecordCodec.Boolean(record[offset + 12]),
-                HookPlanner = SmartAccountRecordCodec.Boolean(record[offset + 13]),
-            };
-            if (module.ContractHash == UInt160.Zero || module.ModuleRevision < 1 || module.CredentialGeneration < 1)
-                throw new FormatException("The module instance record is outside the protocol domain.");
-            return module;
-        }
+    /// <summary>Sole time-delayed social recovery request (<c>0x5B || accountId</c>).</summary>
+    internal sealed class PendingRecoveryRecord(byte[] rid, byte targetSchemeId, byte[] targetKeyHash,
+            uint readyHeight, uint endHeight, ulong epoch, ulong guardianGen)
+    {
+        internal byte[] Rid { get; } = rid;
+        internal byte TargetSchemeId { get; } = targetSchemeId;
+        internal byte[] TargetKeyHash { get; } = targetKeyHash;
+        internal uint ReadyHeight { get; } = readyHeight;
+        internal uint EndHeight { get; } = endHeight;
+        internal ulong Epoch { get; } = epoch;
+        internal ulong GuardianGen { get; } = guardianGen;
     }
 }

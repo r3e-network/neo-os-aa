@@ -1,7 +1,7 @@
 {
   "name": "@r3e-network/neo-smart-account",
   "version": "1.0.0",
-  "description": "Neo N3 Smart Account SDK",
+  "description": "Neo N3 SmartAccount & Post-Quantum SDK",
   "license": "MIT",
   "main": "dist/sdk/js/src/index.js",
   "types": "dist/sdk/js/src/index.d.ts",
@@ -11,12 +11,18 @@
       "import": "./dist/index.mjs",
       "require": "./dist/sdk/js/src/index.js",
       "default": "./dist/sdk/js/src/index.js"
+    },
+    "./native": {
+      "types": "./dist/sdk/js/src/native/smartAccount.d.ts",
+      "import": "./dist/native.mjs",
+      "require": "./dist/sdk/js/src/native/smartAccount.js",
+      "default": "./dist/sdk/js/src/native/smartAccount.js"
     }
   },
-  "homepage": "https://github.com/r3e-network/neo-os-sa",
+  "homepage": "https://github.com/r3e-network/neo-os-aa",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/r3e-network/neo-os-sa.git"
+    "url": "git+https://github.com/r3e-network/neo-os-aa.git"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -31,22 +37,18 @@
     "test": "node --test tests/*.unit.test.js",
     "test:package": "node --test tests/package-consumer.test.js",
     "types:check": "tsc --noEmit --project tsconfig.types.json",
-    "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "testnet:validate": "./run_testnet_validation_suite.sh",
-    "testnet:validate:dry-run": "./run_testnet_validation_suite.sh --dry-run",
-    "testnet:validate:report": "./run_testnet_validation_suite.sh",
-    "testnet:validate:smoke": "node tests/testnet_smoke.js",
-    "testnet:validate:plugin-matrix": "node tests/testnet_plugin_matrix.js",
-    "mainnet:validate:readonly": "node tests/mainnet_readonly.mjs"
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
-    "ethers": "^6.17.0"
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0"
   },
   "overrides": {
     "lodash": "4.18.1"
   },
   "devDependencies": {
     "@cityofzion/neon-js": "^5.10.1",
+    "@noble/post-quantum": "^0.7.1",
     "typescript": "^7.0.2"
   }
 }

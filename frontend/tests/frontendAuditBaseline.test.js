@@ -11,8 +11,8 @@ function readRepo(relativePath) {
   return fs.readFileSync(path.join(repoRoot, relativePath), 'utf8');
 }
 
-test('repo README describes the current frontend audit baseline honestly', () => {
-  const readme = readRepo('README.md');
+test('the security guide describes the frontend and SDK dependency audit boundaries honestly', () => {
+  const readme = readRepo('docs/SECURITY.md');
 
   assert.match(readme, /0 high\/critical production vulnerabilities/i);
   assert.match(readme, /frontend and JavaScript SDK/i);
@@ -47,8 +47,8 @@ test('repo README documents the local verification entrypoint explicitly', () =>
   const readme = readRepo('README.md');
   const verifyScript = readRepo('scripts/verify_repo.sh');
 
-  assert.match(readme, /preferred local verification entrypoint/i);
-  assert.match(readme, /\.\/scripts\/verify_repo\.sh/);
+  assert.match(readme, /scripts\/verify_repo\.sh/);
+  assert.match(readme, /[Oo]pen acceptance gates/);
   assert.match(verifyScript, /dotnet build SmartAccount\.sln -c Release/);
   assert.doesNotMatch(verifyScript, /contracts\/custom/);
   assert.match(verifyScript, /npm run audit:prod/);

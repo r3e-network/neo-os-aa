@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fail-closed, offline SA model checks; never substitutes tests for proofs."""
+"""Check SmartAccount Witness-First policy abstractions offline; implementation gate remains OPEN."""
+
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
-import itertools
 import json
 import os
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -13,843 +14,226 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-ARTIFACTS = {"coq/NativeAdmission.v", "coq/SubscriptionBilling.v", "coq/SmartAccountSA.v", "coq/MultiSigPolicy.v",
-             "coq/ProxyWitnessScript.v",
-             # Archived historical models of the retired custom kernel. Their C#
-             # source correspondence retired with that kernel in Phase 3, so the
-             # models are kept as compile-and-mutation evidence only; nothing in
-             # the gate claims a link to live implementation text.
-             "coq/CustomGovernance.v",
-             "coq/CustomSponsorship.v",
-             "coq/CustomRecovery.v",
-             "coq/CallbackPluginTopology.v",
-             "coq/AuthorizationEvidence.v", "coq/WitnessRuleSemantics.v",
-             "coq/NeoVmCallSubset.v", "coq/AttestationProofBinding.v",
-             "coq/SignerIndependence.v", "coq/PluginLifecycle.v",
-             "coq/WitnessRuleFaultSemantics.v", "coq/SignerDomainSeparation.v",
-             "coq/AbiManifestProjection.v", "coq/NeoVmContinuationSemantics.v",
-             "coq/WitnessRuleRefinement.v",
-             "coq/NativeAuthorityEpoch.v", "coq/NativeIntegerDomain.v", "coq/NativeLifecycle.v", "coq/NativeDispatch.v", "coq/NativeInvocation.v",
-             "coq/NativeSessionPolicy.v",
-             "coq/NativeSessionScope.v",
-             "coq/NativeDailyPolicy.v",
-             "coq/NativeRestrictedPolicy.v", "coq/NativeCompositePhase.v",
-             "tla/SmartAccountSA.tla",
-             "tla/SmartAccountSA.cfg", "smt/sa_core.smt2"}
-# Scope is part of the fail-closed source correspondence record. A module callback
-# is an ordinary Contract.Call whose only bound is the declared system fee of its
-# transaction; no profile enforces a per-callback child budget.
-# "public" and "platform" describe the retired custom kernel. They are kept as
-# metadata so the archived reference-model receipts keep their recorded scope and
-# the lock's runtimeProfiles record stays comparable; no current gate builds or
-# verifies against them. The gate verifies CURRENT_PROFILE ("native-current") only,
-# and formal/refinement/ is not part of this gate.
-RUNTIME_PROFILES = {
-    "public": {"artifactDirectory": "contracts/bin/public", "define": None,
-           "verifierCall": "System.Contract.Call", "verifierChildBudgetEnforced": False},
-    # The PLATFORM kernel's System.Contract.CallWithGasLimit left the core; a
-    # build of that profile would reach a module through an ordinary call.
-    "platform": {"artifactDirectory": "contracts/bin/platform", "define": "PLATFORM",
-                 "verifierCall": "System.Contract.Call", "verifierChildBudgetEnforced": False},
-    "native-current": {"abiVersion": 4, "identityVersion": 4, "implementationVerified": False,
-                  "scope": "authority admission, recovery status, hook order, governed policy admission, counter-bound governance intents, atomic core configuration batches and custody operation authorization, exclusive threshold spending and delayed release; optional SubscriptionValidator billing windows (model only)"},
-    "native": {"artifactDirectory": "explicit native build output", "define": "SMARTACCOUNT_NATIVE",
-               "core": "SmartAccount", "abiVersion": 2, "identityVersion": 1,
-               "verifierCall": "System.Contract.Call", "verifierChildBudgetEnforced": False},
-}
-PUBLIC_MODELS = {"coq/SmartAccountSA.v", "coq/ProxyWitnessScript.v", "coq/MultiSigPolicy.v",
-                 "coq/CustomGovernance.v",
-                 "coq/CustomSponsorship.v",
-                 "coq/CustomRecovery.v",
-                 "tla/SmartAccountSA.tla", "tla/SmartAccountSA.cfg", "smt/sa_core.smt2"}
-MODEL_PROFILES = {name: (["public", "platform"] if name in PUBLIC_MODELS else ["native"])
-                  for name in sorted(ARTIFACTS)}
-MODEL_PROFILES["coq/NativeAdmission.v"] = ["native-current"]
-MODEL_PROFILES["coq/SubscriptionBilling.v"] = ["native-current"]
-# The core checkout is external: no host path is committed or trusted as identity.
-# Hash the full selected Neo source graph, not only SmartAccount partials.
-NATIVE_CORE_REQUIRED_FILES = {
-    "src/Neo/Neo.csproj", "src/Neo/Hardfork.cs", "src/Neo/ProtocolSettings.cs",
-    "src/Neo/SmartContract/ApplicationEngine.cs", "src/Neo/SmartContract/ApplicationEngine.Contract.cs",
-    "src/Neo/SmartContract/ApplicationEngine.Runtime.cs", "src/Neo/SmartContract/Native/NativeContract.cs",
-    *{"src/Neo/SmartContract/Native/" + name for name in (
-        "SmartAccount.cs", "SmartAccountProtocol.cs", "SmartAccountRecords.cs",
-        "SmartAccountInvocationContext.cs",
-        "SmartAccount.Modules.cs", "SmartAccount.Execution.cs",
-        "SmartAccountModulePolicy.cs", "SmartAccountModuleProtocol.cs")},
-}
+SPEC = "protocol/NEO_SmartAccount_Protocol.md"
+PROFILE = "protocol/profile.json"
+PROFILE_DIGEST = "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6"
+MODEL = "coq/SmartAccountWitnessFirst.v"
+JOINT = "coq/SmartAccountPostQuantum.v"
+SESSION = "coq/SmartAccountSessionWire.v"
+SESSION_VECTORS = "tests/fixtures/session-slot-refinement.json"
+SESSION_EXAMPLES = "SessionWireExamples"
 
-# The native kernel is the only reviewed implementation: the custom contracts
-# and their compile script were retired in Phase 3, so the roster below is the
-# native overlay plus the native-profile plugin and proposal inputs it binds.
-NATIVE_KERNEL_SOURCES = {
-    "contracts/native/Neo.csproj",
-    "contracts/native/Runtime/ApplicationEngine.Runtime.cs",
-    *{"contracts/native/SmartAccount/" + name for name in (
-        "NativeContract.cs", "SmartAccount.cs", "SmartAccount.Execution.cs",
-        "SmartAccount.Modules.cs",
-        "SmartAccountInvocationContext.cs", "SmartAccountModulePolicy.cs",
-        "SmartAccountModuleProtocol.cs", "SmartAccountProtocol.cs", "SmartAccountRecords.cs")},
-}
-SOURCE_FILES = {*NATIVE_KERNEL_SOURCES,
-                "contracts/plugins/validators/SubscriptionValidator.cs",
-                "docs/proposals/nep-smartaccount-module-profiles.mediawiki",
-                "docs/proposals/nep-smartaccount-module-interface.mediawiki",
-                "docs/proposals/nep-smartaccount-entry-verifier.mediawiki",
-                "docs/proposals/smartaccount-named-module-interfaces.json",
-                "docs/proposals/smartaccount-module-profile.schema.json",
-                "scripts/sync_native_smartaccount.py",
-                "docs/SA-MODULE-PROTOCOL.md",
-                "contracts/plugins/validators/ValidatorPayload.cs",
-                "contracts/plugins/validators/SignerDomain.cs",
-                "contracts/plugins/validators/MultiSigValidator.cs",
-                "contracts/plugins/hooks/MultiHook.cs",
-                "contracts/plugins/native-profile/NativeAuthority.cs",
-                "contracts/plugins/validators/ValidatorAuthority.cs",
-                "contracts/plugins/validators/NeoWitnessValidator.cs",
-                "contracts/plugins/validators/SessionKeyValidator.cs",
-                "contracts/plugins/validators/ModuleOperation.cs",
-                "contracts/plugins/validators/ValidatorClock.cs",
-                "contracts/plugins/hooks/HookAuthority.cs",
-                "contracts/plugins/hooks/WhitelistHook.cs",
-                "contracts/plugins/hooks/DailyLimitHook.cs",
-                "contracts/plugins/hooks/TokenRestrictedHook.cs",
-                "formal/reference/smartaccount-profile-v2-parameters.json",
-                "formal/reference/smartaccount-profile-v2-vectors.json",
-                "scripts/native_module_profile.py", "scripts/build_native_modules.py",
-                "contracts/plugins/native-profile/profiles.json"}
-SOURCE_FILES.update({"contracts/modules/Shared/ModuleSupport.cs",
-                     "docs/proposals/smartaccount-native-profile-parameters.json"})
-for _module in ("GovernanceModule", "RecoveryModule", "HookOrchestratorModule", "SigningModule", "ThresholdPolicyModule"):
-    for _file in (_module + ".cs", _module + ".csproj", "packages.lock.json"):
-        SOURCE_FILES.add(f"contracts/modules/{_module}/{_file}")
-SOURCE_FILES.update({"Directory.Build.props", "nuget.config", "contracts/neo-platform-packages.json",
-                     "scripts/verify_repo.sh", "scripts/check_neo_platform_packages.mjs",
-                     "formal/verify.py", "formal/verify-in-docker.sh", "formal/Dockerfile",
-                     "docs/proposals/SMARTACCOUNT-NATIVE-MODULE-PROFILES.md",
-                     "docs/proposals/validate-native-smartaccount-profile.py"})
-for _module in ("NeoWitnessValidator", "SessionKeyValidator", "MultiSigValidator", "WhitelistHook", "DailyLimitHook", "TokenRestrictedHook"):
-    SOURCE_FILES.add(f"contracts/plugins/native-profile/{_module}.Native.csproj")
-    SOURCE_FILES.add(f"contracts/plugins/native-profile/packages.{_module}.Native.lock.json")
-
-# The native-side threshold-policy correspondence guards and their bounded
-# config/acceptance model retired on 2026-11-22: threshold policy ownership moved
-# out of the native kernel into the user-space contracts/modules/ThresholdPolicyModule,
-# so the native core no longer declares, stores or executes a threshold, a member
-# set or an approval count. The abstract public/platform MultiSigPolicy.v Coq
-# model below stays as compile-and-mutation evidence; nothing in this gate claims
-# a live native threshold-policy source link anymore.
-COQ_MUTATIONS = {
-    "authorization": ("  authorized s op &&", "  true &&"),
-    "nonce-check": ("\n  Nat.eqb (opSequence op) (cursor s (opChannel op)) &&\n", "\n  true &&\n"),
-    "nonce-increment": ("(S (cursor s (opChannel op))))", "(S (S (cursor s (opChannel op)))))"),
-    "reentrancy": ("  negb (executing s) &&", "  true &&"),
-    "escape-owner": ("base && ownerWitness op", "base"),
-    "rollback": ("  | None => s", "  | None => committed s op"),
-    "operation-shape": ("  operationShapeValid op &&\n  deadlineValid op", "  true &&\n  deadlineValid op"),
-    "reject-all": ("if admissible s op then", "if false then"),
-}
-MULTISIG_COQ_MUTATIONS = {
-    # Each removes one acceptance condition from the policy model. A mutant that
-    # still compiles would mean the theorems never depended on that condition.
-    "multisig-threshold": ("(threshold <=? tally approve ids)",
-                           "(0 <=? tally approve ids)"),
-    "multisig-signature-count": ("Nat.eqb signature_count (length ids)",
-                                 "Nat.eqb signature_count signature_count"),
-    "multisig-uniqueness": ("forallb (fun id => negb (Nat.eqb id 0)) ids && unique ids.",
-                            "forallb (fun id => negb (Nat.eqb id 0)) ids."),
-}
-PROXY_WITNESS_COQ_MUTATIONS = {
-    # Each drops one clause of the transaction-script shape check. A mutant that
-    # still compiles would mean the theorems never depended on that clause.
-    "witness-prefix-check": ("  script_prefix_is_data_pushes s (length s - tl).", "  true."),
-    "witness-account-binding": ("  bytes_eq (firstn 20 (skipn 2 t)) account &&", "  true &&"),
-    "witness-core-binding": ("  bytes_eq (firstn 20 (skipn (27 + length method_push) t)) core &&",
-                             "  true &&"),
-    "witness-flags-range": ("  flags_in_range (at_ t 24) &&", "  true &&"),
-    "witness-method-arity": ("  bytes_eq (firstn 2 (skipn 22 t)) PUSH2_PACK &&", "  true &&"),
-    "witness-entrypoint-allowlist": (
-        "  || script_is_single_execute_call s account core METHOD_EXECUTE_USER_OPS.",
-        "  || script_is_single_execute_call s account core METHOD_EXECUTE_USER_OPS\n"
-        "  || script_is_single_execute_call s account core METHOD_EXECUTE_SPONSORED_USER_OP."),
-    "witness-syscall-tail": ("  bytes_eq (firstn 5 (skipn (47 + length method_push) t)) SYSCALL_CONTRACT_CALL.",
-                             "  true."),
-    "witness-unknown-opcode": ("  else if op =? 219 then 2                            (* CONVERT <type> *)\n  else 0.",
-                               "  else if op =? 219 then 2                            (* CONVERT <type> *)\n  else 1."),
-}
-CALLBACK_PLUGIN_COQ_MUTATIONS = {
-    # These mutations remove a concrete correspondence condition from the
-    # callback/scope/cleanup definitions.  A mutant that still compiles would
-    # mean the closed theorem roster did not depend on that condition.
-    "callback-target-binding": ("Nat.eqb t (target op)", "true"),
-    "callback-signature-binding": ("Nat.eqb s (signature op)", "true"),
-    "callback-post-order": (
-        "&& target_ok && hook_post_ok && verifier_post_ok\n  then [Validate; PreHook; TargetCall; PostHook; VerifierPost; Emit]",
-        "&& target_ok && true\n  then [Validate; PreHook; TargetCall; PostHook; VerifierPost; Emit]"),
-    "verifier-post-order": (
-        "&& target_ok && hook_post_ok && verifier_post_ok\n  then [Validate; PreHook; TargetCall; PostHook; VerifierPost; Emit]",
-        "&& target_ok && hook_post_ok && true\n  then [Validate; PreHook; TargetCall; PostHook; VerifierPost; Emit]"),
-    "scope-entry-binding": ("CalledByEntry => Nat.eqb entry target", "CalledByEntry => true"),
-    "cleanup-fail-closed": ("if cleanup_ok\n  then", "if true\n  then"),
-    "composite-cleanup-all-children": (
-        "Nat.eqb (length children) (length results) &&\n  forallb (fun result => result) results",
-        "true"),
-    "composite-root-clear": (
-        "then mkCompositeState (composite_pointer new) 0\n         (clear_child_storage",
-        "then mkCompositeState (composite_pointer new) 1\n         (clear_child_storage"),
-    "composite-failure-rollback": (
-        "if children_cleanup_ok (composite_children old) child_results\n  then mkCompositeState (composite_pointer new) 0\n         (clear_child_storage (composite_children old))\n  else old.",
-        "if children_cleanup_ok (composite_children old) child_results\n  then mkCompositeState (composite_pointer new) 0\n         (clear_child_storage (composite_children old))\n  else mkCompositeState (composite_pointer new) 0\n         (clear_child_storage (composite_children old))."),
-    "leaf-mutation-invalidates-root-intent": (
-        "mkRootConfigIntent false (S (child_state_version intent))",
-        "mkRootConfigIntent true (S (child_state_version intent))"),
-    "dependency-replacement-skips-cleanup": (
-        "if children_cleanup_ok (removed_children old new) cleanup_results\n  then new\n  else old.",
-        "if true\n  then new\n  else old."),
-    "dependency-replacement-publishes-on-failure": (
-        "if children_cleanup_ok (removed_children old new) cleanup_results\n  then new\n  else old.",
-        "if children_cleanup_ok (removed_children old new) cleanup_results\n  then new\n  else new."),
-    "topology-all-children-leaf": (
-        "forallb (fun child => negb (composite child)) children.",
-        "true."),
-    "callback-absent-hook-result": (
-        "(if hook then pre_ok else true)", "pre_ok"),
-    "callback-absent-hook-post-result": (
-        "(if hook then hook_post_ok else true)", "hook_post_ok"),
-    "callback-absent-verifier-result": (
-        "(if verifier then verifier_post_ok else true)", "verifier_post_ok"),
-    "callback-installed-hook-result": (
-        "(if hook then pre_ok else true)", "true"),
-    "callback-installed-hook-post-result": (
-        "(if hook then hook_post_ok else true)", "true"),
-    "callback-installed-verifier-result": (
-        "(if verifier then verifier_post_ok else true)", "true"),
-}
-CUSTOM_GOVERNANCE_COQ_MUTATIONS = {
-    # These mutations remove one source-candidate owner-rotation invariant.
-    # The model is a bounded state machine: registrar identity, witnesses,
-    # time, binding and escrow state are explicit abstract inputs; storage and
-    # C# to NEF/NeoVM refinement remain outside this proof.
-    "proposal-registrar-binding": (
-        "if registrar_is_current state caller && valid_owner new_owner &&\n     pending_is_empty",
-        "if true && valid_owner new_owner &&\n     pending_is_empty"),
-    "proposal-no-duplicate-pending": (
-        "     pending_is_empty state && negb (Nat.eqb new_owner (platform_owner state)) &&\n     negb (escape_active",
-        "     true && negb (Nat.eqb new_owner (platform_owner state)) &&\n     negb (escape_active"),
-    "proposal-no-escape": (
-        "     negb (escape_active state) && negb (escrow_active state)\n  then Some",
-        "     true && negb (escrow_active state)\n  then Some"),
-    "proposal-no-escrow": (
-        "     negb (escape_active state) && negb (escrow_active state)\n  then Some",
-        "     negb (escape_active state) && true\n  then Some"),
-    "confirmation-delay": (
-        "Z.leb (pending_at state + min_upgrade_delay) now && new_owner_witness &&",
-        "true && new_owner_witness &&"),
-    "confirmation-witness": (
-        "&& new_owner_witness &&\n  valid_owner pending &&",
-        "&& true &&\n  valid_owner pending &&"),
-    "confirmation-registrar-binding": (
-        "registrar_is_current state caller &&\n  Z.leb",
-        "true &&\n  Z.leb"),
-    "cancellation-authorization": (
-        "if registrar_is_current state caller || owner_is_current state caller owner_witness\n  then",
-        "if true\n  then"),
-    "boundary-clears-pending": (
-        "Definition clear_pending_on_boundary (state : GovernanceState) : GovernanceState :=\n  mkGovernanceState\n    (registrar state) (platform_owner state) None 0\n    (escape_active state)",
-        "Definition clear_pending_on_boundary (state : GovernanceState) : GovernanceState :=\n  mkGovernanceState\n    (registrar state) (platform_owner state) (pending_owner state) (pending_at state)\n    (escape_active state)"),
-    "confirmation-retains-pending": (
-        "(registrar state) new_owner None 0\n        (escape_active state)",
-        "(registrar state) new_owner (Some new_owner) 0\n        (escape_active state)"),
-    "proposal-failure-commits": (
-        "| None => state\n  end.\n\nDefinition apply_confirmation",
-        "| None => clear_pending_on_boundary state\n  end.\n\nDefinition apply_confirmation"),
-    "owner-witness-requires-caller-identity": (
-        "witness && (0 <? platform_owner state)%nat.",
-        "witness && (0 <? platform_owner state)%nat && Nat.eqb caller (platform_owner state)."),
-    "owner-witness-bypass": (
-        "witness && (0 <? platform_owner state)%nat.",
-        "true && (0 <? platform_owner state)%nat."),
-    "governance-delay-unit": (
-        "Definition min_upgrade_delay : Z := 604800000.",
-        "Definition min_upgrade_delay : Z := 7."),
-}
-CUSTOM_SPONSORSHIP_COQ_MUTATIONS = {
-    "sponsorship-resets-same-transaction-spend": (
-        "then ledger_spent before else 0.", "then 0 else 0."),
-    "sponsorship-retains-old-transaction-spend": (
-        "then ledger_spent before else 0.", "then ledger_spent before else ledger_spent before."),
-    "sponsorship-ignores-remaining-fee": (
-        "else Z.min requested (Z.max (cost - spent) 0).", "else requested."),
-    "sponsorship-overpays-request": (
-        "else Z.min requested (Z.max (cost - spent) 0).", "else Z.max (cost - spent) 0."),
-    "sponsorship-does-not-reserve": (
-        "then Some (mkLedger tx (spent + amount))", "then Some (mkLedger tx spent)"),
-    "sponsorship-zero-charge-accepted": (
-        "Z.leb 0 spent && Z.ltb 0 amount", "Z.leb 0 spent && true"),
-    "sponsorship-failed-reservation-commits": (
-        "Some next => next | None => before end.", "Some next => next | None => mkLedger tx 0 end."),
-    "sponsorship-failed-settlement-retains-reservation": (
-        "if settlement_ok then reserved else before.", "if settlement_ok then reserved else reserved."),
-    "sponsorship-quote-disabled": (
-        "if Z.eqb cost 0 then requested", "if Z.eqb cost 0 then 0"),
-    "sponsorship-list-skips-first-reservation": (
-        "Some next => reserve_many tx cost rest next", "Some next => reserve_many tx cost rest before"),
-}
-CUSTOM_RECOVERY_COQ_MUTATIONS = {
-    "recovery-trusts-old-plugin": (
-        "if mature && owner_witness && negb locked && negb escrow",
-        "if mature && owner_witness && negb locked && negb escrow && old_plugin_ok"),
-    "recovery-bypasses-maturity": (
-        "if mature && owner_witness && negb locked", "if true && owner_witness && negb locked"),
-    "recovery-bypasses-owner": (
-        "if mature && owner_witness && negb locked", "if mature && true && negb locked"),
-    "recovery-bypasses-lock": (
-        "owner_witness && negb locked && negb escrow", "owner_witness && true && negb escrow"),
-    "recovery-bypasses-escrow": (
-        "owner_witness && negb locked && negb escrow", "owner_witness && negb locked && true"),
-    "recovery-retains-verifier": ("true false false false false.", "true true false false false."),
-    "recovery-retains-hook": ("true false false false false.", "true false true false false."),
-    "recovery-retains-intents": ("true false false false false.", "true false false true false."),
-    "recovery-retains-contexts": ("true false false false false.", "true false false false true."),
-    "recovery-does-not-set-latch": ("true false false false false.", "false false false false false."),
-    "recovery-resets-nonce": (
-        "mkRecoveryState (account_identity before) (retained_nonce before)\n    true", "mkRecoveryState (account_identity before) 0\n    true"),
-    "recovery-changes-identity": (
-        "mkRecoveryState (account_identity before) (retained_nonce before)\n    true", "mkRecoveryState 0 (retained_nonce before)\n    true"),
-    "recovery-failure-detaches": ("Some next => next | None => before end.", "Some next => next | None => detached before end."),
-    "recovery-reopens-plugin-installation": (
-        "if owner_only before && (verifier || hook) then None", "if false then None"),
-    "recovery-configuration-clears-latch": (
-        "(owner_only before) verifier hook (pending_intents before)", "false verifier hook (pending_intents before)"),
-    "recovery-allows-latched-repeat": (
-        "&& negb escrow && negb (owner_only before)", "&& negb escrow && true"),
-}
-AUTHORIZATION_EVIDENCE_COQ_MUTATIONS = {
-    # These mutations remove one binding or replay condition from the
-    # protocol-level evidence gate. They do not claim to mutate a primitive
-    # cryptographic implementation; the primitive result is an explicit input
-    # to the model and remains outside its proof boundary.
-    "evidence-validity": (
-        "evidence_valid evidence &&",
-        "true &&"),
-    "evidence-account-binding": (
-        "Nat.eqb (evidence_account evidence) (claim_account claim) &&",
-        "true &&"),
-    "evidence-target-binding": (
-        "Nat.eqb (evidence_target evidence) (claim_target claim) &&",
-        "true &&"),
-    "evidence-nonce-binding": (
-        "Nat.eqb (evidence_nonce evidence) (claim_nonce claim) &&",
-        "true &&"),
-    "evidence-provider-binding": (
-        "Nat.eqb (evidence_provider evidence) (claim_provider claim)",
-        "true"),
-    "evidence-nullifier-nonzero": (
-        "negb (Nat.eqb (evidence_nullifier evidence) 0)",
-        "true"),
-    "evidence-replay-freshness": (
-        "evidence_preconditions claim evidence && nullifier_fresh used evidence",
-        "evidence_preconditions claim evidence && true"),
-}
-WITNESS_RULE_COQ_MUTATIONS = {
-    # These mutations remove one protocol-semantic condition.  The model is
-    # still deliberately bounded and does not claim to refine ApplicationEngine.
-    "witness-first-match-action": (
-        "then rule_allow rule\n      else eval_rules ctx rest",
-        "then true\n      else eval_rules ctx rest"),
-    "witness-default-deny": (
-        "| [] => false\n  | rule :: rest =>",
-        "| [] => true\n  | rule :: rest =>"),
-    "witness-called-by-entry-depth": (
-        "Nat.leb (call_depth ctx) 1",
-        "Nat.eqb (call_depth ctx) 0"),
-    "witness-condition-nonempty": (
-        "(0 <? length expressions) &&\n      (length expressions <=? 16)",
-        "true &&\n      (length expressions <=? 16)"),
-    "witness-condition-child-limit": (
-        "(length expressions <=? 16) &&\n      forallb",
-        "true &&\n      forallb"),
-    "witness-condition-depth-guard": (
-        "| CBoolean _ | CScriptHash _ | CGroup _ | CCalledByEntry\n"
-        "  | CCalledByContract _ | CCalledByGroup _ => (1 <=? depth)",
-        "| CBoolean _ | CScriptHash _ | CGroup _ | CCalledByEntry\n"
-        "  | CCalledByContract _ | CCalledByGroup _ => true"),
-}
-NEO_VM_CALL_SUBSET_COQ_MUTATIONS = {
-    # The bounded execution-shape examples must fail if any one of their
-    # protocol-relevant acceptance conditions is removed.
-    "neo-vm-safe-prefix": (
-        "forallb pure_push (firstn split program) &&",
-        "true &&"),
-    "neo-vm-exact-tail": (
-        "exact_call_return (skipn split program).",
-        "true."),
-    "neo-vm-tail-boundary": (
-        "let split := length program - 2 in",
-        "let split := length program - 1 in"),
-}
-ATTESTATION_PROOF_COQ_MUTATIONS = {
-    # The primitive proof/attestation result is an explicit oracle. These
-    # mutations verify that the protocol envelope still depends on every
-    # binding and replay condition that it can enforce locally.
-    "proof-validity": (
-        "  proof_valid proof &&",
-        "  true &&"),
-    "proof-account-binding": (
-        "  Nat.eqb (proof_account proof) (claim_account claim) &&",
-        "  true &&"),
-    "proof-target-binding": (
-        "  Nat.eqb (proof_target proof) (claim_target claim) &&",
-        "  true &&"),
-    "proof-nonce-binding": (
-        "  Nat.eqb (proof_nonce proof) (claim_nonce claim) &&",
-        "  true &&"),
-    "proof-issuer-binding": (
-        "  Nat.eqb (proof_issuer proof) (claim_issuer claim) &&",
-        "  true &&"),
-    "proof-measurement-binding": (
-        "  Nat.eqb (proof_measurement proof) (claim_measurement claim).",
-        "  true."),
-    "proof-nullifier-nonzero": (
-        "  negb (Nat.eqb (proof_nullifier proof) 0) &&",
-        "  true &&"),
-    "proof-replay-freshness": (
-        "  nullifier_fresh used proof.",
-        "  true."),
-}
-SIGNER_INDEPENDENCE_COQ_MUTATIONS = {
-    "signer-domain-uniqueness": (
-        "unique (map signer_domain signers)",
-        "unique (map signer_secret signers)"),
-}
-PLUGIN_LIFECYCLE_COQ_MUTATIONS = {
-    "plugin-admission": (
-        "Definition admitted (plugin : Plugin) : bool := lifecycle_abi plugin.",
-        "Definition admitted (plugin : Plugin) : bool := false."),
-}
-WITNESS_RULE_FAULT_COQ_MUTATIONS = {
-    "witness-group-permission": (
-        "if fault_read_states ctx\n  then EValue (member_nat group (fault_current_groups ctx))\n  else EFault.",
-        "if fault_read_states ctx\n  then EValue (member_nat group (fault_current_groups ctx))\n  else EValue false."),
-    "witness-caller-group-permission": (
-        "if fault_read_states ctx\n  then EValue (member_nat group (fault_calling_groups ctx))\n  else EFault.",
-        "if fault_read_states ctx\n  then EValue (member_nat group (fault_calling_groups ctx))\n  else EValue false."),
-    "witness-negation-fault": (
-        "| EFault => EFault\n          end\n      | FAnd expressions",
-        "| EFault => EValue false\n          end\n      | FAnd expressions"),
-    "witness-and-short-circuit": (
-        "| EValue false => EValue false\n          | EValue true => eval_fault_and fuel' ctx rest",
-        "| EValue false => EValue true\n          | EValue true => eval_fault_and fuel' ctx rest"),
-    "witness-or-short-circuit": (
-        "| EValue true => EValue true\n          | EValue false => eval_fault_or fuel' ctx rest",
-        "| EValue true => EValue false\n          | EValue false => eval_fault_or fuel' ctx rest"),
-    "witness-rule-fault": (
-        "| EFault => EFault\n          | EValue true => EValue (fault_rule_allow rule)\n          | EValue false => eval_fault_rules fuel' ctx rest",
-        "| EFault => eval_fault_rules fuel' ctx rest\n          | EValue true => EValue (fault_rule_allow rule)\n          | EValue false => eval_fault_rules fuel' ctx rest"),
-}
-SIGNER_DOMAIN_SEPARATION_COQ_MUTATIONS = {
-    "signer-domain-binding": (
-        "Nat.eqb (domain_scheme (signature_domain actual))\n"
-        "    (domain_scheme (signature_domain expected)) &&",
-        "true &&"),
-}
-ABI_MANIFEST_PROJECTION_COQ_MUTATIONS = {'abi-requires-initializer': ('Nat.eqb (length manifest) (S (length source)).',
-                              'Nat.eqb (length manifest) (length source).'),
- 'abi-requires-unique-dispatch-keys': ('unique_keys (map dispatch_key_manifest manifest) &&', 'true &&'),
- 'abi-requires-every-manifest-method': ('manifest_methods_match source manifest &&', 'true &&'),
- 'abi-requires-safe-flag-equality': ('Bool.eqb (manifest_safe manifest) (source_safe source).', 'true.'),
- 'abi-requires-ordered-parameter-types': ('parameter_types_eqb (manifest_parameter_types manifest)\n'
-                                          '    (source_parameter_types source) &&',
-                                          'true &&'),
- 'abi-requires-parameter-order': ('parameter_types_eqb (manifest_parameter_types manifest)\n'
-                                  '    (source_parameter_types source) &&',
-                                  'forallb (fun parameter => existsb (Nat.eqb parameter) '
-                                  '(source_parameter_types source))\n'
-                                  '    (manifest_parameter_types manifest) &&'),
- 'abi-requires-consistent-arities': ('source_descriptor_valid source &&\n'
-                                     '  manifest_descriptor_valid manifest &&',
-                                     'true &&\n  true &&'),
- 'abi-requires-empty-initializer-parameters': ('parameter_types_eqb (manifest_parameter_types method) '
-                                               '[] &&',
-                                               'true &&')}
-# A module callback is an ordinary call frame, so only the continuation and
-# rollback obligations remain; the child/ancestor budget mutations left with the
-# per-callback budgets they mutated.
-NEO_VM_CONTINUATION_COQ_MUTATIONS = {'neo-vm-loadscript-continuation': ('          push_continuation state target\n'
-                                    '      | IRet',
-                                    '          mkVmState target (vm_stack state) (vm_continuations '
-                                    'state)\n'
-                                    '            (vm_storage state) Running\n'
-                                    '      | IRet'),
- 'neo-vm-callt-return-address': ('(S (vm_pc state) :: vm_continuations state)',
-                                 '(vm_pc state) :: vm_continuations state'),
- 'neo-vm-rollback-storage': ('(vm_storage initial) Faulted',
-                             '(vm_storage final) Faulted'),
- 'neo-vm-ret-keeps-continuation': ('| continuation :: rest =>\n'
-                                   '              mkVmState continuation (vm_stack state) rest '
-                                   '(vm_storage state) Running',
-                                   '| continuation :: rest =>\n'
-                                   '              mkVmState continuation (vm_stack state) '
-                                   '(continuation :: rest) (vm_storage state) Running')}
-WITNESS_RULE_REFINEMENT_COQ_MUTATIONS = {
-    # These mutations remove one correspondence condition from the executable
-    # fault-aware evaluator.  The refinement theorem must fail closed rather
-    # than silently proving the Boolean model for a changed evaluator.
-    "witness-refinement-readstates": (
-        "if read_states ctx\n  then EValue (member_nat group (current_groups ctx))\n  else EFault.",
-        "if read_states ctx\n  then EValue (member_nat group (current_groups ctx))\n  else EValue false."),
-    "witness-refinement-not-fault": (
-        "| EFault => EFault\n          end\n      | CAnd expressions",
-        "| EFault => EValue false\n          end\n      | CAnd expressions"),
-    "witness-refinement-and-short-circuit": (
-        "| EValue false => EValue false\n          | EValue true => eval_fault_and fuel' ctx rest",
-        "| EValue false => EValue true\n          | EValue true => eval_fault_and fuel' ctx rest"),
-    "witness-refinement-or-short-circuit": (
-        "| EValue true => EValue true\n          | EValue false => eval_fault_or fuel' ctx rest",
-        "| EValue true => EValue false\n          | EValue false => eval_fault_or fuel' ctx rest"),
-    "witness-refinement-rule-action": (
-        "| EValue true => EValue (rule_allow rule)\n          | EValue false => eval_fault_rules fuel' ctx rest",
-        "| EValue true => EValue true\n          | EValue false => eval_fault_rules fuel' ctx rest"),
-    "witness-parser-width": (
-        "(length expressions <=? 16) &&\n      forallb (parser_condition_admissible",
-        "(length expressions <=? 17) &&\n      forallb (parser_condition_admissible"),
-    "witness-parser-nonempty": (
-        "(0 <? length expressions) &&\n      (length expressions <=? 16)",
-        "true &&\n      (length expressions <=? 16)"),
-    "witness-parser-depth": (
-        "| CCalledByContract _ | CCalledByGroup _ => (1 <=? depth)",
-        "| CCalledByContract _ | CCalledByGroup _ => true"),
-    "witness-parser-rule-depth": (
-        "forallb (fun rule => parser_condition_admissible 3 (rule_condition rule)) rules.",
-        "forallb (fun rule => parser_condition_admissible 4 (rule_condition rule)) rules."),
-    "witness-fuel-bound": (
-        "| S predecessor => S (16 + uniform_condition_fuel predecessor)",
-        "| S predecessor => S predecessor"),
-}
-NATIVE_INTEGER_DOMAIN_COQ_MUTATIONS = {
-    "native-integer-upper-bound": ("Definition nonce_limit : Z := 2 ^ 255.",
-                                   "Definition nonce_limit : Z := 2 ^ 256."),
-    "native-channel-width": ("Definition channel_limit : Z := 2 ^ 191.",
-                             "Definition channel_limit : Z := 2 ^ 192."),
-    "native-nonce-consumption": ("then Some (cursor + 1)", "then Some (cursor + 2)"),
-    "native-nonce-exhaustion": ("if Z.eqb cursor sequence_limit then None",
-                                "if Z.eqb cursor sequence_limit then Some 0"),
-    "native-batch-shadow-update": (
-        "verify_nonce_batch (update_cursor cursors (channel nonce) next) rest",
-        "verify_nonce_batch cursors rest"),
-    "native-batch-cross-channel": (
-        "if Z.eqb query changed then value else cursors query",
-        "if Z.eqb query changed then value else value"),
-    "native-batch-failure-acceptance": (
-        "| None => None\n      end\n  end.",
-        "| None => Some cursors\n      end\n  end."),
-}
-NATIVE_LIFECYCLE_COQ_MUTATIONS = {'native-config-root-postcheck': ('Z.eqb r root_pin && Z.eqb c child_pin', 'true && Z.eqb c child_pin'),
- 'native-config-child-postcheck': ('Z.eqb r root_pin && Z.eqb c child_pin', 'Z.eqb r root_pin && true'),
- 'native-config-missing-binding': ('| _, _ => false\n  end.', '| _, _ => true\n  end.'),
- 'native-config-fault-rollback': ('then (true, staged) else (false, before).',
-                                  'then (true, staged) else (false, staged).'),
- 'native-config-success-commit': ('then (true, staged) else (false, before).',
-                                  'then (true, before) else (false, before).'),
- 'native-lifecycle-frozen-config': ('active s && negb (pending_recovery s)',
-                                    'true && negb (pending_recovery s)'),
- 'native-lifecycle-recovery-config': ('active s && negb (pending_recovery s)', 'active s && true'),
- 'native-lifecycle-joint-unfreeze': ('(negb (has_recovery s) || recovery)', 'true'),
- 'native-lifecycle-cancel-boundary': ('(custody && (now <? maturity))',
-                                      '(custody && (now <=? maturity))'),
- 'native-lifecycle-clear-recovery': ('                  false false false false)',
-                                     '                  false false false (pending_recovery s))'),
- 'native-lifecycle-epoch-increment': ('(epoch s + 1)', '(epoch s + 2)'),
- 'native-lifecycle-epoch-overflow': ('if (0 <=? epoch s) && (epoch s <? epoch_limit - 1) then',
-                                     'if (0 <=? epoch s) && (epoch s <=? epoch_limit - 1) then'),
- 'native-authority-registered-proxy': ['fun address => negb (registered_proxy address) &&',
-                                       'fun address => true &&'],
- 'native-authority-new-recipient-consent': ['(authority_member prior address || witnessed address)',
-                                            '(authority_member prior address || true)'],
- 'native-authority-retained-consent': ['(authority_member prior address || witnessed address)',
-                                       '(false || witnessed address)'],
- 'native-authority-zero-exemption': ['filter (fun address => negb (Z.eqb address 0)) (authority_slots '
-                                     's).',
-                                     'filter (fun address => true) (authority_slots s).'],
- 'native-authority-pending-projection': ['optional_authority (pending_rotation_authority s);\n'
-                                         '   optional_authority (pending_custody_authority s)',
-                                         '0;\n   0']}
-NATIVE_DISPATCH_COQ_MUTATIONS = {
-    "native-dispatch-missing-activation": ("| None => false end.", "| None => true end."),
-    "native-dispatch-future-height": ("Some boundary => (boundary <=? height)", "Some boundary => true"),
-    "native-dispatch-ledger-height": ("| None => ledger end.", "| None => 0 end."),
-    "native-dispatch-caller-identity": ("native && same_caller && read_states && allow_call", "native && true && read_states && allow_call"),
-    "native-dispatch-read-permission": ("native && same_caller && read_states && allow_call", "native && same_caller && true && allow_call"),
-    "native-dispatch-fee-attribution": ("if caller_white then 0 else fee", "if child_white then 0 else fee"),
-    "native-dispatch-return-policy": ("else fee, child_white", "else fee, caller_white"),
-}
-NATIVE_INVOCATION_COQ_MUTATIONS = {
-    "module-service-identity": ("(configured =? expected) && context.", "true && context."),
-    "module-phase-grant": ("(configured =? expected) && context.", "(configured =? expected) && true."),
-    "service-witness-gate": ("if active then negb service &&", "if true then negb service &&"),
-    "service-witness-identity": ("if active then negb service &&", "if active then true &&"),
-    "service-proxy-frame": ("if registered_proxy then target_frame && legacy else legacy", "if registered_proxy then legacy else legacy"),
-    "service-proxy-legacy": ("if registered_proxy then target_frame && legacy else legacy", "if registered_proxy then target_frame else legacy"),
-    "service-unregistered-legacy": ("if registered_proxy then target_frame && legacy else legacy", "if registered_proxy then target_frame && legacy else true"),
-    "invocation-account": ("(a =? account g) &&", "true &&"),
-    "invocation-phase": ("(p =? phase g) &&", "true &&"),
-    "invocation-frame": ("(current =? frame g)", "true"),
-    "invocation-parent": ("(parent =? frame g)", "true"),
-    "invocation-target-kind": ("(k <? 2) &&", "true &&"),
-    "invocation-fault-reset": ("Definition on_fault (_ : option Grant) : option Grant := None.", "Definition on_fault (active : option Grant) : option Grant := active."),
-    "invocation-config-delegation": ("Definition may_delegate (p : nat) : bool := p <? 3.", "Definition may_delegate (p : nat) : bool := p <? 4."),
-    "invocation-witness-substitution": ("grant && original_witness.", "grant || original_witness."),
-    "invocation-role-phase-admission": (
-        "  valid_phase k p && trigger_allowed trigger p &&", "  true && trigger_allowed trigger p &&"),
-    "invocation-trigger-admission": (
-        "  valid_phase k p && trigger_allowed trigger p &&", "  valid_phase k p && true &&"),
-    "invocation-verifier-preexecute": (
-        "if k =? 0 then (p =? 0) || (p =? 2)", "if k =? 0 then (p =? 0) || (p =? 1) || (p =? 2)"),
-    "invocation-hook-validation": (
-        "else if k =? 1 then (p =? 1) || (p =? 2)", "else if k =? 1 then (p =? 0) || (p =? 1) || (p =? 2)"),
-    "invocation-unknown-phase": (
-        "if k =? 0 then (p =? 0) || (p =? 2)", "if k =? 0 then (p =? 5) || (p =? 0) || (p =? 2)"),
-    "invocation-verification-mutable-phase": (
-        "| Verification => p =? 0", "| Verification => true"),
-    "invocation-other-trigger": (
-        "| OtherTrigger => false", "| OtherTrigger => true"),
-}
-NATIVE_SESSION_COQ_MUTATIONS = {
-    "session-rotation-reset-spent": ("then Some (Policy true (consumed s) (Some now))", "then Some (Policy true 0 (Some now))"),
-    "session-rotation-timestamp": ("then Some (Policy true (consumed s) (Some now))", "then Some (Policy true (consumed s) (rotated_at s))"),
-    "session-rotation-cooldown": ("timestamp + cooldown <=? now end.", "true end."),
-    "session-revocation-key": ("Policy false 0 (rotated_at s).", "Policy (has_session s) 0 (rotated_at s)."),
-    "session-revocation-spent": ("Policy false 0 (rotated_at s).", "Policy false (consumed s) (rotated_at s)."),
-    "session-revocation-cooldown": ("Policy false 0 (rotated_at s).", "Policy false 0 None."),
-    "session-cleanup-cooldown": ("Definition cleanup_policy (_ : SessionPolicy) : SessionPolicy :=\n  Policy false 0 None.", "Definition cleanup_policy (s : SessionPolicy) : SessionPolicy :=\n  Policy false 0 (rotated_at s)."),
-    "session-verification-clock": ("if verification then ledger else Some persisting.", "if verification then Some persisting else Some persisting."),
-    "session-application-clock": ("if verification then ledger else Some persisting.", "if verification then ledger else ledger."),
-    "session-context": ("context && signature", "true && signature"),
-    "session-signature": ("context && signature", "context && true"),
-    "session-scope": ("&& scope && live", "&& true && live"),
-    "session-expiry": ("&& live && shape", "&& true && shape"),
-    "session-shape": ("&& shape && (spent", "&& true && (spent"),
-    "session-cap": ("(spent + amount <=? cap).", "true."),
-    "session-zero-cap-bypass": ("(spent + amount <=? cap).", "((amount =? 0) || (spent + amount <=? cap))."),
-    "session-target-result": ("cap && target_success", "cap && true"),
-    "session-fault-rollback": ("else (false, spent).", "else (false, S spent)."),
-    "session-exact-debit": ("then (true, spent + amount)", "then (true, S (spent + amount))"),
-}
-NATIVE_SESSION_SCOPE_COQ_MUTATIONS = {
-    "scope-target": ("target_match && (wildcard || method_match).", "true && (wildcard || method_match)."),
-    "scope-wildcard": ("(wildcard || method_match).", "method_match."),
-    "scope-exact-method": ("(wildcard || method_match).", "(wildcard || true)."),
-    "scope-cap-configuration": ("(cap =? 0) || transfer_method.", "true."),
-    "scope-context": ("ctx && sig && live && method_scope target_match", "true && sig && live && method_scope target_match"),
-    "scope-signature": ("ctx && sig && live && method_scope target_match", "ctx && true && live && method_scope target_match"),
-    "scope-expiry": ("ctx && sig && live && method_scope target_match", "ctx && sig && true && method_scope target_match"),
-    "scope-zero-cap-shape": ("if cap =? 0 then true else shape", "if cap =? 0 then shape else shape"),
-    "scope-capped-shape": ("then true else shape &&", "then true else true &&"),
-    "scope-capped-budget": ("shape && (spent + amount <=? cap)", "shape && true"),
-    "scope-uncapped-false": ("((cap =? 0) || true_result)", "true_result"),
-    "scope-uncapped-debit": ("then spent else spent + amount", "then spent + amount else spent + amount"),
-    "scope-target-fault": ("authorized && halted &&", "authorized && true &&"),
-    "scope-capped-false": ("((cap =? 0) || true_result)", "true"),
-    "scope-revoked-key": ("| None => false", "| None => true"),
-    "scope-replaced-key": ("(key =? signing_key) && valid_signature", "true && valid_signature"),
-    "scope-nonce-replay": ("&& nonce_current && unexpired", "&& true && unexpired"),
-    "scope-expired-signature": ("&& nonce_current && unexpired", "&& nonce_current && true"),
-}
-NATIVE_DAILY_COQ_MUTATIONS = {
-    "daily-moving-anchor": ("then timestamp else now end.", "then now else now end."),
-    "daily-expiry-boundary": ("now <? timestamp + window_ms.", "now <=? timestamp + window_ms."),
-    "daily-retains-expired-spend": ("then used w else 0 end.", "then used w else used w end."),
-    "daily-cap-removed": ("if current_spent w now + delta <=? cap", "if true"),
-    "daily-false-result-bypass": ("Definition observed_outflow (_result : bool) (before after : nat) : nat := before - after.", "Definition observed_outflow (result : bool) (before after : nat) : nat := if result then before - after else 0."),
-    "daily-reversed-delta": ("Definition observed_outflow (_result : bool) (before after : nat) : nat := before - after.", "Definition observed_outflow (_result : bool) (before after : nat) : nat := after - before."),
-    "daily-expired-record-retained": ("now - window_ms <=? timestamp.", "true."),
-    "daily-history-cap-removed": ("&& (count <? 50).", "&& true."),
-    "daily-scan-ignores-amount": ("then (payment_amount r + fst tail, S (snd tail)) else tail", "then (fst tail, S (snd tail)) else tail"),
-    "daily-scan-ignores-count": ("then (payment_amount r + fst tail, S (snd tail)) else tail", "then (payment_amount r + fst tail, snd tail) else tail"),
-    "daily-prune-live-records": ("filter (fun r => rolling_live (payment_time r) now) rows.", "filter (fun r => false) rows."),
-    "daily-negative-balance-coercion": ("if Z.geb value 0 then Some (Z.to_nat value) else None", "if true then Some (Z.to_nat value) else None"),
-    "daily-noninteger-balance-coercion": ("| OtherBalanceType => None", "| OtherBalanceType => Some 0"),
-    "daily-query-fault-coercion": ("| BalanceQueryFault => None", "| BalanceQueryFault => Some 0"),
-    "daily-invalid-delta-fallback": ("| _, _ => None\n  end.", "| _, _ => Some 0\n  end."),
-}
-NATIVE_RESTRICTED_COQ_MUTATIONS = {
-    "restricted-missing-snapshot": ("match snapshot with\n  | None => false", "match snapshot with\n  | None => true"),
-    "restricted-invalid-query": ("match reply with\n    | None => false", "match reply with\n    | None => true"),
-    "restricted-outflow": ("| Some after => before <=? after", "| Some after => true"),
-    "restricted-direct-target": ("context && negb direct_restricted && queries_valid.", "context && true && queries_valid."),
-    "restricted-ignore-later-token": ("check && all_restrictions rest end.", "check end."),
-    "restricted-false-result-bypass": ("context && all_restrictions checks.", "context && (negb target_result || all_restrictions checks)."),
-    "restricted-removal-snapshot": ("(without_token token (snapshots s)).", "(snapshots s)."),
-    "restricted-cleanup-snapshot": ("RestrictionState := State [] [].", "RestrictionState := State [] (snapshots s)."),
-}
-NATIVE_COMPOSITE_PHASE_MUTATIONS = {'composite-validation-grant': ('grant && validation_phase phase &&', 'true && validation_phase phase &&'),
- 'composite-validation-phase': ('ValidationPhase => true | _ => false',
-                                'ValidationPhase | PostPhase => true | _ => false'),
- 'composite-signature-count': ('Nat.eqb count (length ids) &&', 'true &&'),
- 'composite-insufficient-support': ('(threshold <=? length (selection ids reply)).', 'true.'),
- 'composite-receipt-truncates-approvals': ('(selection active reply) op trigger current_policy)',
-                                          '(firstn threshold (selection active reply)) op trigger current_policy)'),
- 'composite-selection-reverses-roster': ('  filter (fun id => reply_approved (reply id)) ids.',
-                                         '  filter (fun id => reply_approved (reply id)) (rev ids).'),
- 'composite-nonboolean-vote': ('TrueReply => true | _ => false',
-                               'TrueReply | NonBooleanReply => true | _ => false'),
- 'composite-max-children': ('(length ids <=? 3)', '(length ids <=? 4)'),
- 'composite-max-threshold': ('(threshold <=? 2)', '(threshold <=? 3)'),
- 'composite-max-domains': ('(domains <=? 3)', '(domains <=? 4)'),
- 'composite-duplicate-roster': ('&& unique ids &&', '&& true &&'),
- 'composite-zero-roster': ('forallb (fun id => negb (Nat.eqb id 0)) ids.', 'true.'),
- 'composite-zero-threshold': ('(0 <? threshold) &&', 'true &&'),
- 'composite-threshold-over-roster': ('(threshold <=? length ids) &&', 'true &&'),
- 'composite-post-grant': ('grant && post_phase phase &&', 'true && post_phase phase &&'),
- 'composite-post-phase': ('PostPhase => true | _ => false',
-                          'PostPhase | ValidationPhase => true | _ => false'),
- 'composite-verification-reuse': ('application (origin r) &&', 'true &&'),
- 'composite-cross-operation': ('Nat.eqb (owner_operation r) op &&', 'true &&'),
- 'composite-receipt-arity': ('Array3 => true | OtherShape => false', 'Array3 => true | OtherShape => true'),
- 'composite-commitment-type': ('ByteString32 => true | _ => false',
-                               'ByteString32 | WrongCommitmentType => true | _ => false'),
- 'composite-commitment-length': ('ByteString32 => true | _ => false',
-                                 'ByteString32 | WrongCommitmentLength => true | _ => false'),
- 'composite-approved-count': ('(threshold <=? length (approved r)) &&', 'true &&'),
- 'composite-approved-over-roster': ('(length (approved r) <=? length active) &&', 'true &&'),
- 'composite-approved-order': ('ordered_subset (approved r) active &&', 'true &&'),
- 'composite-all-active-pins': ('  all_active_pins &&', '  true &&'),
- 'composite-pre-policy': ('Nat.eqb (policy r) current_policy.', 'true.'),
- 'composite-post-policy': ('Nat.eqb (policy r) after_policy &&', 'true &&'),
- 'composite-post-pins': ('&& after_pins.', '&& true.'),
- 'composite-post-ready': ('  ready && Nat.eqb', '  true && Nat.eqb'),
- 'composite-retain-verification': ('Application => Some receipt | Verification => None',
-                                   'Application => Some receipt | Verification => Some receipt'),
- 'composite-retain-after-completion': ('option Receipt := None.', 'option Receipt := _receipt.')}
-
-NATIVE_COMPOSITE_PHASE_MUTATIONS["composite-skips-unapproved-pins"] = (
-    "forallb pin active.", "forallb pin (firstn 2 active).")
-
-NATIVE_COMPOSITE_PHASE_MUTATIONS["composite-mint-without-validation"] = (
-    "if validates active threshold domains count reply phase grant", "if true")
-
-NATIVE_AUTHORITY_EPOCH_MUTATIONS = {'epoch-bound-inclusive': ('(0 <=? value) && (value <? maximum).', '(0 <=? value) && (value <=? maximum).'),
- 'recovery-authority-bypass': ('authority_valid && has_recovery s && mature_intent',
-                               'true && has_recovery s && mature_intent'),
- 'recovery-timelock-bypass': ('has_recovery s && mature_intent maximum delay now p &&',
-                              'has_recovery s && true &&'),
- 'recovery-stale-proposal-bypass': ('Z.eqb (expected_configuration p) (configuration_nonce s) &&', 'true &&'),
- 'recovery-epoch-overflow-bypass': ('incrementable maximum (authority_epoch s) &&', 'true &&'),
- 'recovery-config-overflow-bypass': ('incrementable maximum (configuration_nonce s).', 'true.'),
- 'recovery-retains-old-epoch': ('(recovery_address s) (authority_epoch s + 1) (configuration_nonce s + 1)',
-                                '(recovery_address s) (authority_epoch s) (configuration_nonce s + 1)'),
- 'recovery-retains-old-config': ('(recovery_address s) (authority_epoch s + 1) (configuration_nonce s + 1)',
-                                 '(recovery_address s) (authority_epoch s + 1) (configuration_nonce s)'),
- 'recovery-retains-verifier': ('None None [] false false false None (target_nonces s) (frozen s).',
-                               '(verifier_root s) None [] false false false None (target_nonces s) (frozen '
-                               's).'),
- 'recovery-retains-hook': ('None None [] false false false None (target_nonces s) (frozen s).',
-                           'None (hook_root s) [] false false false None (target_nonces s) (frozen s).'),
- 'recovery-retains-dependencies': ('None None [] false false false None (target_nonces s) (frozen s).',
-                                   'None None (dependencies s) false false false None (target_nonces s) '
-                                   '(frozen s).'),
- 'recovery-retains-pending': ('None None [] false false false None (target_nonces s) (frozen s).',
-                              'None None [] false false false (pending_recovery s) (target_nonces s) (frozen '
-                              's).'),
- 'recovery-unfreezes': ('None None [] false false false None (target_nonces s) (frozen s).',
-                        'None None [] false false false None (target_nonces s) false.'),
- 'recovery-resets-target-nonces': ('None None [] false false false None (target_nonces s) (frozen s).',
-                                   'None None [] false false false None [] (frozen s).'),
- 'failed-recovery-commits': ('then (true, recovered s p) else (false, s)',
-                             'then (true, recovered s p) else (false, recovered s p)'),
- 'configuration-changes-epoch': ('(recovery_address s) (authority_epoch s) (configuration_nonce s + 1)',
-                                 '(recovery_address s) (authority_epoch s + 1) (configuration_nonce s + 1)'),
- 'namespace-ignores-epoch': ('Z.eqb (fst left) (fst right) && Z.eqb (snd left) (snd right).',
-                             'Z.eqb (fst left) (fst right).'),
- 'namespace-ignores-account': ('Z.eqb (fst left) (fst right) && Z.eqb (snd left) (snd right).',
-                               'Z.eqb (snd left) (snd right).'),
- 'signature-ignores-epoch': ('Z.eqb (signed_epoch domain) (authority_epoch s) &&', 'true &&'),
- 'signature-ignores-configuration': ('Z.eqb (signed_configuration domain) (configuration_nonce s).', 'true.')}
-
-NATIVE_AUTHORITY_EPOCH_MUTATIONS["epoch-unreachable-state-admission"] = (
-    "counter_in_range maximum configuration && (epoch <=? configuration).",
-    "counter_in_range maximum configuration && true.")
-
-NATIVE_AUTHORITY_EPOCH_MUTATIONS["execution-envelope-arity-bypass"] = (
-    "Z.eqb arity 4 && authorized maximum s domain valid_signature.",
-    "true && authorized maximum s domain valid_signature.")
-
-COQ_MODULES = {
-    "SubscriptionBilling.v": {
-        "allow-period-zero": ("(0 <? now / duration)", "true"),
-        "ignore-new-window": ("(booked / duration <? now / duration)", "true"),
-        "ignore-booked-window": ("(booked / previous <? now / previous)", "true"),
-        "reject-boundary-second": ("booked / duration <? now / duration", "S (booked / duration) <? now / duration"),
-    },
-    "NativeAdmission.v": {
-        "roster-ignore-provider": ("match store provider account with", "match store 0 account with"),
-        "roster-ignore-account": ("match store provider account with", "match store provider 0 with"),
-        "roster-ignore-commitment": ("Nat.eqb observed_digest commitment", "true"),
-        "roster-ignore-revision": ("Nat.eqb observed_revision revision", "true"),
-        "spend-outside-enrolled-route": ("Nat.eqb route (S n) && quorum", "quorum"),
-        "skip-enrolled-quorum": ("Nat.eqb route (S n) && quorum", "Nat.eqb route (S n)"),
-        "release-before-recovery-maturity": ("recover s seat configured mature current then", "recover s seat configured true current then"),
-        "release-under-stale-recovery-epoch": ("recover s seat configured mature current then", "recover s seat configured mature true then"),
-        "accept-message-key-for-spending": ("enabled && custody_signature", "enabled && (custody_signature || message_signature)"),
-        "ignore-operation-generation": ("Nat.eqb generation 1.", "true."),
-        "ignore-operation-authority-epoch": ("Nat.eqb expected_epoch signed_epoch", "true"),
-        "omit-incoming-consent": ("(negb changed || consent)", "(negb changed || true)"),
-        "reject-frozen-recovery": ("| Active | Frozen =>", "| Frozen => false\n  | Active =>"),
-        "omit-recovery-maturity": ("configured && mature &&", "configured && true &&"),
-        "admit-invalid-status": ("| InvalidStatus => false", "| InvalidStatus => true"),
-        "post-order-forward": ("hooks ++ rev hooks", "hooks ++ hooks"),
-        "ignore-governance-manifest": ("exact_code && exact_manifest", "exact_code && true"),
-        "ignore-governance-deployment": ("exact_manifest && original_deployment", "exact_manifest && true"),
-        "ignore-intent-payload": ("original_deployment && exact_payload", "original_deployment && true"),
-        "ignore-policy-maturity": ("unused && (maturity <=? now)", "unused && true"),
-        "ignore-policy-expiry": ("&& (now <=? expiry).", "&& true."),
-        "ignore-sibling-commit": ("Nat.eqb reviewed current", "true"),
-        "ignore-intent-epoch": ("same_epoch && Nat.eqb reviewed current", "Nat.eqb reviewed current"),
-        "bind-intent-to-predecessor": ("Nat.eqb reviewed current", "Nat.eqb (S reviewed) current"),
-        "disjoint-siblings-survive": ("same_epoch && Nat.eqb reviewed current",
-                                      "same_epoch && (Nat.eqb reviewed current || disjoint)"),
-        "advance-per-action": ("(S nonce, final)", "(nonce + length actions, final)"),
-        "ignore-final-operation-route": ("if route final then", "if true then"),
-        "skip-refused-action": ("| None => None\n      end", "| None => stage_actions step state rest\n      end"),
-        "commit-failed-batch-version": ("| None => (nonce, state)", "| None => (S nonce, state)"),
-        "ignore-batch-size": ("if (1 <=? length actions) && (length actions <=? 16) then", "if true then"),
-    },
-    "NativeAuthorityEpoch.v": NATIVE_AUTHORITY_EPOCH_MUTATIONS,
-    "NativeCompositePhase.v": NATIVE_COMPOSITE_PHASE_MUTATIONS,
-    "NativeRestrictedPolicy.v": NATIVE_RESTRICTED_COQ_MUTATIONS,
-    "NativeSessionScope.v": NATIVE_SESSION_SCOPE_COQ_MUTATIONS,
-    "NativeDailyPolicy.v": NATIVE_DAILY_COQ_MUTATIONS,
-    "NativeSessionPolicy.v": NATIVE_SESSION_COQ_MUTATIONS,
-    "SmartAccountSA.v": COQ_MUTATIONS,
-    "CustomGovernance.v": CUSTOM_GOVERNANCE_COQ_MUTATIONS,
-    "CustomSponsorship.v": CUSTOM_SPONSORSHIP_COQ_MUTATIONS,
-    "CustomRecovery.v": CUSTOM_RECOVERY_COQ_MUTATIONS,
-    "MultiSigPolicy.v": MULTISIG_COQ_MUTATIONS,
-    "ProxyWitnessScript.v": PROXY_WITNESS_COQ_MUTATIONS,
-    "CallbackPluginTopology.v": CALLBACK_PLUGIN_COQ_MUTATIONS,
-    "AuthorizationEvidence.v": AUTHORIZATION_EVIDENCE_COQ_MUTATIONS,
-    "WitnessRuleSemantics.v": WITNESS_RULE_COQ_MUTATIONS,
-    "NeoVmCallSubset.v": NEO_VM_CALL_SUBSET_COQ_MUTATIONS,
-    "AttestationProofBinding.v": ATTESTATION_PROOF_COQ_MUTATIONS,
-    "SignerIndependence.v": SIGNER_INDEPENDENCE_COQ_MUTATIONS,
-    "PluginLifecycle.v": PLUGIN_LIFECYCLE_COQ_MUTATIONS,
-    "WitnessRuleFaultSemantics.v": WITNESS_RULE_FAULT_COQ_MUTATIONS,
-    "SignerDomainSeparation.v": SIGNER_DOMAIN_SEPARATION_COQ_MUTATIONS,
-    "AbiManifestProjection.v": ABI_MANIFEST_PROJECTION_COQ_MUTATIONS,
-    "NeoVmContinuationSemantics.v": NEO_VM_CONTINUATION_COQ_MUTATIONS,
-    "WitnessRuleRefinement.v": WITNESS_RULE_REFINEMENT_COQ_MUTATIONS,
-    "NativeIntegerDomain.v": NATIVE_INTEGER_DOMAIN_COQ_MUTATIONS,
-    "NativeLifecycle.v": NATIVE_LIFECYCLE_COQ_MUTATIONS,
-    "NativeDispatch.v": NATIVE_DISPATCH_COQ_MUTATIONS,
-    "NativeInvocation.v": NATIVE_INVOCATION_COQ_MUTATIONS,
-}
-TLA_MUTATIONS = {
-    "authorization": ("SuccessAuthorizationGuard == pendingAuthorized",
-                      "SuccessAuthorizationGuard == TRUE", "SuccessWasAuthorized"),
-    "operation-shape": ("SuccessShapeGuard == pendingShape",
-                        "SuccessShapeGuard == TRUE", "SuccessWasWellShaped"),
-    "nonce-increment": ("![pendingChannel] = @ + 1", "![pendingChannel] = @ + 2", "SuccessNonceTransition"),
-    "rollback": ("    /\\ cursor' = cursor", "    /\\ cursor' = [cursor EXCEPT ![pendingChannel] = @ + 1]", "FailureAtomic"),
+# Each mutation removes or weakens a normative condition in SmartAccountWitnessFirst.v.
+# Definitions must still typecheck while at least one theorem proof fails.
+MUTATIONS = {
+    "mode-not-exclusive": (
+        "  | ModeSingleKey => N.eqb (custody_key c) signer_key && N.eqb (epoch c) signed_epoch\n  | ModeThreshold => false",
+        "  | ModeSingleKey => N.eqb (custody_key c) signer_key && N.eqb (epoch c) signed_epoch\n  | ModeThreshold => N.eqb (custody_key c) signer_key",
+    ),
+    "rotation-same-epoch": (
+        "State (Control new_key new_is_pq (mode c) (N.succ (epoch c)) (roster_gen c) (session_epoch c) (guardian_gen c)) None",
+        "State (Control new_key new_is_pq (mode c) (epoch c) (roster_gen c) (session_epoch c) (guardian_gen c)) None",
+    ),
+    "rotation-keeps-pending": (
+        "State (Control new_key new_is_pq (mode c) (N.succ (epoch c)) (roster_gen c) (session_epoch c) (guardian_gen c)) None",
+        "State (Control new_key new_is_pq (mode c) (N.succ (epoch c)) (roster_gen c) (session_epoch c) (guardian_gen c)) (st_pending st)",
+    ),
+    "mode-threshold-allows-single-admin": (
+        "| ModeThreshold => has_quorum",
+        "| ModeThreshold => has_custody_sig",
+    ),
+    "zero-block-delay": (
+        "Definition THRESHOLD_DELAY_BLOCKS : N := 40320%N.",
+        "Definition THRESHOLD_DELAY_BLOCKS : N := 0%N.",
+    ),
+    "early-threshold-apply": (
+        "  if N.leb (prop_ready p) now && N.leb now (prop_end p) &&",
+        "  if true && N.leb now (prop_end p) &&",
+    ),
+    "expired-threshold-apply": (
+        "  if N.leb (prop_ready p) now && N.leb now (prop_end p) &&",
+        "  if N.leb (prop_ready p) now && true &&",
+    ),
+    "cancel-single-without-custody": (
+        "| ModeSingleKey => has_custody_sig",
+        "| ModeSingleKey => true",
+    ),
+    "cancel-threshold-same-roster-gen": (
+        "Some (Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (N.succ (roster_gen c)) (session_epoch c) (guardian_gen c))",
+        "Some (Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (guardian_gen c))",
+    ),
+    "pq-quorum-allows-classic": (
+        "| ModeThreshold => classic_count (members r) <? threshold_m r",
+        "| ModeThreshold => true",
+    ),
+    "pq-guardian-allows-classic": (
+        "| Some gr => classic_count (guardians gr) <? guard_m gr",
+        "| Some gr => true",
+    ),
+    "session-skips-epoch-check": (
+        "N.eqb (sess_epoch s) (epoch c) &&",
+        "true &&",
+    ),
+    "worst-case-underbounds": (
+        "overhead + m * max_unit_cost <=? budget.",
+        "true.",
+    ),
+    "session-skips-fee-cap": (
+        "N.leb tx_fee (sess_max_fee s) &&",
+        "true &&",
+    ),
+    "revoke-all-same-session-epoch": (
+        "  Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (N.succ (session_epoch c)) (guardian_gen c).",
+        "  Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (guardian_gen c).",
+    ),
+    "grant-session-ignores-tombstone": (
+        "  if negb tombstoned &&",
+        "  if true &&",
+    ),
+    "grant-session-skips-session-epoch-bind": (
+        "     N.eqb signed_session_epoch (session_epoch c) &&",
+        "     true &&",
+    ),
+    "set-guardians-same-guard-gen": (
+        "    let next_c := Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (N.succ (guardian_gen c)) in",
+        "    let next_c := Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (guardian_gen c) in",
+    ),
+    "initiate-recovery-same-guard-gen": (
+        "    let next_gen := N.succ (guardian_gen c) in",
+        "    let next_gen := guardian_gen c in",
+    ),
+    "cancel-recovery-same-guard-gen": (
+        "    Some (Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (N.succ (guardian_gen c)))",
+        "    Some (Control (custody_key c) (custody_is_pq c) (mode c) (epoch c) (roster_gen c) (session_epoch c) (guardian_gen c))",
+    ),
+    "zero-recovery-delay": (
+        "Definition RECOVERY_MIN_DELAY_BLOCKS : N := 40320%N.",
+        "Definition RECOVERY_MIN_DELAY_BLOCKS : N := 0%N.",
+    ),
+    "verify-message-allows-session": (
+        "  | 2 => match mode c with ModeThreshold => has_quorum | ModeSingleKey => false end\n  | _ => false",
+        "  | 2 => match mode c with ModeThreshold => has_quorum | ModeSingleKey => false end\n  | 3 => true\n  | _ => false",
+    ),
+    "disable-threshold-allows-unspendable-custody": (
+        "      if custody_spendable then",
+        "      if true then",
+    ),
+    "propose-overwrite-same-roster-gen": (
+        "           | Some _ => Control (custody_key c0) (custody_is_pq c0) (mode c0) (epoch c0) (N.succ (roster_gen c0)) (session_epoch c0) (guardian_gen c0)",
+        "           | Some _ => c0",
+    ),
+    "session-skips-roster-gen-check": (
+        "  N.eqb (sess_gen s) (roster_gen c) &&",
+        "  true &&",
+    ),
+    "session-allows-core-target": (
+        "  negb (N.eqb (sess_allowed_contract s) smart_account_core_id) &&",
+        "  true &&",
+    ),
+    "session-skips-expiry-check": (
+        "  N.leb now (sess_valid_until s) &&",
+        "  true &&",
+    ),
+    "finalize-recovery-keeps-pending": (
+        "  | Some c' => Some (State c' None)",
+        "  | Some c' => Some (State c' (st_pending st))",
+    ),
+    "finalize-recovery-same-epoch": (
+        "                  (N.succ (epoch c)) (N.succ (roster_gen c)) (session_epoch c) (guardian_gen c))",
+        "                  (epoch c) (N.succ (roster_gen c)) (session_epoch c) (guardian_gen c))",
+    ),
+    "expired-recovery-allows-live-overwrite": (
+        "                  | Some prev => pending_recovery_live c prev now",
+        "                  | Some prev => false",
+    ),
+    "scheme-5-allowed-when-active": (
+        "  negb (scheme_id =? BANNED_SCHEME_FALCON_UNPADDED) &&\n  match status with\n  | StatusActive => true",
+        "  true &&\n  match status with\n  | StatusActive => true",
+    ),
+    "retiring-allows-new-adoption": (
+        "  | StatusActive => true\n  | StatusReserved => false\n  | StatusRetiring => false",
+        "  | StatusActive => true\n  | StatusReserved => false\n  | StatusRetiring => true",
+    ),
+    "bootstrap-allows-zero-account-id": (
+        "  : option account_control :=\n  if negb (N.eqb account_id 0%N) &&",
+        "  : option account_control :=\n  if true &&",
+    ),
+    "rotate-custody-allows-same-key": (
+        "     negb (N.eqb new_key (custody_key c)) &&",
+        "     true &&",
+    ),
+    "set-guardians-keeps-pending-recovery": (
+        "  | Some (c', g_opt) => Some (FullState c' (full_pending fst) None, g_opt)",
+        "  | Some (c', g_opt) => Some (FullState c' (full_pending fst) (full_recovery fst), g_opt)",
+    ),
+    "grant-session-allows-same-gen-overwrite": (
+        "                 | SlotActive prev => session_matches_current_gen c prev",
+        "                 | SlotActive _ => false",
+    ),
+    "live-check-witness-allows-tombstone": (
+        "  | SlotTombstone ep gen se => false\n  | SlotEmpty => false",
+        "  | SlotTombstone ep gen se => true\n  | SlotEmpty => false",
+    ),
+    "multi-witness-ignores-gas-ceiling": (
+        "  N.leb (sum_witness_gas costs) MAX_VERIFICATION_GAS_DATOSHI.",
+        "  true.",
+    ),
+    "witness-rules-or-weakens-boundary": (
+        "  | WcOr l r => cond_enforces_boundary req_caller target_h l && cond_enforces_boundary req_caller target_h r",
+        "  | WcOr l r => cond_enforces_boundary req_caller target_h l || cond_enforces_boundary req_caller target_h r",
+    ),
+    "witness-rules-default-allow": (
+        "  | [] => false\n  | rw :: rest =>",
+        "  | [] => true\n  | rw :: rest =>",
+    ),
+    "declarative-retiring-stays-active": (
+        "             | Some hr => if N.leb hr now then StatusRetiring else StatusActive",
+        "             | Some hr => StatusActive",
+    ),
+    "check-witness-live-bootstrap-ignores-epoch": (
+        "          N.eqb (epoch ctrl) 1%N && N.eqb (roster_gen ctrl) 0%N &&\n          N.eqb signed_epoch 0%N && N.eqb signed_gen 0%N && sig_matches_live",
+        "          N.eqb signed_epoch 0%N && N.eqb signed_gen 0%N && sig_matches_live",
+    ),
+    "witness-first-allows-session-admin": (
+        "  | TagBootstrapThreshold, ModeThreshold => true\n  | _, _ => false",
+        "  | TagBootstrapThreshold, ModeThreshold => true\n  | TagSession, _ => true\n  | _, _ => false",
+    ),
+    "witness-first-ignores-entry-frame": (
+        "  is_entry_caller &&\n  negb is_oracle &&\n  witness_scope_ok &&",
+        "  negb is_oracle &&\n  witness_scope_ok &&",
+    ),
+    "witness-first-ignores-oracle-exclusion": (
+        "  is_entry_caller &&\n  negb is_oracle &&\n  witness_scope_ok &&",
+        "  is_entry_caller &&\n  witness_scope_ok &&",
+    ),
+    "apply-threshold-keeps-pending-recovery": (
+        "  | Some (c', r_opt) => Some (FullState c' None None, r_opt)",
+        "  | Some (c', r_opt) => Some (FullState c' None (full_recovery fst), r_opt)",
+    ),
+    "retiring-member-still-counts-as-pq": (
+        "  | StatusReserved | StatusRetiring => false",
+        "  | StatusReserved => false\n  | StatusRetiring => is_pq",
+    ),
+    "timelock-drops-baseline-floor": (
+        "  N.max base_blocks scaled.",
+        "  scaled.",
+    ),
+    "get-recovery-hides-cleared-guardian-gen": (
+        "    | Some _, None, None => true",
+        "    | Some _, None, None => false",
+    ),
+    "track-a-drops-layer0-floor": (
+        "  | Some wn => N.leb h_pq wn && N.leb wn now",
+        "  | Some wn => N.leb wn now",
+    ),
+    "threshold-genesis-allows-retiring-member": (
+        "     valid_roster_dims init_m init_members &&\n     all_members_active then",
+        "     valid_roster_dims init_m init_members then",
+    ),
+    "threshold-genesis-allows-single-witness-first": (
+        "  | TagBootstrapThreshold, ModeThreshold => true\n  | _, _ => false",
+        "  | TagBootstrapThreshold, ModeThreshold => true\n  | TagBootstrapThreshold, ModeSingleKey => true\n  | _, _ => false",
+    ),
 }
 
 
@@ -859,570 +243,326 @@ def require(condition, message):
 
 
 def replace_once(source, old, new):
-    require(source.count(old) == 1, f"Mutation match is not unique: {old!r}")
-    require(old != new, "Mutation made no change")
+    require(source.count(old) == 1 and old != new, f"Mutation must change exactly one match: {old!r}")
     return source.replace(old, new, 1)
 
 
-def check_profile_scope(lock):
-    require(lock.get("runtimeProfiles") == RUNTIME_PROFILES,
-            "Runtime profile scope changed; explicit review required")
-    require(lock.get("modelProfiles") == MODEL_PROFILES,
-            "Model profile scope changed; explicit review required")
+def unique_object(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "Duplicate profile member")
+    return obj
 
 
-def native_core_hashes(core_root):
-    require(core_root is not None, "Missing --native-core-root (or NEOOS_NATIVE_CORE_SOURCE)")
-    core_root = Path(core_root).resolve()
-    def checked(path):
-        require(not any(part.is_symlink() for part in (path, *path.parents) if part != core_root and core_root in part.parents),
-                f"Native core source symlink: {path.relative_to(core_root)}")
-        require(core_root in path.resolve().parents, "Native core source escapes repository")
-        return path
-    for name in sorted(NATIVE_CORE_REQUIRED_FILES):
-        checked(core_root / name)
-        require((core_root / name).is_file(), f"Native core source missing: {name}")
-    selected = set()
-    for directory in ("src/Neo", "src/Neo.Extensions", "src/Neo.IO", "src/Neo.Json"):
-        for path in (core_root / directory).rglob("*"):
-            relative = path.relative_to(core_root)
-            if any(part in {"bin", "obj", ".git"} for part in relative.parts):
-                continue
-            if path.is_file() and (path.suffix.lower() in {".cs", ".csproj", ".props", ".targets", ".resx", ".ico", ".png"} or relative.as_posix().startswith("src/Neo/Resources/BIP-39.") and path.suffix == ".txt"):
-                checked(path)
-                selected.add(relative.as_posix())
-    for name in ("global.json", "Directory.Build.props", "Directory.Build.targets", "version.json", "src/Directory.Build.props", "src/Directory.Build.targets"):
-        if (core_root / name).is_file():
-            checked(core_root / name)
-            selected.add(name)
-    # Same LF-normalized digest as the `sources` pins (content_digest): a CRLF checkout
-    # of the core must report the same hashes as a Linux CI checkout.
-    return {name: content_digest(core_root / name) for name in sorted(selected)}
+def profile_digest(raw):
+    profile = json.loads(raw, object_pairs_hook=unique_object)
 
-
-def check_native_core_sources(lock, core_root):
-    current = native_core_hashes(core_root)
-    expected = lock.get("nativeCoreSources")
-    require(isinstance(expected, dict) and bool(expected), "Missing reviewed nativeCoreSources pins")
-    require(set(current) == set(expected), "Native core source roster changed; explicit review required")
-    changed = [name for name in current if current[name] != expected[name]]
-    require(not changed, f"Native core source drift: {changed}")
-    return current
-
-
-def content_digest(path):
-    """SHA-256 of the committed bytes: a CRLF checkout must never flip a pin."""
-    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-
-
-def check_inventory(root=ROOT):
-    found = {p.relative_to(root).as_posix() for d in ("coq", "tla", "smt")
-             for p in (root / d).rglob("*") if p.suffix in {".v", ".tla", ".cfg", ".smt2"}}
-    require(found == ARTIFACTS, f"Artifact inventory mismatch: {found ^ ARTIFACTS}")
-    lock = json.loads((root / "source-lock.json").read_text())
-    require(lock["schema"] == "sa-formal-source-lock/v2", "Unknown source-lock schema")
-    check_profile_scope(lock)
-    require(set(lock["sources"]) == SOURCE_FILES, "Source roster changed; explicit review required")
-    for name, expected in lock["sources"].items():
-        actual = content_digest(root.parent / name)
-        require(actual == expected, f"Source drift: {name}; review correspondence before updating pins")
-
-
-# The retired custom-kernel correspondence checks (governance delay and owner
-# rotation, paymaster reservation order, callback-free recovery) left with that
-# kernel in Phase 3. The archived models above keep their abstract theorems and
-# mutation tests, but nothing in this gate claims a live source link for them.
-# The native threshold-policy guards and their bounded config/acceptance model
-# (check_multisig_bounded) retired on 2026-11-22 for the same reason: the old model does not
-# prove the governed policy implementation. The abstract MultiSigPolicy.v
-# Coq model remains as compile-and-mutation evidence only.
-
-
-# Every approving child is recorded and completed (roster order); the threshold is a
-# floor on that set, so the approved cap equals the children cap.
-NATIVE_COMPOSITE_CAPS = {"children": 3, "threshold": 2, "approved": 3, "domains": 3}
-# The v4.1 selection rule as the locked native source states it: a member that approves is
-# appended to the approved set with no threshold cut, and completion walks that whole set.
-NATIVE_EXECUTION_SOURCE = "contracts/native/SmartAccount/SmartAccount.Execution.cs"
-NATIVE_ALL_APPROVED_ANCHORS = (
-    "state.ApprovedIds.Add(memberId);",
-    "for (int i = 0; i < outcome.ApprovedIds.Length; i++)",
-)
-
-
-def native_source_records_every_approval(repo_root=ROOT.parent):
-    lines = [line.strip() for line in (repo_root / NATIVE_EXECUTION_SOURCE).read_text(encoding="utf-8").splitlines()]
-    return all(anchor in lines for anchor in NATIVE_ALL_APPROVED_ANCHORS)
-
-
-def native_composite_config_valid(active, threshold, domains):
-    """Native profile policy bounds; this is not a callback gas proof."""
-    return (0 < len(active) <= NATIVE_COMPOSITE_CAPS["children"]
-            and 0 < threshold <= min(len(active), NATIVE_COMPOSITE_CAPS["threshold"])
-            and 0 <= domains <= NATIVE_COMPOSITE_CAPS["domains"]
-            and all(child > 0 for child in active) and len(set(active)) == len(active))
-
-
-def native_composite_selection(active, replies):
-    # Every exact Boolean true reply is recorded in roster order; the threshold
-    # is a floor on this set, never a cut. "nonboolean" includes truthy VM
-    # integers/arrays; "rejected" includes a catchable child failure.
-    return [child for child, reply in zip(active, replies) if reply == "true"]
-
-
-def native_composite_validates(active, threshold, domains, signature_count, replies, *,
-                               validation_phase=True, grant=True):
-    return (grant and validation_phase and native_composite_config_valid(active, threshold, domains)
-            and signature_count == len(active)
-            and len(native_composite_selection(active, replies)) >= threshold)
-
-
-def native_composite_receipt_ready(selected, active, threshold, domains, *, shape=True,
-                                   exact_true=True, commitment32=True, application=True,
-                                   same_operation=True, post_phase=True, grant=True,
-                                   all_active_pins=True, current_policy=True):
-    cursor = iter(active)
-    ordered_subset = all(any(child == candidate for candidate in cursor) for child in selected)
-    return (shape and exact_true and commitment32 and application and same_operation
-            and post_phase and grant and all_active_pins and current_policy
-            and native_composite_config_valid(active, threshold, domains)
-            and threshold <= len(selected) <= len(active)
-            and len(selected) <= NATIVE_COMPOSITE_CAPS["approved"]
-            and len(set(selected)) == len(selected) and ordered_subset)
-
-
-def native_composite_post_plan(selected, active, threshold, domains, pins):
-    return list(selected) if native_composite_receipt_ready(
-        selected, active, threshold, domains, all_active_pins=all(pins[child] for child in active)) else []
-
-
-def native_composite_post_complete(ready, same_policy_after, all_active_pins_after):
-    return ready and same_policy_after and all_active_pins_after
-
-
-def native_composite_retained(trigger, receipt):
-    return receipt if trigger == "Application" else None
-
-
-def native_composite_completed(_receipt):
-    return None
-
-
-def check_native_composite_bounded(repo_root=ROOT.parent):
-    """Finite native policy/receipt checks; no raw VM decoding, crypto or copy proof.
-
-    The independent oracle uses ordered combinations of the roster for receipt
-    membership and an explicit true-reply scan for selection (every approval is
-    recorded). Source correspondence still requires the reviewed lock and
-    implementation/runtime evidence.
-    """
-    # The ABI 2 profile file is a digest-identified artefact: the sha256 of its canonical JSON is
-    # the deployed profileParameterDigest, so its bytes are frozen. Its roster caps bound this
-    # finite model. Its compositeReceipt.selection and approved cap describe the ABI 2 first-quorum
-    # receipt, which the pinned v4.1 core does not implement (SA-MODULE-PROTOCOL.md: every approving
-    # member is recorded and completed), so the selection rule is anchored to the locked native
-    # source instead of to this file.
-    profile = json.loads((repo_root / "formal/reference/smartaccount-profile-v2-parameters.json").read_text())
-    profile_caps = {name: profile.get(field) for name, field in {
-        "children": "compositeVerifierMaxChildren", "threshold": "compositeVerifierMaxThreshold",
-        "domains": "compositeVerifierMaxSignerDomains"}.items()}
-    expected_receipt = {
-        "fields": ["BooleanTrue", "OrderedApprovedHash160Array", "PolicyCommitmentByteString32"],
-        "lifetime": "oneApplicationOperation",
-        "policyCommitment": "SHA256(NeoBinarySerialize([threshold,orderedChildren,orderedChildSignerDomains]))",
-        "postSignatureRevalidation": False,
-        "verificationReceiptReused": False, "version": 1,
-    }
-    expected_callbacks = {
-        "validation": {"name": "validateCompositeSignature", "parameters": ["Hash160", "Array"],
-                       "returnType": "Array", "safe": False},
-        "postExecute": {"name": "postExecuteComposite", "parameters": ["Hash160", "Array", "Any", "Array"],
-                        "returnType": "Void", "safe": False},
-    }
-    receipt_without_selection = {key: value for key, value in (profile.get("compositeReceipt") or {}).items()
-                                 if key != "selection"}
-    require(profile_caps == {name: NATIVE_COMPOSITE_CAPS[name] for name in profile_caps} and profile.get("abiVersion") == 2
-            and json.dumps(receipt_without_selection, sort_keys=True) == json.dumps(expected_receipt, sort_keys=True)
-            and json.dumps(profile.get("compositeVerifierCallbacks"), sort_keys=True) == json.dumps(expected_callbacks, sort_keys=True)
-            and native_source_records_every_approval(repo_root),
-            "Native composite profile changed; review bounds and receipt model")
-
-    config_cases = selection_cases = validation_cases = receipt_cases = completion_cases = pin_cases = 0
-    # Include an empty roster, all permutations up to the cap, and one over-cap.
-    rosters = [list(ids) for count in range(4) for ids in itertools.permutations((1, 2, 3), count)]
-    rosters.extend([[1, 2, 3, 4], [1, 1], [0, 1]])
-    for active in rosters:
-        for threshold in range(5):
-            for domains in range(5):
-                expected_config = (1 <= len(active) <= 3 and 1 <= threshold <= 2
-                                   and threshold <= len(active) and domains <= 3
-                                   and 0 not in active and len(set(active)) == len(active))
-                require(native_composite_config_valid(active, threshold, domains) == expected_config,
-                        "Native composite config mismatch")
-                config_cases += 1
-        for threshold in range(4):
-            for replies in itertools.product(("true", "false", "nonboolean", "rejected"), repeat=len(active)):
-                selected = native_composite_selection(active, replies)
-                expected = [child for child, reply in zip(active, replies) if reply == "true"]
-                require(selected == expected, "Native composite all-approved selection mismatch")
-                if native_composite_config_valid(active, threshold, len(active)):
-                    require(len(selected) <= NATIVE_COMPOSITE_CAPS["approved"]
-                            and len(set(selected)) == len(selected),
-                            "Native composite selection exceeds cap or repeats child")
-                    if len(selected) >= threshold:
-                        require(native_composite_receipt_ready(selected, active, threshold, len(active)),
-                                "Native composite valid selection was rejected")
-                for count in range(len(active) + 2):
-                    for grant, phase in itertools.product((False, True), repeat=2):
-                        expected_valid = (grant and phase and native_composite_config_valid(active, threshold, len(active))
-                                          and count == len(active) and len(selected) >= threshold)
-                        require(native_composite_validates(active, threshold, len(active), count, replies,
-                                                          grant=grant, validation_phase=phase) == expected_valid,
-                                "Native composite validation/count/phase mismatch")
-                        validation_cases += 1
-                selection_cases += 1
-
-    fields = ("shape", "exact_true", "commitment32", "application", "same_operation",
-              "post_phase", "grant", "all_active_pins", "current_policy")
-    active = [3, 1, 2]
-    for threshold in (1, 2):
-        # Every ordered subset of the roster that reaches the threshold is a legal receipt.
-        legal = {tuple(chosen) for size in range(threshold, len(active) + 1)
-                 for chosen in itertools.combinations(active, size)}
-        for count in range(4):
-            for selected in itertools.product((0, 1, 2, 3, 4), repeat=count):
-                for values in itertools.product((False, True), repeat=len(fields)):
-                    expected = selected in legal and all(values)
-                    actual = native_composite_receipt_ready(selected, active, threshold, 3, **dict(zip(fields, values)))
-                    require(actual == expected, "Native composite receipt acceptance mismatch")
-                    receipt_cases += 1
-    for selected in ((3,), (1,), (3, 1), (1, 2)):
-        for values in itertools.product((False, True), repeat=len(active)):
-            actual = native_composite_post_plan(selected, active, len(selected), 3, dict(zip(active, values)))
-            require(actual == (list(selected) if all(values) else []),
-                    "Native composite post grants skipped an unapproved active pin")
-            pin_cases += 1
-    for values in itertools.product((False, True), repeat=3):
-        require(native_composite_post_complete(*values) == (values == (True, True, True)),
-                "Native composite completion skipped readiness/policy/pins")
-        completion_cases += 1
-    # A batch starts another local operation; no receipt is carried into it.
-    for operation in range(3):
-        receipt = (operation, (1, 2), 7)
-        require(native_composite_retained("Verification", receipt) is None,
-                "Native composite Verification receipt escaped")
-        require(native_composite_retained("Application", receipt) == receipt,
-                "Native composite fresh Application receipt missing")
-        require(native_composite_completed(receipt) is None,
-                "Native composite receipt survived operation completion")
-    return {"profiles": ["native"], "caps": dict(NATIVE_COMPOSITE_CAPS),
-            "configCases": config_cases, "selectionCases": selection_cases, "validationCases": validation_cases,
-            "receiptCases": receipt_cases, "completionCases": completion_cases, "allActivePinCases": pin_cases,
-            "lifetime": "oneApplicationOperation", "postSignatureRevalidation": False,
-            "boundary": "Finite abstract conditions; byte copy/hash/crypto/VM refinement and gas feasibility external"}
-
-
-def artifact_hashes():
-    return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in sorted(ARTIFACTS)}
-
-
-def coq_mutation_label(module, name):
-    """Mutation names may repeat between models; directories/logs must not."""
-    return Path(module).stem + "-" + name
-
-
-def coq_declarations(source):
-    # Strip nested comments for auditing declarations, not for proof compilation.
-    clean = source
-    while "(*" in clean:
-        clean, n = re.subn(r"\(\*(?:(?!\(\*|\*\)).)*\*\)", "", clean, flags=re.S)
-        require(n > 0, "Unterminated Coq comment")
-    require(not re.search(r"\b(Admitted|admit|Abort|Axiom|Parameter|Hypothesis|give_up)\b", clean),
-            "Coq proof-gap marker")
-    declared = re.findall(r"\b(?:Theorem|Lemma|Corollary|Proposition|Fact|Example|Remark)\s+(\w+)\s*:", clean)
-    printed = re.findall(r"\bPrint\s+Assumptions\s+(\w+)\s*\.", clean)
-    require(len(declared) > 0 and len(declared) == len(set(declared)), "Missing/duplicate declarations")
-    require(sorted(declared) == sorted(printed), "Each declaration needs exactly one named assumption audit")
-    return declared
-
-
-def parse_tlc(output, returncode):
-    require(returncode == 0, f"TLC exited {returncode}")
-    require("Model checking completed. No error has been found." in output, "TLC did not exhaust the model")
-    require(not re.search(r"^Error:", output, re.M), "TLC error")
-    # Do not read progress counters as final state counts.
-    final = re.findall(r"^(\d+) states generated, (\d+) distinct states found, 0 states left on queue\.$",
-                       output, re.M)
-    require(len(final) == 1 and int(final[0][1]) > 1, "Missing/non-trivial final TLC summary")
-    rows = re.findall(r"^<(\w+) line .*?>: (\d+):(\d+)$", output, re.M)
-    expected_actions = ("Init", "Tick", "Begin", "CompleteSuccess", "CompleteFailure")
-    # TLC emits one coverage sample per -coverage interval.  The final sample
-    # is the only one that represents the completed run; earlier samples are
-    # expected when model checking takes longer than the interval.  Select one
-    # complete final roster while rejecting missing, reordered, or extra rows.
-    require(len(rows) >= len(expected_actions), "TLC action coverage roster missing")
-    final_rows = rows[-len(expected_actions):]
-    require(tuple(name for name, _, _ in final_rows) == expected_actions,
-            "TLC action coverage roster mismatch")
-    actions = dict((name, int(generated)) for name, distinct, generated in final_rows)
-    require(all(actions.values()), "Unreachable TLC action")
-    return {"generated": int(final[0][0]), "distinct": int(final[0][1]), "actions": actions}
-
-
-def parse_smt(source, output, returncode):
-    require(returncode == 0 and "(error" not in output, "Z3 failed")
-    labels = re.findall(r'^\(echo "((?:OBL|CTRL):[^"]+)"\)$', source, re.M)
-    require(labels and len(labels) == len(set(labels)), "Missing/duplicate SMT labels")
-    tokens = [line for line in output.splitlines()
-              if re.match(r"^(OBL:|CTRL:|DONE:|sat$|unsat$|unknown$)", line)]
-    expected = []
-    for label in labels:
-        expected += [label, "unsat" if label.startswith("OBL:") else "sat"]
-    expected += ["DONE:sa_core"]
-    require(tokens == expected, "SMT verdict missing, unexpected, reordered, unknown or incorrect")
-    return {"obligations": sum(s.startswith("OBL:") for s in labels),
-            "controls": sum(s.startswith("CTRL:") for s in labels)}
-
-
-def run(args, cwd, logs, name, timeout=180):
-    completed = subprocess.run([str(arg) for arg in args], cwd=cwd, text=True,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
-    output = completed.stdout
-    # Local logs may contain tool paths; they are ignored and never public evidence.
-    (logs / f"{name}.log").write_text(output)
-    return completed.returncode, output
-
-
-def executable(env, default):
-    value = os.environ.get(env, default)
-    path = shutil.which(value)
-    require(path is not None, f"Missing required tool {env} ({value})")
-    return path
-
-
-def java_candidates(environ=None, platform=None):
-    """Candidate Java launchers, most explicit first.
-
-    An explicit JAVA_BIN is the only candidate when set: a reviewer who names a
-    runtime must not be silently redirected to another one. Otherwise JAVA_HOME,
-    the macOS java_home locator, the Homebrew OpenJDK kegs and PATH are tried in
-    that order. macOS ships /usr/bin/java as a launcher stub that fails with
-    "Unable to locate a Java Runtime" when no JDK is installed; probing each
-    candidate with -version is what separates a working runtime from that stub.
-    """
-    environ = os.environ if environ is None else environ
-    platform = sys.platform if platform is None else platform
-    explicit = environ.get("JAVA_BIN")
-    if explicit:
-        return [explicit]
-    candidates = []
-    java_home = environ.get("JAVA_HOME")
-    if java_home:
-        # The platform argument decides the path flavour, not the host: the tests
-        # drive this function with simulated platforms, and a Windows host must
-        # still render the POSIX layout a POSIX target would use.
-        if platform == "win32":
-            candidates.append(str(PureWindowsPath(java_home) / "bin" / "java"))
+    def check(value):
+        if type(value) is dict:
+            for k, v in value.items():
+                check(k)
+                check(v)
+        elif type(value) is list:
+            for item in value:
+                check(item)
+        elif type(value) is str:
+            require(value.isascii(), "Non-ASCII string in normative profile")
         else:
-            candidates.append(str(PurePosixPath(java_home) / "bin" / "java"))
-    if platform == "darwin":
-        locator = shutil.which("/usr/libexec/java_home")
-        if locator is not None:
-            located = subprocess.run([locator], capture_output=True, text=True, timeout=30)
-            if located.returncode == 0 and located.stdout.strip():
-                candidates.append(str(Path(located.stdout.strip()) / "bin" / "java"))
-        candidates += ["/opt/homebrew/opt/openjdk/bin/java", "/opt/homebrew/opt/openjdk@21/bin/java",
-                       "/opt/homebrew/opt/openjdk@17/bin/java", "/usr/local/opt/openjdk/bin/java"]
-    candidates.append("java")
-    return candidates
+            require(
+                value is None or (type(value) is int and abs(value) < 2**53),
+                "Unsupported JSON value in normative profile",
+            )
+
+    check(profile)
+    require(
+        type(profile) is dict
+        and all(
+            profile.get(k) == v
+            for k, v in {
+                "protocolVersion": 1,
+                "recordSchemaVersion": 1,
+                "thresholdRosterMax": 10,
+                "guardianRosterMax": 10,
+                "builtinThresholdChangeDelayBlocks": 40320,
+                "recoveryMinDelayBlocks": 40320,
+                "recoveryWindowBlocks": 40320,
+            }.items()
+        ),
+        "Not the SmartAccount Witness-First 40320-block model profile",
+    )
+    canonical = json.dumps(profile, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("ascii")
+    return hashlib.sha256(b"NeoSmartAccount/Profile" + canonical).hexdigest()
 
 
-def resolve_java(candidates, logs):
-    """Return (path, version line) for the first candidate whose -version succeeds.
-
-    Fails closed with every probe result when none works; a missing runtime is a
-    failure of the gate, never a reason to skip TLC.
-    """
-    attempts = []
-    for index, candidate in enumerate(candidates):
-        path = shutil.which(candidate)
-        if path is None:
-            attempts.append(f"{candidate}: not found")
-            continue
-        rc, output = run([path, "-version"], ROOT, logs, f"java-probe-{index}", timeout=60)
-        first = output.strip().splitlines()[0] if output.strip() else ""
-        if rc == 0 and "version" in output:
-            return path, first
-        attempts.append(f"{path}: exit {rc}: {first}")
-    raise ValueError("No working Java runtime for TLC (" + "; ".join(attempts)
-                     + "). Set JAVA_BIN to a JDK's bin/java; on macOS `brew install openjdk`.")
+def check_witness_constants(source, profile):
+    scheme = next(row for row in profile["scheme"] if row["id"] == 4)
+    expected = {
+        "ML65_PK": scheme["keyBytes"],
+        "ML65_SIG": scheme["signatureBytes"],
+        "INVOCATION_LIMIT": profile["witnessInvocationMaxBytes"],
+        "ROSTER_LIMIT": profile["thresholdRosterMax"],
+    }
+    code = strip_coq_comments(source)
+    for name, value in expected.items():
+        matches = re.findall(rf"^Definition\s+{name}\s*:\s*N\s*:=\s*(\d+)%N\.", code, re.M)
+        require(matches == [str(value)], f"Coq {name} differs from protocol/profile.json")
 
 
-def check_coq_modules(modules, coqc, work, logs, report):
-    for module, mutations in modules.items():
-        require(f"coq/{module}" in ARTIFACTS, f"Unregistered Coq module: {module}")
-        require(bool(mutations), f"Coq module without mutations: {module}")
-        source = (work / module).read_text()
-        names = coq_declarations(source)
-        rc, out = run([coqc, "-q", module], work, logs, "coq-" + module)
-        require(rc == 0 and out.count("Closed under the global context") == len(names)
-                and "Axioms:" not in out,
-                f"Coq compilation/assumption audit failed: {module}")
-        report["coqDeclarations"][module] = len(names)
-        for name, (old, new) in mutations.items():
+def session_examples(raw):
+    """Emit closed Coq computations from the same wire data used by the native tests."""
+    rows = json.loads(raw, object_pairs_hook=unique_object)
+    require(isinstance(rows, list) and len(rows) == 3, "Expected three session vectors")
+    lines = ["From Coq Require Import Lists.List NArith.NArith.",
+             "Require Import SmartAccountWitnessFirst SmartAccountSessionWire.",
+             "Import ListNotations.", "Local Open Scope N_scope."]
+
+    for i, row in enumerate(rows):
+        require(isinstance(row, dict), f"Expected session object at index {i}")
+
+        def number(field, bits, minimum=0):
+            value = row.get(field)
+            require(type(value) is int and minimum <= value < 1 << bits, f"Invalid {field} at index {i}")
+            return value
+
+        def octets(field, width):
+            value = row.get(field)
+            require(isinstance(value, str) and re.fullmatch(rf"[0-9a-fA-F]{{{width * 2}}}", value),
+                    f"Invalid {field} at index {i}")
+            return bytes.fromhex(value)
+
+        scope = number("scope", 8)
+        require(scope in (1, 2), f"Invalid scope at index {i}")
+        height = number("validUntil", 32)
+        contract = int.from_bytes(octets("contractWireHex", 20), "big")
+        require(contract != 0, f"Zero contractWireHex at index {i}")
+        fee = number("maxFee", 64, 1)
+        counters = f'{number("epoch", 64, 1)} {number("rosterGen", 64)} {number("sessionEpoch", 64)}'
+        active = f"SlotActive (SessionKey {scope}%nat {height} {contract} {fee} {counters})"
+        for tag, slot, data in (("active", active, octets("sessionHex", 58)),
+                                ("revoked", f"SlotTombstone {counters}", octets("revokedHex", 25))):
+            suffix = f"{tag}_{i}"
+            encoded = "; ".join(map(str, data))
+            lines.extend([
+                f"Definition case_{suffix} := {slot}.",
+                f"Definition bytes_{suffix} : option (list N) := Some [{encoded}].",
+                f"Example wire_{suffix} : and (encode_slot case_{suffix} = bytes_{suffix})",
+                f"  (decode_slot bytes_{suffix} = Some case_{suffix}).",
+                "Proof. vm_compute. now split. Qed.",
+                f"Print Assumptions wire_{suffix}.",
+            ])
+    return "\n".join(lines) + "\n"
+
+
+def snapshot(root):
+    paths = (SPEC, PROFILE, f"formal/{MODEL}", f"formal/{JOINT}", f"formal/{SESSION}", SESSION_VECTORS)
+    source = {name: (root / name).read_bytes() for name in paths}
+    spec = source[SPEC].decode("utf-8")
+    require(spec.startswith("# Neo N3 原生抗量子与 SmartAccount 协议"), "Wrong normative spec")
+    require(
+        PROFILE_DIGEST in spec and profile_digest(source[PROFILE]) == PROFILE_DIGEST,
+        "Normative protocol profile fingerprint changed; review model applicability",
+    )
+    check_witness_constants(source[f"formal/{JOINT}"].decode("utf-8"), json.loads(source[PROFILE]))
+    return source
+
+
+DECLARATION = r"(?:Theorem|Lemma|Corollary|Proposition|Fact|Example|Remark)"
+
+
+def strip_coq_comments(source):
+    out = []
+    i = 0
+    n = len(source)
+    depth = 0
+    in_string = False
+    while i < n:
+        ch = source[i]
+        if depth == 0:
+            if ch == '"':
+                out.append(ch)
+                i += 1
+                if in_string and i < n and source[i] == '"':
+                    out.append(source[i])
+                    i += 1
+                else:
+                    in_string = not in_string
+                continue
+            if not in_string and source.startswith("(*", i):
+                depth = 1
+                i += 2
+                continue
+            out.append(ch)
+            i += 1
+        else:
+            if source.startswith("(*", i):
+                depth += 1
+                i += 2
+            elif source.startswith("*)", i):
+                depth -= 1
+                i += 2
+            elif ch == '"':
+                i += 1
+                while i < n:
+                    if source[i] == '"':
+                        i += 1
+                        if i < n and source[i] == '"':
+                            i += 1
+                            continue
+                        break
+                    i += 1
+            else:
+                i += 1
+    require(depth == 0, "Unterminated Coq comment")
+    return "".join(out)
+
+
+def assumptions_to_audit(source):
+    source = strip_coq_comments(source)
+    require(
+        not re.search(r"\b(Admitted|admit|Abort|Axiom|Parameter|Hypothesis|give_up)\b", source),
+        "Coq proof gap",
+    )
+    names = re.findall(rf"\b{DECLARATION}\s+(\w+)\s*:", source)
+    audits = re.findall(r"\bPrint\s+Assumptions\s+(\w+)\s*\.", source)
+    require(names and len(names) == len(set(names)) and sorted(names) == sorted(audits),
+            "Every theorem must be audited exactly once")
+    return names
+
+
+def run(args, cwd, log):
+    result = subprocess.run(
+        args,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+        timeout=180,
+        check=False,
+    )
+    log.write_text(result.stdout, encoding="utf-8")
+    return result
+
+
+def check_kernel(base, logs):
+    checker = shutil.which(os.environ.get("COQCHK", "coqchk"))
+    require(checker is not None, "Coq kernel checker not found (set COQCHK to coqchk)")
+    modules = [Path(MODEL).stem, Path(JOINT).stem, Path(SESSION).stem, SESSION_EXAMPLES]
+    result = run([checker, "-silent", *modules], base, logs / "coqchk.log")
+    require(result.returncode == 0, "Coq kernel check failed (see coqchk.log)")
+    return modules
+
+
+def check_model(inputs, logs):
+    coqc = shutil.which(os.environ.get("COQC", "coqc"))
+    require(coqc is not None, "Coq compiler not found (set COQC to coqc)")
+    name = Path(MODEL).name
+    source = inputs[f"formal/{MODEL}"].decode("utf-8")
+    version = run([coqc, "--version"], ROOT, logs / "coq-version.log")
+    require(version.returncode == 0 and version.stdout.strip(), "Cannot read Coq version")
+    with tempfile.TemporaryDirectory(prefix="sa-formal-") as scratch:
+        base = Path(scratch)
+        names = []
+        examples = []
+        sources = [(Path(module).name, inputs[f"formal/{module}"].decode("utf-8"), log, names)
+                   for module, log in ((MODEL, "baseline.log"), (JOINT, "joint.log"), (SESSION, "session.log"))]
+        sources.append((f"{SESSION_EXAMPLES}.v", session_examples(inputs[SESSION_VECTORS]),
+                        "session-examples.log", examples))
+        for filename, code, log, audited in sources:
+            declarations = assumptions_to_audit(code)
+            require(not set(names).intersection(declarations), "Ambiguous theorem name across models")
+            (base / filename).write_text(code, encoding="utf-8")
+            compiled = run([coqc, "-q", filename], base, logs / log)
+            require(
+                compiled.returncode == 0
+                and "Axioms:" not in compiled.stdout
+                and compiled.stdout.splitlines().count("Closed under the global context") == len(declarations),
+                f"Coq model or assumption audit failed (see {log})",
+            )
+            audited.extend(declarations)
+        modules = check_kernel(base, logs)
+
+        def check_mutation(label):
+            old, new = MUTATIONS[label]
             mutant = replace_once(source, old, new)
-            label = coq_mutation_label(module, name)
-            directory = work / ("coq-" + label)
+            directory = base / label
             directory.mkdir()
-            (directory / module).write_text(mutant)
-            # First compile just the definitions: a malformed mutation is
-            # not proof evidence.
-            prefix = re.split(r"^(?:Lemma|Theorem|Corollary|Proposition|Fact|Example|Remark) ",
-                              mutant, maxsplit=1, flags=re.M)[0]
-            (directory / "Definitions.v").write_text(prefix)
-            rc, out = run([coqc, "-q", "Definitions.v"], directory, logs, label + "-definitions")
-            require(rc == 0, f"Invalid model mutation: {name}")
-            rc, out = run([coqc, "-q", module], directory, logs, label + "-mutant")
-            require(rc != 0 and "Error:" in out and "Syntax error" not in out,
-                    f"Coq mutation escaped or failed without proof rejection: {name}")
-        report["coqMutationsRejected"][module] = list(mutations)
+            prefix = re.split(rf"^{DECLARATION}\s", mutant, maxsplit=1, flags=re.M)[0]
+            (directory / "Definitions.v").write_text(prefix, encoding="utf-8")
+            definitions = run([coqc, "-q", "Definitions.v"], directory, logs / f"{label}-definitions.log")
+            require(definitions.returncode == 0, f"Malformed mutation: {label}")
+            (directory / name).write_text(mutant, encoding="utf-8")
+            result = run([coqc, "-q", name], directory, logs / f"{label}-proof.log")
+            require(
+                result.returncode != 0 and "Error:" in result.stdout and "Syntax error" not in result.stdout,
+                f"Model mutation was not rejected by a proof: {label}",
+            )
+            return label
+
+        # Independent scratch directories, with deterministic receipt ordering.
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            rejected = list(pool.map(check_mutation, MUTATIONS))
+    return {"toolVersions": {"coq": version.stdout.splitlines()[0]}, "theorems": names,
+            "sessionWireExamples": examples, "kernelModules": modules, "coqMutationsRejected": rejected}
 
 
-# Only these modules have an explicit correspondence claim for the current
-# protocol. The general reference suite has its own scope and receipt.
-CURRENT_PROFILE = "native-current"
-CURRENT_SOURCES = SOURCE_FILES - {
-    "formal/reference/smartaccount-profile-v2-parameters.json",
-    "formal/reference/smartaccount-profile-v2-vectors.json",
-    "docs/proposals/SMARTACCOUNT-NATIVE-MULTISIG.md",
-    "docs/proposals/SMARTACCOUNT-NATIVE-AUTHORITY-EPOCH.md",
-}
-
-
-def current_snapshot():
-    lock = json.loads((ROOT / "source-lock.json").read_text())
-    check_profile_scope(lock)
-    claimed = {name for name, profiles in MODEL_PROFILES.items() if CURRENT_PROFILE in profiles}
-    require(claimed and all(name.startswith("coq/") and name[4:] in COQ_MODULES for name in claimed),
-            "Current model missing from the proof runner")
-    pins = {name: content_digest(ROOT.parent / name) for name in sorted(CURRENT_SOURCES)}
-    require(all(lock["sources"].get(name) == value for name, value in pins.items()),
-            "Current protocol sources differ from the reviewed lock")
-    return lock, pins, {name: content_digest(ROOT / name) for name in sorted(claimed)}
-
-
-def check_current(coqc, core, logs, report):
-    lock, pins, artifacts = current_snapshot()
-    native = check_native_core_sources(lock, core)
-    report.update(runtimeProfiles={CURRENT_PROFILE: RUNTIME_PROFILES[CURRENT_PROFILE]},
-                  modelProfiles={name: [CURRENT_PROFILE] for name in artifacts},
-                  artifactSha256=artifacts, sourceSha256=pins, nativeCoreSourceSha256=native,
-                  coqDeclarations={}, coqMutationsRejected={})
-    rc, out = run([coqc, "--version"], ROOT, logs, "coq-version")
-    require(rc == 0 and out.strip(), "Cannot read Coq version")
-    report["toolVersions"] = {"coq": out.splitlines()[0]}
-    with tempfile.TemporaryDirectory(prefix="sa-current-") as temp:
-        work = Path(temp)
-        for name in artifacts:
-            shutil.copyfile(ROOT / name, work / Path(name).name)
-        modules = {Path(name).name: COQ_MODULES[Path(name).name] for name in artifacts}
-        check_coq_modules(modules, coqc, work, logs, report)
-    require(current_snapshot() == (lock, pins, artifacts), "Current inputs changed during verification")
-    check_native_core_sources(lock, core)
-    report["modelChecksPassed"] = True
-    print(f"PASS: current SmartAccount policy models; {sum(report['coqDeclarations'].values())} declarations, "
-          f"{sum(map(len, report['coqMutationsRejected'].values()))} semantic mutations; implementation unproven")
-
-
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / ".runs" / "latest")
-    parser.add_argument("--native-core-root", type=Path, default=os.environ.get("NEOOS_NATIVE_CORE_SOURCE"))
-    parser.add_argument("--reference-models", action="store_true", help="Run research models with their original scopes in a separate receipt")
-    args = parser.parse_args()
-    logs = args.output.resolve()
+    parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--native-core-root",
+        type=Path,
+        default=os.environ.get("NEOOS_NATIVE_CORE_SOURCE"),
+        help="Accepted for release callers; an unreviewed core never closes the implementation gate",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--model-only", action="store_true", help="Run abstract Coq checks, not the release gate")
+    mode.add_argument("--reference-models", action="store_true", help="Retired: prior models are archived")
+    args = parser.parse_args(argv)
+    logs = (args.output or ROOT / ".runs" / ("model" if args.model_only else "latest")).resolve()
     logs.mkdir(parents=True, exist_ok=True)
-    # Invalidate a previous success before any current gate runs.
-    report = {"modelChecksPassed": False, "implementationVerified": False,
-              "boundary": "Hand-written abstractions; no VM/source/NEF refinement or liveness proof",
-              "runtimeProfiles": RUNTIME_PROFILES if args.reference_models else {CURRENT_PROFILE: RUNTIME_PROFILES[CURRENT_PROFILE]},
-              "modelProfiles": MODEL_PROFILES if args.reference_models else {n: p for n, p in MODEL_PROFILES.items() if CURRENT_PROFILE in p}}
-    report_path = logs / "result.json"
-    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    report = dict(
+        schema="sa-formal-result/v1",
+        protocol=1,
+        abi=1,
+        recordSchema=1,
+        mode="model-only" if args.model_only else "implementation-gate",
+        modelChecksPassed=False,
+        releaseGatePassed=False,
+        implementationVerified=False,
+    )
+    path = logs / ("model-result.json" if args.model_only else "result.json")
+
+    def save():
+        path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    save()
     try:
-        coqc = executable("COQC", "coqc")
-        require(args.native_core_root, "A --native-core-root is required")
-        rc, _ = run([sys.executable, ROOT.parent / "scripts/sync_native_smartaccount.py",
-                     "--core", Path(args.native_core_root).resolve(), "--check"], ROOT, logs, "native-source-sync")
-        require(rc == 0, "Native generated files differ from the SmartAccount source (see native-source-sync.log)")
-        report["nativeGeneratedCopiesMatched"] = True
-        if not args.reference_models:
-            check_current(coqc, args.native_core_root, logs, report)
-            return 0
-        check_inventory()
-        source_lock = json.loads((ROOT / "source-lock.json").read_text())
-        report["nativeCoreSourceSha256"] = check_native_core_sources(source_lock, args.native_core_root)
-        report["nativeCompositeBoundedModel"] = check_native_composite_bounded()
-        coqc = executable("COQC", "coqc")
-        z3 = executable("Z3", "z3")
-        java, java_version = resolve_java(java_candidates(), logs)
-        jar = Path(os.environ.get("TLA_JAR", str(Path.home() / "tools/tla/tla2tools.jar"))).resolve()
-        require(jar.is_file(), "Missing TLA_JAR; no simulated success allowed")
-        report["artifactSha256"] = artifact_hashes()
-        report["sourceSha256"] = json.loads((ROOT / "source-lock.json").read_text())["sources"]
-        report["tlcJarSha256"] = hashlib.sha256(jar.read_bytes()).hexdigest()
-        report["toolVersions"] = {"java": java_version}
-        for name, command in {"coq": [coqc, "--version"], "z3": [z3, "--version"]}.items():
-            rc, output = run(command, ROOT, logs, name + "-version")
-            require(rc == 0 and output.strip(), f"Cannot read {name} version")
-            report["toolVersions"][name] = output.splitlines()[0]
-        with tempfile.TemporaryDirectory(prefix="sa-formal-") as scratch:
-            work = Path(scratch)
-            for relative in ARTIFACTS:
-                shutil.copyfile(ROOT / relative, work / Path(relative).name)
-            # Every registered Coq module is compiled, assumption-audited and
-            # mutation-tested. Compiling only the module named here is how
-            # MultiSigPolicy.v came to sit in the tree unchecked while the run
-            # still reported PASS.
-            report["coqDeclarations"] = {}
-            report["coqMutationsRejected"] = {}
-            check_coq_modules(COQ_MODULES, coqc, work, logs, report)
-            command = [java, "-Xmx1g", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC",
-                       "-workers", "1", "-coverage", "1", "-config", "SmartAccountSA.cfg",
-                       "SmartAccountSA.tla"]
-            rc, out = run(command, work, logs, "tlc")
-            report["tlc"] = parse_tlc(out, rc)
-            report["toolVersions"]["tlc"] = out.splitlines()[0]
-            model = (work / "SmartAccountSA.tla").read_text()
-            for name, (old, new, invariant) in TLA_MUTATIONS.items():
-                directory = work / ("tla-" + name)
-                directory.mkdir()
-                shutil.copyfile(work / "SmartAccountSA.cfg", directory / "SmartAccountSA.cfg")
-                (directory / "SmartAccountSA.tla").write_text(replace_once(model, old, new))
-                rc, out = run(command, directory, logs, "tlc-" + name + "-mutant")
-                require(rc != 0 and f"Invariant {invariant} is violated" in out,
-                        f"TLC mutation did not produce the expected counterexample: {name}")
-            report["tlcMutationsRejected"] = list(TLA_MUTATIONS)
-            smt = (work / "sa_core.smt2").read_text()
-            rc, out = run([z3, "-T:120", "sa_core.smt2"], work, logs, "z3")
-            report["smt"] = parse_smt(smt, out, rc)
-        # Detect edits made while the tools were running.
-        check_inventory()
-        require(json.loads((ROOT / "source-lock.json").read_text()) == source_lock, "Source lock changed during this run")
-        check_native_core_sources(source_lock, args.native_core_root)
-        require(artifact_hashes() == report["artifactSha256"], "Model artifacts changed during this run")
-        report["modelChecksPassed"] = True
-        coq_mutation_count = sum(len(m) for m in COQ_MODULES.values())
-        print(f"PASS: SA model checks over {len(COQ_MODULES)} Coq modules, "
-              f"source snapshot gate and "
-              f"{coq_mutation_count + len(TLA_MUTATIONS)} semantic mutations")
+        require(not args.reference_models, "Retired prior models are not evidence for this protocol")
+        require(
+            args.model_only,
+            "OPEN: no reviewed implementation/source/NeoVM refinement receipt; "
+            "Use --model-only for abstract checks.",
+        )
+        inputs = snapshot(ROOT.parent)
+        result = check_model(inputs, logs)
+        require(snapshot(ROOT.parent) == inputs, "Inputs changed during verification")
+        report.update(
+            result,
+            modelChecksPassed=True,
+            profileDigest=PROFILE_DIGEST,
+            inputSha256={name: hashlib.sha256(value).hexdigest() for name, value in inputs.items()},
+        )
+        print(
+            f"PASS: SmartAccount Witness-First model only ({len(result['theorems'])} theorems, "
+            f"{len(result['coqMutationsRejected'])} rejected mutations); implementation gate OPEN"
+        )
         return 0
-    except (ValueError, OSError, KeyError, subprocess.TimeoutExpired) as error:
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
         report["failure"] = str(error)
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
     finally:
-        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        save()
 
 
 if __name__ == "__main__":
