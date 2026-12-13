@@ -15,6 +15,10 @@ Protocol/ABI **1** · Record schema **1** · Signing domains **4** (`DsaTx`, `Ds
 | Cryptography and pricing reviewer | [Post-quantum design](SA-POST-QUANTUM.md) | [抗量子设计](SA-POST-QUANTUM.zh-CN.md) |
 | Rollout planner or reviewer of open decisions | [Post-quantum roadmap](SA-PQ-ROADMAP.md) | [抗量子路线图](SA-PQ-ROADMAP.zh-CN.md) |
 
+## SmartAccount and post-quantum signatures in one account
+
+The [Chinese whitepaper](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) (19 pages), [editable presentation](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) (20 slides) and [speaker notes](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md) trace four transactions at one address. They connect the 60-byte verification script to key registration, fee sponsorship, rotation, quorum policy and recovery.
+
 ## Whitepapers and presentations by protocol
 
 SmartAccount covers account identity, thresholds, delegated sessions and recovery. The post-quantum signature protocol covers the scheme registry, registered keys and signing devices for post-quantum accounts. Each has its own activation conditions.

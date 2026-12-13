@@ -15,6 +15,12 @@
 | 密码学与费用评审 | [抗量子设计](SA-POST-QUANTUM.zh-CN.md) | [Post-quantum design](SA-POST-QUANTUM.md) |
 | 上线路线规划者或未决事项评审 | [抗量子路线图](SA-PQ-ROADMAP.zh-CN.md) | [Post-quantum roadmap](SA-PQ-ROADMAP.md) |
 
+## 联合技术白皮书与演示
+
+[19 页中文白皮书](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) · [20 页可编辑演示](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) · [逐页讲稿](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md)
+
+从同一收款地址的四笔交易出发，读懂 60 B 验证脚本、后量子开户、代付和原址换钥，再用门限、会话与恢复实例判断谁能支配资产。
+
 ## 两套独立协议的白皮书与演示
 
 SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签名协议讨论算法注册表、公钥登记和签名设备。两者分别启用。
