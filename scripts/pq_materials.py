@@ -17,40 +17,43 @@ def load(proto):
     specs = [(proto / "neps" / name).read_text(encoding="utf-8") for name in NEPS]
     digest = sha256(b"NeoSmartAccount/Profile" + rfc8785.dumps(profile)).hexdigest()
     if digest != vectors["profileDigest"] or digest not in specs[0]:
-        raise ValueError("PQ profile fingerprint differs from native witness specification")
+        raise ValueError("PQ profile fingerprint differs from signature registry specification")
     fx = vectors["fixtures"]
-    native = vectors["signingDomains"]["Dnative"]
-    preimage = (fx["networkMagicMainnet"].to_bytes(4, "little")
-                + bytes.fromhex(fx["txHashWireHex"]) + bytes([profile["preferredPqcSchemeId"]]))
-    if native["preimageHex"] != preimage.hex() or sha256(preimage).hexdigest() != native["digestHex"]:
-        raise ValueError("Dnative fixture disagrees with the network, transaction hash or scheme")
-    interop = sha256(b"System.Crypto.CheckSigGeneric").hexdigest()[:8]
-    script = "0c20" + fx["sampleKeyHash04Hex"] + "41" + interop
-    if script != fx["nativeUnifiedVerifScriptHex"] or interop != vectors["interop4"]["CheckSigGeneric"]:
-        raise ValueError("Native verification script differs from the commitment and syscall")
+    tx = vectors["signingDomains"]["DsaTx"]
+    preimage = (b"NeoSA/Tx" + bytes([1]) + fx["networkMagicMainnet"].to_bytes(4, "little")
+                + bytes.fromhex(vectors["core"]["wireHex"] + fx["sampleAccountIdWireHex"])
+                + (1).to_bytes(8, "big") + bytes(8) + bytes.fromhex(fx["txHashWireHex"]))
+    if tx["preimageHex"] != preimage.hex() or sha256(preimage).hexdigest() != tx["digestHex"]:
+        raise ValueError("DsaTx fixture disagrees with network, account, counters or transaction hash")
+    script = ("0c14" + fx["sampleAccountIdWireHex"] + "12c0150c067665726966790c14"
+              + vectors["core"]["wireHex"] + "41627d5b52")
+    if script != fx["smartAccountProxyScriptHex"]:
+        raise ValueError("The verification script does not match the account and service")
     metrics = {m["id"]: m for m in vectors["schemeMetrics"]}
     for scheme in profile["scheme"]:
         m = metrics[scheme["id"]]
         if any(m.get(k) != scheme[k] for k in ("name", "keyBytes", "signatureBytes", "launchStatus", "verificationCpuUnits")):
             raise ValueError(f"Descriptor mismatch for {scheme['name']}")
         if scheme["keyBytes"] is not None:
-            total = 1 + sum(n + (2 if n < 256 else 3 if n < 65536 else 5)
-                            for n in (scheme["keyBytes"], scheme["signatureBytes"]))
-            if total != m["nativeUnifiedInvocationBytes"]:
+            proof = 2 + scheme["keyBytes"] + scheme["signatureBytes"]
+            total = proof + (2 if proof < 256 else 3 if proof < 65536 else 5)
+            if total != m["smartAccountOpeningInvocationBytes"]:
                 raise ValueError(f"Invocation size mismatch for {scheme['name']}")
-    # TC-4 tabulates the actual push prefixes and the two fee factors.
+    # Compare single-push sizes and the two fee factors independently.
     rows = []
     for line in specs[0].split("### TC-4:", 1)[1].split("### TC-5:", 1)[0].splitlines():
         cells = re.findall(r"`([^`]+)`", line)
-        if len(cells) == 7 and cells[0].isdigit():
+        if len(cells) == 5 and cells[0].isdigit():
             m = metrics[int(cells[0])]
-            if [int(x.replace(",", "")) for x in cells[3:6]] != [
-                m["nativeUnifiedInvocationBytes"], m["verificationCpuUnits"], m["nativeUnifiedGasAtF300k"]
+            units = (65536 + m["verificationCpuUnits"]) * 1000 + 17381
+            if [int(x.replace(",", "")) for x in cells[1:]] != [
+                m["smartAccountOpeningInvocationBytes"], m["smartAccountSingleInvocationBytes"],
+                m["smartAccountSingleGasAtF300k"], (units * 300001 + 9999999) // 10000000
             ]:
                 raise ValueError(f"TC-4 measurement drift for {cells[0]}")
             rows.append(cells)
     if [r[0] for r in rows] != ["01", "02", "03", "04", "06", "07"]:
-        raise ValueError("Incomplete native witness TC-4 matrix")
+        raise ValueError("Incomplete signature registry TC-4 matrix")
     return {"protocol": "pq", "profile": profile, "vectors": vectors, "tc4": rows,
             "sources": [(name, sha256(text.replace("\r\n", "\n").encode()).hexdigest())
                         for name, text in zip(NEPS, specs)]}

@@ -23,7 +23,6 @@ function digests([e,r,s,g]) {
   const roster = [hash(1),hash(2)];
   const signer = [magic,id,e,r];
   return {
-    native: sdk.nativeDigest(magic, hash(3), 4),
     tx: sdk.txDigest(...signer, hash(3)),
     message: sdk.messageDigest(...signer, 'app.neo.org', hash(4)),
     rotate: sdk.rotateDigest(...signer, 4, hash(1), 100),
@@ -49,7 +48,7 @@ test('every bit combination of counter changes agrees with v1 SDK digest depende
     const current = digests(after);
     const [a,d,h] = projection(after).map((n,i) => n !== projection(before)[i]);
     outcomes.add(JSON.stringify([a,d,h]));
-    const expected = { native:false, tx:a, message:a, rotate:a, propose:a, cancel:a, grant:d,
+    const expected = { tx:a, message:a, rotate:a, propose:a, cancel:a, grant:d,
       revoke:a, all:d, guardians:a || h, recover:h, cancelRecovery:a };
     for (const [key, changed] of Object.entries(expected))
       assert.equal(sdk.toHex(current[key]) !== sdk.toHex(initial[key]), changed, key + ' mask ' + mask);

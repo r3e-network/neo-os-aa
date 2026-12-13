@@ -68,7 +68,7 @@ test("the guide introduces the payment before key derivation and links to both w
     const guide = read("guide");
     const firstPayment = guide.indexOf(edition ? "| 首次付款 |" : "| First payment |");
     assert.ok(firstPayment > 0 && firstPayment < guide.indexOf("proxyScript(accountId)"));
-    assert.ok(firstPayment < guide.indexOf("39 B"), "teach the default payment before the optional template");
+    assert.doesNotMatch(guide, /39 B|CheckSigGeneric|All three formats|三种地址都能/);
     const sdk = read("sdk-usage");
     assert.ok(sdk.includes("resolveAccountIdentity({ initialPublicKey: taggedKey })"));
     assert.ok(sdk.includes("resolveAccountIdentity({ accountId: first.accountId })"));
@@ -84,13 +84,13 @@ test("both guides and diagrams distinguish account templates from signature sche
   for (const edition of ["", ".zh"]) {
     for (const book of ["guide", "architecture", "payments"]) {
       const body = fs.readFileSync(path.join(frontendRoot, "src/assets/docs", book + edition + ".md"), "utf8");
-      const terms = edition ? ["传统账户", "原生后量子账户"] : ["traditional account", "native post-quantum account"];
-      for (const term of [...terms, "SmartAccount", "40 B", "39 B", "60 B", "Signers[0]"]) {
+      const terms = edition ? ["传统账户", "后量子"] : ["traditional account", "post-quantum"];
+      for (const term of [...terms, "SmartAccount", "40 B", "60 B", "Signers[0]"]) {
         assert.ok(body.toLowerCase().includes(term.toLowerCase()), book + edition + " missing " + term);
       }
       if (book === "architecture") {
         const chart = body.split("```mermaid")[1].split("```")[0];
-        for (const term of ["Signers[i]", "CheckSig", "CheckSigGeneric", "SmartAccount.verify", "Application"]) {
+        for (const term of ["Signers[i]", "CheckSig", "SmartAccount.verify", "Application"]) {
           assert.ok(chart.includes(term), "missing diagram label " + term);
         }
       }

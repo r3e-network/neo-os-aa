@@ -67,7 +67,7 @@ test('session batch preserves single results and validates all hashes before one
 
 test('session batch reduces its limit for large registered scheme descriptors before reading session data', async () => {
   const rpc = createNativeFixture();
-  rpc.state.protocol.value[7].value.push(A([I(128), I(1)]));
+  rpc.state.protocol.value[6].value.push(A([I(128), I(1)]));
   let dataReads = 0;
   const reader = createNativeAccountInspector(trust, (method, params) => {
     if (method === 'invokescript') {
@@ -85,18 +85,12 @@ test('session batch reduces its limit for large registered scheme descriptors be
   assert.equal(dataReads, 1);
 });
 
-test('supports independent witness heights, including Track A before B, without caching quotes', async () => {
+test('rejects obsolete discovery tuples and disabled activation', async () => {
   const rpc = createNativeFixture();
   const reader = createNativeAccountInspector(trust, rpc.send);
-  for (const height of [0, 50, 100, 150, null]) {
-    rpc.state.protocol.value[6] = height === null ? N : I(height);
-    rpc.state.protocol.value[8] = I(200 + (height ?? 1));
-    const { network } = await reader.lookup(accountId);
-    assert.equal(network.pqWitnessHeight, height);
-    assert.equal(network.storagePrice, String(200 + (height ?? 1)));
-  }
-  rpc.state.protocol.value[6] = I(-1);
-  await assert.rejects(reader.verify(), /pqWitnessHeight/);
+  rpc.state.protocol.value.splice(6, 0, I(100));
+  await assert.rejects(reader.verify(), /protocol info/i);
+  rpc.state.protocol.value.splice(6, 1);
   rpc.state.protocol.value[5] = I(-1);
   await assert.rejects(reader.verify(), /SmartAccount.*disabled/i);
 });
@@ -254,6 +248,26 @@ test('rejects untrusted input and rejects stale/tampered manifests, wrong genesi
   }
 });
 
+test('threshold exit names exactly the current fallback without changing the active roster', async () => {
+  const rpc = createNativeFixture();
+  const reader = createNativeAccountInspector(trust, rpc.send);
+  const { account } = await reader.lookup(accountId);
+  assert.deepEqual(account.pendingChange.members, [account.custody.keyHash]);
+  assert.equal(account.pendingChange.thresholdM, 0);
+  assert.equal(account.thresholdM, 2);
+  const proposal = rpc.state.account.value[8];
+  for (const keys of [[], [memberPqKeyHash], [custodyKeyHash, memberPqKeyHash]]) {
+    proposal.value[6] = A(keys.map(B));
+    await assert.rejects(reader.lookup(accountId), /custody/i);
+  }
+  proposal.value[6] = A([B(custodyKeyHash)]);
+  rpc.setSingleKey();
+  rpc.state.account.value[8] = proposal;
+  await assert.rejects(reader.lookup(accountId), /custody/i);
+  proposal.value[5] = I(1);
+  assert.equal((await reader.lookup(accountId)).account.pendingChange.thresholdM, 1);
+});
+
 test('custody rotation preserves receiving address and epoch', async () => {
   const rpc = createNativeFixture();
   const reader = createNativeAccountInspector(trust, rpc.send);
@@ -264,7 +278,9 @@ test('custody rotation preserves receiving address and epoch', async () => {
   rpc.state.account.value[1] = I(7); // SLH-DSA
   rpc.state.account.value[2] = B(nextKeyHash);
   rpc.state.account.value[4] = I('9007199254740994');
+  rpc.state.account.value[8] = N;
   const rotated = await reader.lookup(accountId);
+  assert.equal(rotated.account.pendingChange, null);
   assert.equal(rotated.address, first.address);
   assert.equal(rotated.account.custody.schemeId, 7);
   assert.equal(rotated.account.custody.keyHash, nextKeyHash);
@@ -500,21 +516,20 @@ test('new key fees follow SmartAccount activation and live registration eligibil
   rpc.state.height = 99;
   await assert.rejects(reader.verify(), /not active/);
   rpc.state.height = 100;
-  rpc.state.protocol.value[6] = I(150); // Track A is independently scheduled.
   const initial = (await reader.verify()).schemeStatuses;
   assert.deepEqual(initial.map(s => s.registerKeyFeeGas), ['0.071', '0.071', null, '1.99', null, null, null]);
   assert.deepEqual(initial.map(s => s.registrationBytes), [71, 71, null, 1990, null, null, null]);
   rpc.state.height = 101;
-  rpc.state.protocol.value[7].value[3] = A([I(4), I(2)]);
-  rpc.state.protocol.value[7].value[5] = A([I(6), I(1)]);
-  rpc.state.protocol.value[8] = I(200000);
+  rpc.state.protocol.value[6].value[3] = A([I(4), I(2)]);
+  rpc.state.protocol.value[6].value[5] = A([I(6), I(1)]);
+  rpc.state.protocol.value[7] = I(200000);
   const updated = (await reader.verify()).schemeStatuses;
   assert.equal(updated[3].statusLabel, 'Retiring');
   assert.deepEqual(updated.map(s => s.registerKeyFeeGas), ['0.142', '0.142', null, null, null, '1.87', null]);
   assert.deepEqual(updated.map(s => s.registrationBytes), [71, 71, null, null, null, 935, null]);
   assert.equal(initial[3].registerKeyFeeGas, '1.99');
   for (const price of [0, -1, '18446744073709551616']) {
-    rpc.state.protocol.value[8] = I(price);
+    rpc.state.protocol.value[7] = I(price);
     await assert.rejects(reader.verify(), /storagePrice/i);
   }
 });
@@ -617,7 +632,7 @@ test('supports generalized loopback hosts, negative native IDs, 1 MB RPC cap, >7
 
   // Dynamic > 7 scheme (0x80 = 128) uses PUSHINT16 (018000) + getSchemeInfo hydration
   const rpcExt = createNativeFixture();
-  rpcExt.state.protocol.value[7].value.push(A([I(128), I(1)]));
+  rpcExt.state.protocol.value[6].value.push(A([I(128), I(1)]));
   const pk128 = '88'.repeat(64);
   const kh128 = sha256Hex(`80${pk128}`);
   rpcExt.state.keys.set(kh128, A([I(128), B(pk128)]));

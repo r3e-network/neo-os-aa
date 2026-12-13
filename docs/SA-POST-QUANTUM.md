@@ -10,26 +10,38 @@ SmartAccount allocates cross-family scheme IDs `01`–`07` within an extensible 
 
 ID `05` is permanently reserved. IDs `03`, `06` and `07` cannot authorize registrations or transactions at launch. Their activation requires a coordinated hardfork after the four-part review in [SA-NATIVE-OPEN-BOUNDARIES.json](SA-NATIVE-OPEN-BOUNDARIES.json). Wallets must never silently downgrade when a PQ algorithm is unavailable.
 
-## Two-track migration for Neo N3
+## Post-quantum signatures on Neo N3
 
 This upgrade modernizes digital signatures and authorization without encrypting transaction payloads:
-- **Track A (Native Unified Witness):** 39-byte template `0C 20 ‖ keyHash(schemeId, pk) ‖ 41 ‖ 2D 9C 41 32` (`System.Crypto.CheckSigGeneric`) + 3-item `InvocationScript` (`PUSHn(schemeId) ‖ P(pk) ‖ P(sig)`), signing `Dnative` (37 B) statelessly with zero registry reads (`01/02`: 102 B, `04`: 5,268 B, `07`: 7,894 B).
-- **Track B (SmartAccount Proxy):** 60-byte `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proof)`, supporting both `0x01` single-key and `0x04` direct threshold genesis (zero initial delay), atomic `rotateCustody` (address invariant), heterogeneous ECDSA+PQ M-of-N threshold authorization (compact bitmask `0x02`, up to **10-of-10 ML-DSA-65** at `33,096 B` / `0.806 GAS` and **8-of-10 SLH-DSA-SHA2-128s** at `62,854 B` / `1.278 GAS`, `hybridCoAuth` 5-level PQ taxonomy), scoped delegation / `PolicyGuard` (`0x03`), and read-only ERC-1271 `verifyMessage` (`DsaMsg`).
+- **SmartAccount Proxy** 60-byte `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proof)`, supporting both `0x01` single-key and `0x04` direct threshold genesis (zero initial delay), atomic `rotateCustody` (address invariant), heterogeneous ECDSA+PQ M-of-N threshold authorization (compact bitmask `0x02`, up to **10-of-10 ML-DSA-65** at `33,096 B` / `0.806 GAS` and a capacity estimate for the reserved **8-of-10 SLH-DSA-SHA2-128s** at `62,854 B` / `1.278 GAS`, `hybridCoAuth` 5-level PQ taxonomy), scoped delegation / `PolicyGuard` (`0x03`), and read-only ERC-1271 `verifyMessage` (`DsaMsg`).
 
 ## Activation heights and consensus boundaries
 
-Three-layer decoupled activation: Layer 0 (`HF_PostQuantum`) enables the scheme registry, Track A (`PostQuantumWitnessHeight >= HF_PostQuantum`) independently activates stateless native PQ witnesses regardless of `SmartAccountEnabled`, and Track B (`SmartAccountEnabled` / `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum` with `H_SA >= HF_PostQuantum`) independently gates SmartAccount. Transaction v0 ceiling stays `102,400 B` (`MaxTransactionSize`), witness Invocation ceiling is `67,072 B`, and `MaxVerificationGas` is `1.5 GAS`. dBFT consensus validator payloads (`ExtensiblePayload`, `1,024 B`) remain on a separate track.
+At a given height, first determine whether a scheme has been introduced. Earlier lookups return Null and lists omit the ID. A visible scheme moves from reserved (0) to active (1), retiring (2) and retired (0). A retiring scheme can still verify existing roles. An existing member can stay, but a registered nonmember cannot join. Retirement retains the identifier for historical queries. Evaluate the primary quorum, recovery, delegations, pending changes and validator signatures separately.
+
+`HF_PostQuantum` enables the scheme registry. When `SmartAccountEnabled` is true, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height must be at least the fork height. Omit it when the service is disabled. Before activation only the original transaction rules apply. At H_SA and later, eligible SmartAccount transactions may use the extended invocation limit. Use the next block height for mempool checks and the block's own height for replay.
+
+When first deployed in block H_SA, the service is missing from its parent state. An eligible witness can already use the higher limit in H_SA, but the first opening normally verifies in H_SA + 1. For genesis deployment check the actual parent state.
 
 ## Fee and size measurements
 
-For ML-DSA-65 the native witness occupies 5,311 B. A proxy witness occupies 5,330 B at single-key opening and 3,377 B on later single-key payments. The 1,934 B difference between routine payment paths includes both length prefixes and the verification script. The 1,953 B difference within SmartAccount reflects the registered scheme and public key. The [wallet comparison](SA-WALLET-EXPERIENCE.md) separates these costs and shows what to confirm before rotating. The registration figures below for reserved algorithms are projections only.
+ML-DSA-65 uses a 5,330 B opening witness and a 3,377 B later single-key witness. The 1,953 B saving is exactly the public key plus its scheme ID. Both totals include the script length prefixes. Price storage, execution and transaction bytes separately.
 
 Registry insertion (`registerKey`) bills on the true 37-byte database key (`4 B contractId + 1 B prefix + 32 B keyHash`): `(37 + 1 + len(pk)) * StoragePrice`. At `100,000 datoshi/B`: `01/02` = **0.071 GAS**, `04` ML-DSA-65 = **1.990 GAS**, `07` SLH-DSA-SHA2-128s = **0.070 GAS**, `03` UOV = **66.614 GAS**, and `06` Falcon = **0.935 GAS**. SmartAccount imposes `0` outer operation decode surcharge.
 
 ## Keystore and mnemonic backup
 
-Per [nep-pq-keystore.md](../protocol/neps/nep-pq-keystore.md), BIP39 24-word mnemonic + `ξ(schemeId, account, index)` flat domain-separated SHAKE256 derivation backs keys cleanly across extensible `1..255` (`0x01..0xFF`) PQ schemes (`03/04/07` and future PQ schemes seed-only 32 B; `06` full expanded key). `neo-pq-keystore` uses Argon2id + AES-256-GCM; PQ seeds MUST NOT enter NEP-2. [nep-pq-hardware-signer.md](../protocol/neps/nep-pq-hardware-signer.md) also supports multi-scheme and hybrid `coSignatures` firmware manifest verification.
+[Key derivation](../protocol/neps/nep-pq-key-derivation.md) and [encrypted storage](../protocol/neps/nep-pq-keystore.md) serve separate purposes. The wallet derives a 32 B seed from a BIP39 root with SHAKE256 and the scheme, account and key indices. The backup must match the scheme.
+
+| Scheme | Material needed for recovery |
+| --- | --- |
+| `04` | The 32 B ML-DSA-65 seed. |
+| `03` | A 32 B seed or a reference to cached expanded key material. |
+| `06` | An expanded secret key in `sk` mode or a `ref` to that encrypted record. A seed alone is insufficient. |
+| `07` | A 32 B seed or an expanded secret in `sk` mode of 48 or 64 B. |
+
+Only `04` is active at launch among these four. Identifier `05` is permanently reserved. Future schemes must specify their own recovery formats. The keystore uses Argon2id and AES-256-GCM. Keep PQ seeds out of NEP-2. See the [hardware signer draft](../protocol/neps/nep-pq-hardware-signer.md) for device capabilities and firmware signatures.
 
 ## Verification coverage
 
-Bouncy Castle `MLDsaSigner` (FIPS 204) and `SlhDsaSigner` (FIPS 205) are integrated in `CryptoLib.PostQuantum.cs` (with `KeyValidator` Track A/B parity and `MemoryPool` 16-tx per-signer PQ quota) and verified inside full NeoVM C# tests (`1,576/1,576 PASS`, including decoupled Layer-0/Track-A/Track-B activation, unified `keyHash`, `0x04` threshold genesis, `0x12`/`0x80` future-PQ agility & `WitnessRules` scoped-delegation sub-scoping tests) as well as cross-verified in Node.js (`44/44 PASS`, including fail-closed `id > 7` `Unknown` classification and `Retiring` outbound migration preflight) with both `@noble/post-quantum` (`ml_dsa65` and `slh_dsa_sha2_128s`) and built-in Node 24+ `node:crypto` PQC support.
+The implementation uses Bouncy Castle `MLDsaSigner` and `SlhDsaSigner`. ML-DSA-65 is Active at launch. SLH-DSA-SHA2-128s remains Reserved. A provider implementation alone never activates a scheme.

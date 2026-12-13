@@ -21,10 +21,10 @@ public class UT_SmartAccount_PendingGovernance
 {
     public TestContext TestContext { get; set; }
 
-    private static ProtocolSettings Settings => SaAndNativeWitnessSettings;
+    private static ProtocolSettings Settings => SaSettings;
     private const uint ProposedAt = 4;
     private const uint Expiry = 100;
-    private const uint Ready = ProposedAt + SmartAccountProtocol.ThresholdDelayBlocks;
+    private const uint AfterSubmission = ProposedAt + 1;
 
     private static byte[] Admin(TestSignerKey owner, byte action, byte[] payload) =>
         SmartAccountProtocol.ComputeAdminDigest(Settings.Network, NativeContract.SmartAccount.Hash,
@@ -66,9 +66,8 @@ public class UT_SmartAccount_PendingGovernance
         return (snapshot, proposal, recovery);
     }
 
-    private static object[] Rotation(TestSignerKey owner, TestSignerKey target)
+    private static object[] Rotation(TestSignerKey owner, TestSignerKey target, uint expiry)
     {
-        const uint expiry = Ready + SmartAccountProtocol.ThresholdWindowBlocks + 1;
         var digest = Admin(owner, SmartAccountProtocol.AdminActionRotate,
             SmartAccountProtocol.ComputeRotatePayloadHash(target.SchemeId, target.KeyHash, expiry));
         return [owner.AccountId.ToArray(), (BigInteger)target.SchemeId, target.KeyHash, (BigInteger)expiry,
@@ -76,22 +75,38 @@ public class UT_SmartAccount_PendingGovernance
     }
 
     [TestMethod]
-    [DataRow("rotateCustody", Ready)]
-    [DataRow("rotateCustody", Ready + SmartAccountProtocol.ThresholdWindowBlocks + 1)]
-    [DataRow("applyThreshold", Ready)]
-    [DataRow("finalizeRecovery", Ready + SmartAccountProtocol.RecoveryWindowBlocks)]
-    [DataRow("cancelThreshold", Ready)]
-    [DataRow("cancelRecovery", Ready)]
-    public void ConcurrentRequestsPreserveEventOrderAndIndependentCounters(string method, uint height)
+    [DataRow("rotateCustody", false)]
+    [DataRow("rotateCustody", true)]
+    [DataRow("applyThreshold", false)]
+    [DataRow("finalizeRecovery", false)]
+    [DataRow("cancelThreshold", false)]
+    [DataRow("cancelRecovery", false)]
+    public void ConcurrentRequestsPreserveEventOrderAndIndependentCounters(string method, bool afterExpiry)
     {
         var owner = TestSignerKey.CreateEcdsa(11);
         var target = TestSignerKey.CreateMlDsa65(12);
         var (snapshot, proposal, recovery) = Prepare(owner, target, 10);
         byte[] id = owner.AccountId.ToArray();
+        var thresholdRequest = (Array)((Array)InvokeReadOnly(snapshot, Settings, "getAccount", id))[8];
+        var recoveryRequest = (Array)((Array)InvokeReadOnly(snapshot, Settings, "getRecovery", id))[3];
+        uint thresholdReady = (uint)thresholdRequest[1].GetInteger();
+        uint thresholdEnd = (uint)thresholdRequest[2].GetInteger();
+        uint recoveryReady = (uint)recoveryRequest[3].GetInteger();
+        uint recoveryEnd = (uint)recoveryRequest[4].GetInteger();
+        Assert.AreEqual(ProposedAt + SmartAccountProtocol.ThresholdDelayBlocks, thresholdReady);
+        Assert.AreEqual(thresholdReady + SmartAccountProtocol.ThresholdWindowBlocks, thresholdEnd);
+        Assert.AreEqual(ProposedAt + SmartAccountProtocol.RecoveryMinDelayBlocks, recoveryReady);
+        Assert.AreEqual(recoveryReady + SmartAccountProtocol.RecoveryWindowBlocks, recoveryEnd);
+        uint height = afterExpiry ? checked(Math.Max(thresholdEnd, recoveryEnd) + 1) : method switch
+        {
+            "finalizeRecovery" => recoveryEnd,
+            "cancelRecovery" => recoveryReady,
+            _ => thresholdReady,
+        };
         object[] Cancel(byte action, byte[] rid) => [id, rid, BuildSingleProofBlob(owner.Sign(Admin(owner, action, rid)))];
         object[] args = method switch
         {
-            "rotateCustody" => Rotation(owner, target),
+            "rotateCustody" => Rotation(owner, target, height),
             "cancelThreshold" => Cancel(SmartAccountProtocol.AdminActionCancelThreshold, proposal),
             "cancelRecovery" => Cancel(SmartAccountProtocol.AdminActionCancelRecovery, recovery),
             _ => [id]
@@ -143,7 +158,7 @@ public class UT_SmartAccount_PendingGovernance
         byte[] id = owner.AccountId.ToArray();
         void ExpectFailure(byte[] rid, string error)
         {
-            using var app = InvokeNative(snapshot, Settings, method, persistingBlock: MakeBlock(Ready),
+            using var app = InvokeNative(snapshot, Settings, method, persistingBlock: MakeBlock(AfterSubmission),
                 args: [id, rid, System.Array.Empty<byte>()]);
             Assert.AreEqual(VMState.FAULT, app.State);
             Assert.AreEqual(error, app.FaultException.GetBaseException().Message);
@@ -153,8 +168,8 @@ public class UT_SmartAccount_PendingGovernance
         ExpectFailure(proposal[..31], mismatch);
         ExpectFailure([.. recovery, 0], mismatch);
         ExpectFailure(method == "cancelThreshold" ? recovery : proposal, mismatch);
-        using var rotation = InvokeNative(snapshot, Settings, "rotateCustody", persistingBlock: MakeBlock(Ready),
-            args: Rotation(owner, target));
+        using var rotation = InvokeNative(snapshot, Settings, "rotateCustody", persistingBlock: MakeBlock(AfterSubmission),
+            args: Rotation(owner, target, AfterSubmission));
         Assert.AreEqual(VMState.HALT, rotation.State, rotation.FaultException?.ToString());
         Assert.HasCount(3, rotation.Notifications);
         rotation.SnapshotCache.Commit();
@@ -166,8 +181,19 @@ public class UT_SmartAccount_PendingGovernance
     {
         byte[] rid = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
         byte[] hash = new byte[32];
+        var target = SmartAccountRecordCodec.ReadMemberArray(new Array([hash]), 1, 1);
+        Assert.AreSequenceEqual(hash, target.Single());
+        Assert.ThrowsExactly<FormatException>(() => SmartAccountRecordCodec.ReadMemberArray(hash, 1, 1));
+        foreach (var invalid in new[] { new Array(), new Array([hash, rid]), new Array([hash[..31]]),
+            new Array([new byte[33]]), new Array([Neo.VM.Types.StackItem.Null]) })
+            Assert.ThrowsExactly<FormatException>(() => SmartAccountRecordCodec.ReadMemberArray(invalid, 1, 1));
+        Assert.ThrowsExactly<FormatException>(() => SmartAccountRecordCodec.ReadMemberArray(new Array([rid, hash]), 1, 2));
         var proposal = SmartAccountRecordCodec.EncodeProposal(new PendingThresholdRecord(rid, 2, 3, 1, 0, 1, [hash, rid]));
-        var disable = SmartAccountRecordCodec.EncodeProposal(new PendingThresholdRecord(rid, 2, 3, 1, 0, 0, []));
+        var disable = SmartAccountRecordCodec.EncodeProposal(new PendingThresholdRecord(rid, 2, 3, 1, 0, 0, [hash]));
+        Assert.HasCount(93, disable);
+        var oldExit = disable[..61];
+        oldExit[58] = 0;
+        Reject(oldExit, true);
         var recovery = SmartAccountRecordCodec.EncodePendingRecovery(new PendingRecoveryRecord(rid, 4, hash, 2, 3, 1, 1));
         Assert.IsTrue(SmartAccountRecordCodec.ReadProposalRid(disable).SequenceEqual(rid));
         Assert.IsTrue(SmartAccountRecordCodec.ReadProposalRid(proposal).SequenceEqual(rid));
@@ -231,7 +257,7 @@ public class UT_SmartAccount_PendingGovernance
         long Measure(DataCache snapshot)
         {
             using var app = ApplicationEngine.Create(TriggerType.Application, null, snapshot.CloneCache(),
-                MakeBlock(Ready), Settings, 10_000_000_000);
+                MakeBlock(AfterSubmission), Settings, 10_000_000_000);
             app.LoadScript(System.Array.Empty<byte>());
             long start = GC.GetAllocatedBytesForCurrentThread();
             threshold(app, owner.AccountId);

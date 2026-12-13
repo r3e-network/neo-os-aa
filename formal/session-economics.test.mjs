@@ -103,11 +103,9 @@ test('one shared global row, two independent accounts, zero to two remaining val
 
 test('witness cost comparison uses both length prefixes, integer rounding and actual network fees', () => {
   const pq = dailyWitness(4, 300000n);
-  assert.deepEqual(pq, { ordinaryBytes: 5311n, proxyBytes: 3377n, ordinaryFee: 7864538n, proxyFee: 9830922n });
-  const delta = perByte => pq.proxyFee - pq.ordinaryFee + perByte * (pq.proxyBytes - pq.ordinaryBytes);
-  assert.equal(delta(1000n), 32384n);
-  assert.ok(delta(1016n) > 0n && delta(1017n) < 0n);
-  assert.equal(dailyWitness(4, 300001n).ordinaryFee, 7864564n);
+  assert.deepEqual(pq, { openingBytes: 5330n, proxyBytes: 3377n, proxyFee: 9830922n });
+  assert.equal(pq.openingBytes - pq.proxyBytes, 1953n);
+  assert.equal(dailyWitness(4, 300001n).proxyFee, 9830955n);
   const evidence = JSON.parse(readFileSync(new URL('../docs/engineering/NEO-EXPRESS-VALIDATORS.json', import.meta.url)));
   for (const [index, scheme] of [[1,4],[3,1]]) {
     const result = evidence.payments.results[index];
@@ -115,7 +113,7 @@ test('witness cost comparison uses both length prefixes, integer rounding and ac
     assert.equal(BigInt(result.networkFee), costs.proxyFee + BigInt(result.txBytes) * 1000n);
     assert.equal(costs.proxyBytes, BigInt(result.invocationBytes + 60 + (scheme === 4 ? 4 : 2)));
   }
-  assert.equal(dailyWitness(2, 300000n).ordinaryBytes, 143n);
+  assert.equal(dailyWitness(2, 300000n).openingBytes, 163n);
   assert.throws(() => dailyWitness(5, 300000n), /scheme/);
   assert.throws(() => dailyWitness(4, 0n), /execFeeFactor/);
 });

@@ -1,0 +1,115 @@
+{
+  "model": "Storage only, datoshi. ML-DSA-65 unless labeled. Keys are grant counts.",
+  "policy": {
+    "storagePrice": 100000,
+    "maxTTL": 604800000
+  },
+  "durationMs": 86400000,
+  "afterDeadlineGapMs": 1,
+  "atDeadline": {
+    "1": {
+      "v1Fee": "210500000",
+      "v1Bytes": "2105",
+      "markerFee": "5900000",
+      "payloadFee": "20430000",
+      "candidateFee": "26330000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "52": {
+      "v1Fee": "287000000",
+      "v1Bytes": "2105",
+      "markerFee": "11000000",
+      "payloadFee": "273900000",
+      "candidateFee": "284900000",
+      "overwrites": 51,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "53": {
+      "v1Fee": "288500000",
+      "v1Bytes": "2105",
+      "markerFee": "11100000",
+      "payloadFee": "278870000",
+      "candidateFee": "289970000",
+      "overwrites": 52,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "365": {
+      "v1Fee": "756500000",
+      "v1Bytes": "2105",
+      "markerFee": "42400000",
+      "payloadFee": "1829510000",
+      "candidateFee": "1871910000",
+      "overwrites": 364,
+      "beforeCleanupBytes": "2184",
+      "afterCleanupBytes": "60"
+    }
+  },
+  "afterDeadline": {
+    "1": {
+      "v1Fee": "210500000",
+      "v1Bytes": "2105",
+      "markerFee": "5900000",
+      "payloadFee": "20430000",
+      "candidateFee": "26330000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "10": {
+      "v1Fee": "224000000",
+      "v1Bytes": "2105",
+      "markerFee": "6800000",
+      "payloadFee": "204300000",
+      "candidateFee": "211100000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "11": {
+      "v1Fee": "225500000",
+      "v1Bytes": "2105",
+      "markerFee": "6900000",
+      "payloadFee": "224730000",
+      "candidateFee": "231630000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "2183",
+      "afterCleanupBytes": "59"
+    },
+    "365": {
+      "v1Fee": "756500000",
+      "v1Bytes": "2105",
+      "markerFee": "42400000",
+      "payloadFee": "7456950000",
+      "candidateFee": "7499350000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "2184",
+      "afterCleanupBytes": "60"
+    }
+  },
+  "p256AfterDeadline": {
+    "1": {
+      "v1Fee": "18600000",
+      "v1Bytes": "186",
+      "markerFee": "5900000",
+      "payloadFee": "1240000",
+      "candidateFee": "7140000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "264",
+      "afterCleanupBytes": "59"
+    },
+    "365": {
+      "v1Fee": "564600000",
+      "v1Bytes": "186",
+      "markerFee": "42400000",
+      "payloadFee": "452600000",
+      "candidateFee": "495000000",
+      "overwrites": 0,
+      "beforeCleanupBytes": "265",
+      "afterCleanupBytes": "60"
+    }
+  }
+}

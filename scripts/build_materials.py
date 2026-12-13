@@ -196,17 +196,15 @@ def check_examples(truth, slides):
     pk, sig = scheme["keyBytes"], scheme["signatureBytes"]
     # Compare one serialized ML-DSA-65 witness. The transaction witness count is separate.
     fx = truth["vectors"]["fixtures"]
-    invocation = 1 + 3 + pk + 3 + sig
     daily = 3 + 1 + sig
     opening = daily + 1 + pk
-    native_witness = 3 + invocation + 1 + fx["nativeUnifiedVerifScriptBytes"]
     proxy_overhead = 3 + 1 + fx["smartAccountProxyScriptBytes"]
-    expected = {"keyBytes": pk, "signatureBytes": sig, "witness": native_witness,
+    expected = {"keyBytes": pk, "signatureBytes": sig,
                 "openingWitness": opening + proxy_overhead, "dailyWitness": daily + proxy_overhead,
-                "paymentDifference": native_witness - daily - proxy_overhead, "saving": opening - daily}
+                "saving": opening - daily}
     if truth.get("protocol") == "pq":
-        expected["nativeUnifiedInvocationBytes"] = invocation
-        units = 1000 * scheme["verificationCpuUnits"] + 7242
+        expected["smartAccountOpeningInvocationBytes"] = opening
+        units = 1000 * (65536 + scheme["verificationCpuUnits"]) + 17381
         for factor in (300000, 300001):
             expected[f"F={factor}"] = (units * factor + 9999999) // 10000000
     else:
@@ -227,10 +225,10 @@ def check_examples(truth, slides):
     # A correct caption must not conceal an outdated comparison in the speaker notes.
     chapter = 5 if truth.get("protocol") == "pq" else 3
     metric = next(s for s in slides if s["number"] == chapter and s["kind"] == "metric")
-    comparison = f'{expected["paymentDifference"]:,}'
+    comparison = f'{expected["saving"]:,}'
     for field in ("caption", "cues"):
         if not re.search(rf"(?<![0-9]){comparison}(?![0-9])", str(metric[field])):
-            raise ValueError(f"Review paymentDifference in {field}, expected {comparison}")
+            raise ValueError(f"Review saving in {field}, expected {comparison}")
     narrative = " ".join(str((s["lead"], s["rows"], s["cues"], s["caption"])) for s in slides)
     for name, value in expected.items():
         if scheme.get(name, value) != value or not re.search(rf"(?<![0-9]){value:,}(?![0-9])", narrative):
@@ -240,17 +238,11 @@ def check_examples(truth, slides):
 def verification_layout(vectors, pq, labels):
     """Reassemble the byte map independently of the published script fixture."""
     fx = vectors["fixtures"]
-    if pq:
-        script = fx["nativeUnifiedVerifScriptHex"]
-        chunks = ["0c20", fx["nativeUnifiedCommitmentCHex"], "41", vectors["interop4"]["CheckSigGeneric"]]
-        widths = [2, 32, 1, 4]
-        display = {1: "SHA256(schemeId ‖ pk)"}
-    else:
-        script = fx["smartAccountProxyScriptHex"]
-        chunks = ["0c14", fx["sampleAccountIdWireHex"], "12c015", "0c06" + b"verify".hex(),
-                  "0c14" + vectors["core"]["wireHex"], "41" + vectors["interop4"]["ContractCall"]]
-        widths = [2, 20, 3, 8, 22, 5]
-        display = {1: "accountId[20]", 4: "0C 14 ‖ coreHash[20]"}
+    script = fx["smartAccountProxyScriptHex"]
+    chunks = ["0c14", fx["sampleAccountIdWireHex"], "12c015", "0c06" + b"verify".hex(),
+              "0c14" + vectors["core"]["wireHex"], "41" + vectors["interop4"]["ContractCall"]]
+    widths = [2, 20, 3, 8, 22, 5]
+    display = {1: "accountId[20]", 4: "0C 14 ‖ coreHash[20]"}
     if (len(labels) != len(widths) or any(len(row) != 1 for row in labels)
             or "".join(chunks) != script or [len(bytes.fromhex(c)) for c in chunks] != widths):
         raise ValueError("VerificationScript fields do not match the protocol fixture")
@@ -264,6 +256,21 @@ def verification_layout(vectors, pq, labels):
     return rows, widths, script
 
 
+AUTHORITY_LABELS = (
+    "统一账户地址~Unified account address",
+    "60 B VerificationScript",
+    "SmartAccount.verify",
+    "链上账户授权记录~On-chain authorization record",
+    "单钥授权~Single key",
+    "多人门限~Threshold",
+    "会话委托~Session delegation",
+    "统一密码算法注册表~Shared signature registry",
+    "ECDSA", "ML-DSA-65", "未来签名算法~Future schemes",
+    "原址换钥与社会恢复~Key rotation and social recovery",
+)
+AUTHORITY_EDGES = "AB BC CD DE DF DG EH FH GH HI HJ HK DL".split()
+
+
 def build_slides_data(truth, lang):
     """Read one bilingual chapter source. Each exhibit has two speaking paragraphs."""
     zh = lang == "zh-CN"
@@ -271,9 +278,9 @@ def build_slides_data(truth, lang):
     vectors = truth["vectors"]
     spec = pq_materials.SPEC if pq else "protocol/NEO_SmartAccount_Protocol.md"
     source = ROOT / "scripts/publications" / ("pq.txt" if pq else "smartaccount.txt")
-    values = {"@address": vectors["fixtures"]["nativeUnifiedAddressBase58"],
+    values = {"@address": vectors["fixtures"]["smartAccountProxyAddressBase58"],
               "@hash": vectors["fixtures"]["txHashWireHex"],
-              "@digest": vectors["signingDomains"]["Dnative"]["digestHex"]}
+              "@digest": vectors["signingDomains"]["DsaTx"]["digestHex"]}
 
     if not pq:
         values["@proxy"] = truth["replay"]["proxy"]
@@ -301,6 +308,11 @@ def build_slides_data(truth, lang):
             kind, _, diagram = kind.partition(".")
             title, lead, *matrix, caption, first, second = map(localized, lines)
             rows = [row.split("|") for row in matrix]
+            if kind == "authority":
+                if rows or diagram:
+                    raise ValueError("The shared authority map defines its own nodes")
+                diagram = kind
+                rows = [[localized(label)] for label in AUTHORITY_LABELS]
             if not rows or any(len(row) != len(rows[0]) for row in rows):
                 raise ValueError(f"Uneven exhibit in {title}")
             sources = [f"{spec} {reference}" if reference.startswith("§") else reference]
@@ -316,11 +328,11 @@ def build_slides_data(truth, lang):
             if diagram:
                 data[-1]["diagram"] = diagram
     title = paper_title(truth, lang)[0]
-    lead = (("原生交易见证与钱包互操作" if zh else "Native witnesses and wallet interoperability") if pq else
+    lead = (("后量子签名与钱包互操作" if zh else "Post-quantum signatures and wallet interoperability") if pq else
             ("稳定地址、密钥轮换与多人授权" if zh else "Stable addresses, key rotation and shared authority"))
     status = "协议草案 · 公共网络尚未激活" if zh else "Draft proposal · Public activation pending"
-    intro = (("从一笔普通交易出发，复算地址承诺、签名消息和完整见证，最后核对钱包与设备如何完成迁移。" if zh else
-              "Follow an ordinary payment from the address commitment to the signed digest and the serialized witness, then through wallet migration.") if pq else
+    intro = (("从一笔普通交易出发，复算账户标识、签名消息和完整见证，最后核对钱包与设备如何完成迁移。" if zh else
+              "Follow an ordinary payment from the account ID to the signed digest and the serialized witness, then through wallet migration.") if pq else
              ("沿一笔付款追踪身份与权限的区别，再看换钥、门限和恢复如何改变下一笔交易的授权条件。" if zh else
               "Follow a payment through a key change and examine how quorum rules, delegation and recovery affect the next transaction."))
     cover = entry("cover", title, lead, "", [], status, [intro],
@@ -390,7 +402,13 @@ def render_pptx(truth, lang: str, deck_path: Path, script_path: Path):
             parts[part] = bind_fields(template.read(part).decode(), presentation_fields(sd))
             parts[notes] = bind_fields(template.read(notes).decode(), {k: sd[k] for k in ("cues", "sources")})
             script_lines.extend([f"## Slide {idx}: {sd['title']}", "", sd["lead"], ""])
-            if sd["rows"]:
+            if sd["kind"] == "authority":
+                script_lines.extend(["```mermaid", "flowchart TD"])
+                for i, (label,) in enumerate(sd["rows"]):
+                    script_lines.append(f'    {chr(65 + i)}["{label}"]')
+                script_lines.extend(f"    {a} --> {b}" for a, b in AUTHORITY_EDGES)
+                script_lines.extend(["```", ""])
+            elif sd["rows"]:
                 for row in sd["rows"]:
                     script_lines.append("- " + " · ".join(row))
                 script_lines.append("")
@@ -418,6 +436,9 @@ def render_pptx(truth, lang: str, deck_path: Path, script_path: Path):
 
 
 def exhibit(rows, header=False):
+    if not rows or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError("A publication table must have a consistent, positive column count")
+
     def row(values, cell):
         return "<tr>" + "".join(f"<{cell}>{html.escape(str(v))}</{cell}>" for v in values) + "</tr>"
     headings = f"<thead>{row(rows[0], 'th')}</thead>" if header else ""
@@ -433,19 +454,25 @@ def technical_detail(truth, slide, zh):
     details = []
     if truth.get("protocol") == "pq":
         if topic == (1, "rows"):
-            details = [["Wallet", "tx.Hash  →  Dnative  →  ML-DSA-65  →  InvocationScript"],
-                       ["Node", "VerificationScript  →  CheckSigGeneric  →  Boolean"]]
+            details = [["Wallet", "DsaTx  →  ML-DSA-65  →  proof  →  InvocationScript"],
+                       ["Node", "proxyScript  →  SmartAccount.verify  →  Boolean"]]
         elif topic == (3, "rows"):
-            details = [["C32", fx["nativeUnifiedCommitmentCHex"]],
-                       ["Script", fx["nativeUnifiedVerifScriptHex"]],
-                       ["Hash160", fx["nativeUnifiedAddressWireHex"]]]
+            details = [["ID", fx["sampleAccountIdWireHex"]],
+                       ["Script", fx["smartAccountProxyScriptHex"]],
+                       ["Hash160", fx["smartAccountProxyAddressWireHex"]]]
         elif topic == (4, "vector"):
-            details = [["Preimage", vectors["signingDomains"]["Dnative"]["preimageHex"]]]
+            details = [["Preimage", vectors["signingDomains"]["DsaTx"]["preimageHex"]]]
         elif topic == (5, "metric"):
-            details = [["VarBytes", "FD 94 14 ‖ InvocationScript[5268] ‖ 27 ‖ VerificationScript[39]"]]
+            details = [["Opening", "FD 92 14 ‖ InvocationScript[5266] ‖ 3C ‖ VerificationScript[60]"],
+                       ["Payment", "FD F1 0C ‖ InvocationScript[3313] ‖ 3C ‖ VerificationScript[60]"]]
         elif topic == (6, "flow"):
             details = [["R", "min(NetworkFee − Size × FeePerByte − attributeFees, 150,000,000)"],
-                       ["04 + 04", "R ≥ 15,729,076 datoshi   (F = 300,000)"]]
+                       ["04 + 04", "R ≥ 19,661,844 datoshi   (F = 300,000)"]]
+        elif topic == (11, "table"):
+            details = [["introduced", "Null  →  0  " + ("或直接进入 1" if zh else "or directly to 1")],
+                       ["activation", "1   Active"],
+                       ["retiring", "2   Retiring"],
+                       ["retired", "0   " + ("保留编号与历史规则" if zh else "ID and historical rules retained")]]
         elif topic == (8, "flow"):
             details = [["0–15", '0E ‖ UTF8("neo-pq-seed/v1") ‖ 04'],
                        ["16–23", "BE32(account) ‖ BE32(index)"], ["24–87", "rootSeed[64]"]]
@@ -453,7 +480,7 @@ def technical_detail(truth, slide, zh):
             details = [["AAD", 'UTF8("neo-pq-keystore") ‖ version ‖ schemeId ‖ JCS({m,p,t}) ‖ UTF8(addressHint)'],
                        ["Argon2id", "m ≥ 19,456 KiB, t ≥ 2, p ≥ 1  /  m ≥ 2,097,152 KiB, t ≥ 1, p ≥ 4"]]
         elif topic == (10, "flow"):
-            size = int(next(r[3] for r in truth["tc4"] if r[0] == "04").replace(",", ""))
+            size = int(next(r[1] for r in truth["tc4"] if r[0] == "04").replace(",", ""))
             for interface, payload in (("USB HID", 48), ("APDU", 239), ("BLE ATT", 228), ("QR", 224)):
                 frames = (size + payload - 1) // payload
                 details.append([interface, f"ceil({size:,} B / {payload} B) = {frames} " + ("帧" if zh else "frames")])
@@ -491,6 +518,12 @@ def technical_detail(truth, slide, zh):
     elif topic == (7, "table") and len(slide["rows"]) == 5:
         details = [["delay", "max(base, ceil(base × 15,000 / msPerBlock))"],
                    ["next block", "h < endHeight  &&  h + 1 ≥ readyHeight"]]
+    elif topic == (7, "table"):
+        exit_row = vectors["signingDomains"]["DsaAdminReturnToSingle"]
+        details = [["0x58", "61 B + 32 B = 93 B     M=0, N=1"],
+                   ["action 02", "SHA256(LE32(expiryBlock) ‖ 00 ‖ 01 ‖ custodyKeyHash)"],
+                   ["epoch / gen", "2 / 1     expiryBlock = 1234567"],
+                   ["rid", exit_row["ridHex"]]]
     elif topic == (8, "flow"):
         details = [["Direct", "ScriptHash = allowedContract"], ["Guard", "CallingScriptHash = allowedContract"]]
     elif topic == (9, "flow"):
@@ -506,10 +539,47 @@ def technical_detail(truth, slide, zh):
     return '<div class="detail">' + exhibit(details) + '</div>'
 
 
+def authority_html(rows):
+    """Print the same twelve labels as the editable slide, with one path per directed edge."""
+    if len(rows) != len(AUTHORITY_LABELS) or any(len(row) != 1 for row in rows):
+        raise ValueError("Invalid account authority diagram")
+    # Centers and widths in a 660 by 452 print area. Leave room beside D for the management branch.
+    layout = {
+        "A": (330, 0, 246), "B": (330, 66, 246), "C": (330, 132, 246),
+        "D": (330, 198, 246), "L": (570, 198, 180),
+        "E": (95, 270, 190), "F": (330, 270, 190), "G": (565, 270, 190),
+        "H": (330, 342, 246), "I": (95, 414, 190), "J": (330, 414, 190), "K": (565, 414, 190),
+    }
+    nodes = []
+    for index, (label,) in enumerate(rows):
+        key = chr(65 + index)
+        x, y, width = layout[key]
+        role = "primary" if key in "ADH" else "management" if key == "L" else "standard"
+        nodes.append(f'<p class="{role}" style="left:{(x-width/2)/6.6:.3f}%;top:{y/4.52:.3f}%;'
+                     f'width:{width/6.6:.3f}%">{html.escape(label)}</p>')
+    links = []
+    for a, b in AUTHORITY_EDGES:
+        x1, y1, _ = layout[a]
+        x2, y2, _ = layout[b]
+        if b == "L":
+            path = "M453 217 H478"
+        elif x1 == x2:
+            path = f"M{x1} {y1 + 38} V{y2 - 2}"
+        else:
+            path = f"M{x1} {y1 + 38} V{(y1 + 38 + y2) // 2} H{x2} V{y2 - 2}"
+        links.append(f'<path data-edge="{a}{b}" d="{path}" marker-end="url(#arrow)"/>')
+    return ('<div class="authority-map"><svg viewBox="0 0 660 452" aria-hidden="true">'
+            '<defs><marker id="arrow" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" '
+            'refX="8" refY="4" orient="auto"><path fill="#00664f" d="M0 0 L8 4 L0 8 Z"/></marker></defs>'
+            f'<g stroke="#00664f" fill="none" stroke-width="1.7">{"".join(links)}</g></svg>{"".join(nodes)}</div>')
+
+
 def diagram_html(slide):
     """Keep each row's heading and detail together in the printed diagram."""
     kind = slide["diagram"]
     rows = slide["rows"]
+    if kind == "authority":
+        return authority_html(rows)
     layouts = {
         "join": (0, "→", 1, "↘", 4, 2, "→", 3, "↗"),
         "choice": (0, "↗", 1, "→", 2, "↘", 3, "→", 4),
@@ -572,8 +642,8 @@ def build_whitepaper_sections(truth, lang):
         sections[-1]["body"] += f'<article class="appendix"><h2>{label}</h2>{description}{table}</article>'
 
     if pq:
-        head = (["编号", "公钥前缀", "签名前缀", "调用 B", "CPU", "F 300,000", "F 300,001"] if zh else
-                ["ID", "Key push", "Sig push", "Bytes", "CPU", "F 300,000", "F 300,001"])
+        head = (["编号", "开户调用 B", "后续单签调用 B", "F 300,000", "F 300,001"] if zh else
+                ["ID", "Opening invocation B", "Later invocation B", "F 300,000", "F 300,001"])
         appendix("附录　编码与验证费" if zh else "Appendix   Encoding and verification fees",
                  exhibit([head, *truth["tc4"]], True),
                  "<p>" + ("表中费用为单个见证的验证费，单位为 datoshi。预留算法的数据仅供容量规划。" if zh else
@@ -627,7 +697,7 @@ def paper_title(truth, lang):
     zh = lang == "zh-CN"
     if truth.get("protocol") == "pq":
         name = "Neo N3 后量子签名" if zh else "Neo N3 Post-Quantum"
-        subtitle = "原生见证协议技术白皮书" if zh else "Native Signature Protocol Whitepaper"
+        subtitle = "算法与互操作技术白皮书" if zh else "Signature Protocol Whitepaper"
     else:
         name = "Neo N3 SmartAccount"
         subtitle = "原生智能账户技术白皮书" if zh else "Witness-First Technical Whitepaper"
@@ -636,7 +706,7 @@ def paper_title(truth, lang):
 
 def evidence_label(truth):
     if truth.get("protocol") == "pq":
-        return "System.Crypto.CheckSigGeneric"
+        return "SmartAccount.verify"
     models = sum(truth["proof_counts"][:3])
     tests = truth["tests"]
     return f"Coq {models} · CIL {truth['proof_counts'][3]} · C# {tests['native']:,} · SDK {tests['sdk']}"
@@ -663,23 +733,23 @@ def render_whitepaper_html(truth, lang: str, page_map: dict[str, int] | None) ->
     product, edition, doc_title = paper_title(truth, lang)
     artwork = base64.b64encode((PQ_ART if pq else COVER_ART).read_bytes()).decode("ascii")
     if pq:
-        banner = "NATIVE SIGNATURES"
+        banner = "POST-QUANTUM SIGNATURES"
         revision = "PQ   /   N3"
-        subtitle = ("无状态交易见证 · 算法注册表 · 钱包与设备互操作" if zh else
-                    "Stateless witnesses · Scheme registry · Wallet and device interoperability")
-        caption = "CheckSigGeneric  2d9c4132   ·   Dnative preimage  37 B   ·   VerificationScript  39 B"
+        subtitle = ("签名算法 · 链上登记 · 钱包与设备互操作" if zh else
+                    "Signature registry · Key registration · Wallet and device interoperability")
+        caption = "SmartAccount.verify   ·   DsaTx preimage  101 B   ·   VerificationScript  60 B"
         summary = [
-            ("原生验证入口" if zh else "Native verification", "System.Crypto.CheckSigGeneric"),
+            ("验证入口" if zh else "Verification", "SmartAccount.verify"),
             ("首发后量子算法" if zh else "Launch PQ scheme", "04 · ML-DSA-65"),
-            ("验证脚本" if zh else "Verification script", "39 B"),
-            ("签名摘要" if zh else "Signing digest", "Dnative · 32 B"),
+            ("验证脚本" if zh else "Verification script", "60 B"),
+            ("签名摘要" if zh else "Signing digest", "DsaTx · 32 B"),
             ("调用脚本上限" if zh else "Invocation ceiling", f"{p['witnessInvocationMaxBytes']:,} B"),
             ("交易上限" if zh else "Transaction ceiling", f"{p['transactionMaxBytes']:,} B"),
         ]
     else:
         abi = truth["abi"]
         banner = "SMARTACCOUNT"
-        revision = truth["boundaries"]["date"]
+        revision = truth["boundaries"]["lastReviewed"]
         subtitle = (f"原生 ABI v{abi['abiVersion']} · {len(abi['methods'])} 个方法 · {len(abi['events'])} 个事件" if zh else
                     f"Native ABI v{abi['abiVersion']} · {len(abi['methods'])} methods · {len(abi['events'])} events")
         caption = f"coreHash  {v['core']['displayHex']}  ·  DsaTx {v['signingDomains']['DsaTx']['preimageBytes']} B"
@@ -695,8 +765,8 @@ def render_whitepaper_html(truth, lang: str, page_map: dict[str, int] | None) ->
     highlights = "".join(f"<div><strong>{html.escape(key)}</strong><code>{html.escape(value)}</code></div>"
                          for key, value in summary)
     if pq:
-        abstract = ("本文提出一种支持 Neo N3 原生后量子账户的通用交易见证。固定长度的验证脚本承诺算法与公钥，节点从每笔交易取得完整签名材料。以 ML-DSA-65 为例，本文逐字节推导地址、签名域和单个见证的 5,311 字节开销，说明钱包如何处理备份、硬件签名与地址迁移。" if zh else
-                    "This proposal defines a generic witness for native post-quantum accounts on Neo N3. A fixed script commits to a scheme and key. Each spend supplies the full signing material. The ML-DSA-65 example derives the address, signed digest and 5,311-byte witness, then examines backup, hardware signing and migration.")
+        abstract = ("本文说明 Neo N3 如何为同一账户引入后量子签名。钱包在首次付款中登记算法与公钥，后续由节点读取当前权限。以 ML-DSA-65 为例，单签见证从 5,330 字节降至 3,377 字节。文中逐字节核对验证脚本、摘要和费用，并给出密钥备份、设备签名与算法退役的操作顺序。" if zh else
+                    "A Neo N3 account can use a post-quantum signature from its first payment. The opening transaction registers the scheme and public key. Later payments resolve the current authority on chain. For ML-DSA-65, the serialized single-key witness falls from 5,330 to 3,377 bytes. This paper derives the script, digest and fees and traces backup, device signing and algorithm retirement.")
     else:
         abstract = ("SmartAccount 让 Neo N3 账户在更换密钥、引入多人授权和恢复控制权时沿用原收款地址。固定代理脚本引用链上权限，用户仍发送标准交易。本文以两笔实测付款说明权限如何交接，并量化公钥登记、门限签名和延迟治理的成本与限制。" if zh else
                     "SmartAccount preserves a Neo N3 receiving address across rotation, quorum changes and recovery. A fixed proxy resolves current authority on chain. Two recorded payments illustrate the handover. We derive the costs and limits of key registration, quorum signatures and delayed governance.")
@@ -774,6 +844,15 @@ def render_whitepaper_html(truth, lang: str, page_map: dict[str, int] | None) ->
   .band b:nth-child(2) {{ background:#00664f; color:white; }}
   .wire td {{ padding:2mm 1.4mm; font-size:10pt; }}
   .wire td:first-child {{ white-space:pre; }}
+  .wire > p:last-of-type {{ text-align:left; }}
+  .authority figure {{ margin:4mm 0; }}
+  .authority-map {{ position:relative; aspect-ratio:660/452; width:100%; }}
+  .authority-map svg {{ display:block; width:100%; }}
+  .authority-map p {{ position:absolute; height:8.407%; margin:0; display:grid; place-items:center;
+      font-size:11pt; line-height:1.15; font-weight:600; text-align:center; box-sizing:border-box;
+      border:.7pt solid #b5d5ce; background:#f2f8f6; color:#092621; }}
+  .authority-map p.primary {{ color:white; border-color:#08493d; background:#08493d; }}
+  .authority-map p.management {{ color:#78440f; border-color:#c59846; background:#fff6e6; font-size:10pt; }}
   .wire td:last-child, .wire p.hex {{ font:10pt/1.5 Consolas,monospace; text-align:left; }}
   .wire p.hex {{ word-break:break-all; margin:2mm 0 0; }}
   .diagram {{ display:grid; grid-template-columns:1fr 6mm 1fr 6mm 1fr; align-items:center;
@@ -978,10 +1057,9 @@ def outputs(truth):
 
 def check_scope(truth, path, text, errors):
     pq = truth.get("protocol") == "pq"
-    required = (("Dnative", "CheckSigGeneric", "PostQuantumWitnessHeight", "ML-DSA-65") if pq
+    required = (("DsaTx", "SmartAccount.verify", "HF_PostQuantum", "ML-DSA-65") if pq
                 else ("rotateCustody", "grantSessionKey", "initiateRecovery"))
-    excluded = (("DsaTx", "DsaAdmin", "bootstrapAccount", "Coq", "rotateCustody") if pq
-                else ("CheckSigGeneric", "nativeUnifiedVerifScriptHex"))
+    excluded = ("CheckSigGeneric", "nativeUnifiedVerifScriptHex", "Dnative", "PostQuantumWitnessHeight")
     for term in required:
         if term not in compact(text):
             errors.append(f"{path.name}: missing protocol topic {term}")

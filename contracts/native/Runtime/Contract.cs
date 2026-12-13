@@ -143,20 +143,6 @@ namespace Neo.SmartContract
         }
 
         /// <summary>
-        /// Creates the fixed 39-byte Track A unified post-quantum verification script (REQ-SA-NATIVE-001):
-        /// <c>0C 20 || keyHash(32) || 41 || 2D 9C 41 32</c>, where <c>keyHash = SHA256(U8(schemeId) || publicKey)</c>.
-        /// </summary>
-        public static byte[] CreateUnifiedSignatureRedeemScript(ReadOnlySpan<byte> commitment)
-        {
-            if (commitment.Length != Native.CryptoLib.KeyHashSize)
-                throw new ArgumentException("A unified keyHash commitment SHA256(U8(schemeId) || pk) is exactly 32 bytes.", nameof(commitment));
-            using ScriptBuilder sb = new();
-            sb.EmitPush(commitment.ToArray());
-            sb.EmitSysCall(ApplicationEngine.System_Crypto_CheckSigGeneric);
-            return sb.ToArray();
-        }
-
-        /// <summary>
         /// Gets the BFT address for the specified public keys.
         /// </summary>
         /// <param name="pubkeys">The public keys to be used.</param>

@@ -139,7 +139,7 @@ test('four SDK transactions and native execution records preserve one proxy acro
   const before = tx.Transaction.deserialize(vector.payment);
   assert.equal(before.script.toString(), payment.script.toString());
   assert.ok(payment.script.toString().includes(Buffer.from('transfer').toString('hex')));
-  assert.ok(payment.script.toString().includes(sdk.toHex(sdk.nativeUnifiedAddress(4, sdk.fromHex(vector.publicKey, 1952)))));
+  assert.ok(payment.script.toString().includes(vector.recipient));
   const plan = await sdk.prepareSingleKeyTransaction(chain, { accountId,
     script: Uint8Array.from(Buffer.from(payment.script.toString(), 'hex')) });
   assert.deepEqual(plan.receivingAddress, receivingAddress);
@@ -196,7 +196,7 @@ test('one read-only quote matches separate reads for new and reused keys at live
   const quote = () => batched.quoteRegisterKeyFee(4, pk);
   for (const [key, price] of [[missing, 100000n], [evidence.originalKey, 79999n], [missing, 1n]]) {
     row = key;
-    info.value[8].value = String(price);
+    info.value[7].value = String(price);
     calls.length = 0;
     const reference = await separate.quoteRegisterKeyFee(4, pk);
     assert.deepEqual(calls, ['invokefunction', 'invokefunction']);
@@ -219,7 +219,7 @@ test('one read-only quote matches separate reads for new and reused keys at live
   assert.equal(estimate.storageFeeDatoshi, 1990n);
   assert.deepEqual(calls, ['invokefunction']);
   const retiring = structuredClone(info);
-  retiring.value[7].value[3].value[1].value = '2';
+  retiring.value[6].value[3].value[1].value = '2';
   for (const [reply, reason] of [
     [{ state: 'FAULT', stack: [info, row] }, /HALT/],
     [{ state: 'HALT', stack: [info] }, /stack/],

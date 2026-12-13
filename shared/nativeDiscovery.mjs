@@ -41,16 +41,30 @@ const vmMax = (1n << 255n) - 1n;
 const u32Max = 0xffffffffn;
 const coreBytes = fromDisplayHash160(CORE_HASH);
 const expectedProfileDigest = fromHex(PROFILE_DIGEST, 32);
+const rebindingReads = Symbol('rebindingReads');
+const MAX_BASE64_CHARS = 136536;
+
+// Shared client-side sizing policy. Transports still enforce their own byte limits.
+export const RPC_MAX_RESPONSE_BYTES = 1_048_576;
+export function keyBatchCapacity(schemes, { session = false, unknown = false } = {}) {
+  const largestKey = Math.max(...Object.values(schemes).map(s => s.keyBytes ?? 0));
+  const encoded = Math.max(unknown ? MAX_BASE64_CHARS : 0, Math.ceil(largestKey / 3) * 4);
+  const rowBudget = encoded + 256 + (session ? 1024 : 0);
+  const overhead = session ? 8192 : 4096;
+  return Math.max(1, Math.floor((RPC_MAX_RESPONSE_BYTES - overhead) / rowBudget));
+}
 
 // Neo N3 LedgerContract in display byte order. Only the fixed calls below
 // are admitted to this off-chain script. No wallet script or signer is used.
 const LEDGER = '0xda65b600f7124ce6c79950c1772a36403104f2be';
 const READ_ONLY = 5;
-function signingReadScript(accountId) {
+function accountReadScript(accountId, { signing, withAddress }) {
   const calls = batchContractCallsScript([
-    { contractHash: LEDGER, method: 'currentIndex', callFlags: READ_ONLY },
+    signing
+      ? { contractHash: LEDGER, method: 'currentIndex', callFlags: READ_ONLY }
+      : { contractHash: CORE_HASH, method: 'getRecovery', args: [accountId], callFlags: READ_ONLY },
     { contractHash: CORE_HASH, method: 'getProtocolInfo', callFlags: READ_ONLY },
-    { contractHash: CORE_HASH, method: 'getAccountAddress', args: [accountId], callFlags: READ_ONLY },
+    ...(withAddress ? [{ contractHash: CORE_HASH, method: 'getAccountAddress', args: [accountId], callFlags: READ_ONLY }] : []),
     { contractHash: CORE_HASH, method: 'getAccount', args: [accountId], callFlags: READ_ONLY },
   ]);
   // Keep the account tuple on the stack. Return immediately if !exists
@@ -118,7 +132,7 @@ function fromDisplayHash256(value) {
 }
 
 function base64Decode(value) {
-  if (typeof value !== 'string' || value.length > 136536) die('invalid or oversized RPC bytes');
+  if (typeof value !== 'string' || value.length > MAX_BASE64_CHARS) die('invalid or oversized RPC bytes');
   let raw;
   try { raw = atob(value); } catch { die('invalid Base64 in RPC ByteString'); }
   if (btoa(raw) !== value) die('noncanonical Base64');
@@ -267,8 +281,8 @@ export async function discoverAccount(rpc, trust, options = {}) {
   );
   const height = parseHeight(blockCount);
 
-  // Unified 10-element tuple:
-  // [1, networkMagic, genesisHash, core20, profileDigest, activationHeight, pqWitnessHeight, schemeStatuses, storagePrice, baseCpuUnits]
+  // Account 9-element tuple:
+  // [1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]
   const parseProtocolInfo = (rawInfo) => {
     const [
       protocolVersion,
@@ -277,11 +291,10 @@ export async function discoverAccount(rpc, trust, options = {}) {
       infoCore,
       infoDigest,
       rawActivationHeight,
-      rawPqWitnessHeight,
       rawSchemeStatuses,
       rawStoragePrice,
       rawBaseCpuUnits,
-    ] = expectArray(rawInfo, 10, 'getProtocolInfo');
+    ] = expectArray(rawInfo, 9, 'getProtocolInfo');
 
     if (
       protocolVersion !== BigInt(PROTOCOL_VERSION)
@@ -297,11 +310,6 @@ export async function discoverAccount(rpc, trust, options = {}) {
     const actHeight = Number(uint(rawActivationHeight, u32Max, 'activationHeight'));
     if (expectedActivation !== null && actHeight !== expectedActivation) {
       die('getProtocolInfo activationHeight does not match trusted activationHeight');
-    }
-
-    let pqHeight = null;
-    if (rawPqWitnessHeight !== null) {
-      pqHeight = Number(uint(rawPqWitnessHeight, u32Max, 'pqWitnessHeight'));
     }
 
     if (!Array.isArray(rawSchemeStatuses) || rawSchemeStatuses.length < 7 || rawSchemeStatuses.length > 255) {
@@ -334,7 +342,6 @@ export async function discoverAccount(rpc, trust, options = {}) {
       coreHash: CORE_HASH,
       profileDigest: PROFILE_DIGEST,
       activationHeight: actHeight,
-      pqWitnessHeight: pqHeight,
       schemeStatuses: Object.freeze({ ...statuses }),
       storagePrice: liveStoragePrice,
       baseCpuUnits: liveBaseCpu,
@@ -345,7 +352,6 @@ export async function discoverAccount(rpc, trust, options = {}) {
   const initialInfo = await getProtocolInfo();
   const {
     activationHeight,
-    pqWitnessHeight,
     schemeStatuses,
     storagePrice,
     baseCpuUnits,
@@ -447,7 +453,9 @@ export async function discoverAccount(rpc, trust, options = {}) {
       if (pEnd < pReady) die('pendingChange.endHeight cannot precede readyHeight');
       const pM = Number(uint(pendingM, BigInt(THRESHOLD_ROSTER_MAX), 'pendingChange.thresholdM'));
       const pMembers = rawPendingMembers.map((m, idx) => bytes(m, 32, `pendingChange.members[${idx}]`));
-      if (pM === 0 && pMembers.length !== 0) die('pendingChange disable proposal cannot carry members');
+      if (pM === 0 && (mode !== 1 || pMembers.length !== 1 || compareBytes(pMembers[0], custodyKeyHash) !== 0)) {
+        die('pendingChange threshold exit requires Mode 1 and exactly the current custody key hash');
+      }
       if (pM > 0 && pMembers.length < pM) die('pendingChange has invalid M-of-N dimensions');
       assertSortedUniqueHashes(pMembers, 'pendingChange.members');
       pendingChange = {
@@ -575,22 +583,31 @@ export async function discoverAccount(rpc, trust, options = {}) {
   // Decode only one invocation. Reuse the individual RPC decoders, including
   // local proxy derivation and the scheme-bound public key commitment check.
   const batchSigningReads = options?.batchSigningReads === true;
-  const getSigningSnapshot = batchSigningReads ? async (accountId) => {
+  const batchAccountReads = options?.batchAccountReads === true;
+  const readSnapshot = async (accountId, purpose) => {
+    const signing = purpose === 'signing';
+    const withAddress = purpose !== 'status';
+    const required = withAddress ? 4 : 3;
     const id = Uint8Array.from(hash160(accountId, 'accountId'));
-    const result = await rpc('invokescript', [base64Encode(signingReadScript(id))]);
+    const result = await rpc('invokescript', [base64Encode(accountReadScript(id, { signing, withAddress }))]);
     const stack = result?.stack;
-    if (result?.state !== 'HALT' || !Array.isArray(stack) || (stack.length !== 4 && stack.length !== 5))
-      die('signing snapshot requires HALT with a four or five item stack');
-    const height = Number(uint(stackValue(stack[0]), u32Max, 'height'));
+    if (result?.state !== 'HALT' || !Array.isArray(stack) || (stack.length !== required && stack.length !== required + 1))
+      die(`${purpose} snapshot requires HALT with ${required} or ${required + 1} stack items`);
+    const first = stackValue(stack[0]);
+    const height = signing ? Number(uint(first, u32Max, 'height')) : undefined;
     const info = parseProtocolInfo(stackValue(stack[1]));
-    const address = await parseAddress(id, stackValue(stack[2]));
-    const state = await parseAccount(stackValue(stack[3]));
+    const address = withAddress ? await parseAddress(id, stackValue(stack[2])) : undefined;
+    const state = await parseAccount(stackValue(stack[required - 1]));
     const single = state.exists && state.mode === 0;
-    if (stack.length !== (single ? 5 : 4)) die('signing snapshot stack does not match account mode');
-    const key = single ? await parseKey(state.custodyKeyHash, stackValue(stack[4])) : null;
+    if (stack.length !== required + Number(single)) die('account snapshot stack does not match account mode');
+    const key = single ? await parseKey(state.custodyKeyHash, stackValue(stack[required])) : null;
     if (single && key?.schemeId !== state.custodySchemeId) die('missing or inconsistent registered key');
-    return { height, info, address, state, key };
-  } : undefined;
+    if (signing) return { height, info, address, state, key };
+    const recovery = await parseRecovery(first);
+    if (state.exists !== (recovery !== null)) die('recovery state disagrees with account existence');
+    return { info, address, state, key, recovery };
+  };
+  const getSigningSnapshot = batchSigningReads ? accountId => readSnapshot(accountId, 'signing') : undefined;
 
   // [schemeId, name, keyBytes, signatureBytes, verifyCpuUnits, statusAtHeight]
   const getSchemeInfo = async (schemeId) => {
@@ -708,12 +725,16 @@ export async function discoverAccount(rpc, trust, options = {}) {
     return bytes(raw, 32, 'txSessionKey');
   };
 
-  const resolveAccountIdFromReceivingAddress = async (receivingAddress) => {
-    const proxyWire = await parseReceivingAddressWire(receivingAddress, hashSha256);
+  const lookupIndex = async (proxyWire) => {
     const storageKey = Uint8Array.of(0x11, ...proxyWire);
     const rawB64 = await rpc('getstorage', [CORE_HASH, base64Encode(storageKey)]);
     if (rawB64 === null || rawB64 === undefined || rawB64 === '') return null;
-    const accountIdWire = bytes(base64Decode(rawB64), 20, '0x11 accountId');
+    return bytes(base64Decode(rawB64), 20, '0x11 accountId');
+  };
+  const resolveAccountIdFromReceivingAddress = async (receivingAddress) => {
+    const proxyWire = await parseReceivingAddressWire(receivingAddress, hashSha256);
+    const accountIdWire = await lookupIndex(proxyWire);
+    if (!accountIdWire) return null;
     const verifiedProxy = await getAccountAddress(accountIdWire);
     if (compareBytes(verifiedProxy, proxyWire) !== 0) {
       die('0x11 receivingAddress reverse index disagrees with getAccountAddress');
@@ -721,8 +742,9 @@ export async function discoverAccount(rpc, trust, options = {}) {
     return accountIdWire;
   };
 
-  const getRecovery = async (accountId) => {
-    const row = await invoke(CORE_HASH, 'getRecovery', [toRpcHash160(accountId, 'accountId')]);
+  const getRecovery = async (accountId) => parseRecovery(
+    await invoke(CORE_HASH, 'getRecovery', [toRpcHash160(accountId, 'accountId')]));
+  const parseRecovery = async (row) => {
     if (row === null) return null;
     const [rawM, rawGuardGen, rawGuardians, rawPending] = expectArray(row, 4, 'getRecovery');
     const guardianThresholdM = Number(uint(rawM, BigInt(GUARDIAN_ROSTER_MAX), 'guardianThresholdM'));
@@ -769,35 +791,48 @@ export async function discoverAccount(rpc, trust, options = {}) {
     };
   };
 
-  const getAccountWithPqStatus = async (accountId) => {
-    const [liveInfo, account, recovery] = await Promise.all([
-      getProtocolInfo(),
-      getAccount(accountId),
-      getRecovery(accountId),
-    ]);
+  const readKeyBatch = async (hashes) => {
+    const script = batchContractCallsScript(hashes.map(hash =>
+      ({ contractHash: CORE_HASH, method: 'getKey', args: [hash], callFlags: READ_ONLY })));
+    const result = await rpc('invokescript', [base64Encode(script)]);
+    if (result?.state !== 'HALT' || !Array.isArray(result.stack) || result.stack.length !== hashes.length)
+      die('key batch requires HALT with one stack item per requested hash');
+    return Promise.all(hashes.map((hash, i) => parseKey(hash, stackValue(result.stack[i]))));
+  };
+
+  const readKeys = async (hashes, statuses) => {
+    if (!batchAccountReads) return Promise.all(hashes.map(getKey));
+    const unknown = Object.keys(statuses).some(id => !schemeRegistry[id]);
+    const capacity = keyBatchCapacity(schemeRegistry, { unknown });
+    const requests = [];
+    for (let i = 0; i < hashes.length; i += capacity)
+      requests.push(readKeyBatch(hashes.slice(i, i + capacity)));
+    return (await Promise.all(requests)).flat();
+  };
+
+  const readAuthority = async (accountId, purpose) => {
+    const snapshot = batchAccountReads ? await readSnapshot(accountId, purpose) : null;
+    const [liveInfo, account, recovery] = snapshot
+      ? [snapshot.info, snapshot.state, snapshot.recovery]
+      : await Promise.all([getProtocolInfo(), getAccount(accountId), getRecovery(accountId)]);
     const keySchemeMap = new Map();
+    const keys = new Map();
     if (account.exists) {
-      const uniqueHashes = [];
-      const seen = new Set();
-      const addHash = (kh) => {
-        const hex = toHex(kh);
-        if (!seen.has(hex)) {
-          seen.add(hex);
-          uniqueHashes.push(kh);
-        }
-      };
-      addHash(account.custodyKeyHash);
-      for (const m of account.members) addHash(m);
-      if (recovery) {
-        for (const g of recovery.guardians) addHash(g);
+      const hashes = [account.custodyKeyHash, ...account.members, ...(recovery?.guardians ?? [])];
+      const unique = new Map(hashes.map(hash => [toHex(hash), hash]));
+      if (snapshot?.key) {
+        const hex = toHex(snapshot.key.keyHash);
+        keys.set(hex, snapshot.key);
+        unique.delete(hex);
       }
-      const resolved = await Promise.all(uniqueHashes.map((kh) => getKey(kh)));
-      for (let i = 0; i < uniqueHashes.length; i++) {
-        if (!resolved[i]) {
-          die(`registered key ${toHex(uniqueHashes[i])} is missing from SmartAccount key registry`);
-        }
-        keySchemeMap.set(toHex(uniqueHashes[i]), resolved[i].schemeId);
+      const pending = [...unique.values()];
+      const resolved = await readKeys(pending, liveInfo.schemeStatuses);
+      for (let i = 0; i < pending.length; i++) {
+        const hex = toHex(pending[i]);
+        if (!resolved[i]) die(`registered key ${hex} is missing from SmartAccount key registry`);
+        keys.set(hex, resolved[i]);
       }
+      for (const [hex, key] of keys) keySchemeMap.set(hex, key.schemeId);
       if (keySchemeMap.get(toHex(account.custodyKeyHash)) !== account.custodySchemeId) {
         die('RPC getAccount custodySchemeId disagrees with verified getKey SHA-256 record');
       }
@@ -807,8 +842,9 @@ export async function discoverAccount(rpc, trust, options = {}) {
       recovery,
       schemes: schemeRegistry,
     });
-    return { account, recovery, pqStatus, keySchemeMap };
+    return { bundle: { account, recovery, pqStatus, keySchemeMap }, address: snapshot?.address, keys };
   };
+  const getAccountWithPqStatus = async (accountId) => (await readAuthority(accountId, 'status')).bundle;
 
   const verifyMessage = async (accountId, appDomain, payloadHash, proof) => {
     const domainBytes = typeof appDomain === 'string'
@@ -885,7 +921,7 @@ export async function discoverAccount(rpc, trust, options = {}) {
     });
   };
 
-  return Object.freeze({
+  const chain = {
     protocolVersion: PROTOCOL_VERSION,
     abiVersion: ABI_VERSION,
     networkMagic,
@@ -894,7 +930,6 @@ export async function discoverAccount(rpc, trust, options = {}) {
     profileDigest: PROFILE_DIGEST,
     height,
     activationHeight,
-    pqWitnessHeight,
     schemeStatuses: Object.freeze({ ...schemeStatuses }),
     storagePrice,
     baseCpuUnits,
@@ -918,7 +953,11 @@ export async function discoverAccount(rpc, trust, options = {}) {
     verifyMessage,
     verifyByKeyHash,
     getAccountWithPqStatus,
-  });
+  };
+  // Keep full key rows local to a single rebinding. Do not expose them in the
+  // public status bundle or copy a private reader into custom chain adapters.
+  if (batchAccountReads) Object.defineProperty(chain, rebindingReads, { value: Object.freeze({ readAuthority, lookupIndex }) });
+  return Object.freeze(chain);
 }
 
 /**
@@ -971,6 +1010,15 @@ export async function verifySpareDeviceRebinding(
     die('verifySpareDeviceRebinding requires an authenticated DiscoveredChain');
   }
   const addrInput = expectedReceivingAddress ?? receivingAddress ?? null;
+  const reader = chain[rebindingReads];
+  const sha256Fn = options?.sha256
+    ?? (globalThis.crypto?.subtle
+      ? async (data) => new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data))
+      : null);
+  const expected = addrInput === null ? null : await parseReceivingAddressWire(addrInput, async data => {
+    if (typeof sha256Fn !== 'function') die('sha256 is required to validate expectedReceivingAddress');
+    return Uint8Array.from(await sha256Fn(data));
+  });
   let accWire = null;
   if (accountId !== undefined && accountId !== null) {
     accWire = accountId instanceof Uint8Array ? hash160(accountId, 'accountId') : fromDisplayHash160(accountId);
@@ -978,40 +1026,23 @@ export async function verifySpareDeviceRebinding(
     if (typeof chain.resolveAccountIdFromReceivingAddress !== 'function') {
       die('DiscoveredChain does not support 0x11 resolveAccountIdFromReceivingAddress');
     }
-    accWire = await chain.resolveAccountIdFromReceivingAddress(addrInput);
+    accWire = reader ? await reader.lookupIndex(expected) : await chain.resolveAccountIdFromReceivingAddress(addrInput);
     if (!accWire) die('receivingAddress is not indexed in SmartAccount 0x11 registry');
   } else {
     die('verifySpareDeviceRebinding requires accountId or expectedReceivingAddress');
   }
 
-  const [bundle, liveReceivingAddress] = await Promise.all([
-    chain.getAccountWithPqStatus(accWire),
-    chain.getAccountAddress(accWire),
-  ]);
+  const snapshot = reader ? await reader.readAuthority(accWire, 'rebinding') : null;
+  const [bundle, liveReceivingAddress] = snapshot
+    ? [snapshot.bundle, snapshot.address]
+    : await Promise.all([chain.getAccountWithPqStatus(accWire), chain.getAccountAddress(accWire)]);
   if (!bundle.account.exists) {
     die(`SmartAccount ${toDisplayHash160(accWire)} does not exist on chain`);
   }
-  if (addrInput !== null) {
-    const sha256Impl = options?.sha256
-      ?? (globalThis.crypto?.subtle
-        ? async (data) => new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data))
-        : null);
-    const expWire = await parseReceivingAddressWire(
-      addrInput,
-      async (data) => {
-        if (typeof sha256Impl !== 'function') die('sha256 is required to validate expectedReceivingAddress');
-        return Uint8Array.from(await sha256Impl(data));
-      },
-    );
-    if (compareBytes(liveReceivingAddress, expWire) !== 0) {
-      die('on-chain receivingAddress disagrees with backup expectedReceivingAddress');
-    }
+  if (expected && compareBytes(liveReceivingAddress, expected) !== 0) {
+    die('on-chain receivingAddress disagrees with backup expectedReceivingAddress');
   }
 
-  const sha256Fn = options?.sha256
-    ?? (globalThis.crypto?.subtle
-      ? async (data) => new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data))
-      : null);
   const computeKeyHash = async (schemeId, publicKey) => {
     if (typeof sha256Fn !== 'function') die('sha256/WebCrypto is required to derive candidate keyHash');
     const preimage = new Uint8Array(1 + publicKey.length);
@@ -1112,7 +1143,8 @@ export async function verifySpareDeviceRebinding(
     if (!khWire) die('candidatePublicKey or candidateKeyHash is required');
   }
 
-  const registered = await chain.getKey(khWire);
+  const registered = snapshot ? snapshot.keys.get(toHex(khWire)) : await chain.getKey(khWire);
+  if (snapshot && !registered) die('candidate key does not control the target SmartAccount at current authority epoch/rosterGen');
   if (!registered || registered.schemeId !== sid) {
     die('candidate key is not registered in SmartAccount 0x60 registry with matching schemeId');
   }
@@ -1150,7 +1182,7 @@ export async function verifySpareDeviceRebinding(
 }
 
 /**
- * Live Track B off-chain login verification per `nep-smartaccount-client-interop` §2.2 (Drill 1):
+ * Live off-chain login verification per `nep-smartaccount-client-interop` §2.2 (Drill 1):
  * reads live `(epoch, rosterGen)` via `getAccount(accountId)`, rejects stale pre-rotation challenges,
  * and invokes `SmartAccount.verifyMessage(accountId, appDomain, payloadHash32, proof)`.
  */

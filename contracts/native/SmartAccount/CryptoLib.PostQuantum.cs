@@ -57,7 +57,7 @@ namespace Neo.SmartContract.Native
     /// </summary>
     internal enum SignatureSchemeStatus : byte
     {
-        /// <summary>Reserved (<c>03/05/06/07</c> at launch) or pre-activation.</summary>
+        /// <summary>Reserved (<c>03/05/06/07</c> at launch), not yet active, or fully retired.</summary>
         ReservedOrInactive = 0,
 
         /// <summary>New registration, bootstrap, custody rotation, threshold membership, and verification allowed.</summary>
@@ -94,8 +94,10 @@ namespace Neo.SmartContract.Native
             internal readonly bool IsPostQuantum;
             internal readonly int? PublicKeySize;
             internal readonly int? SignatureSize;
+            internal readonly Hardfork Introduced;
             internal readonly Hardfork? Activation;
             internal readonly Hardfork? Retiring;
+            internal readonly Hardfork? Retired;
             internal readonly long? VerificationCpuUnits;
             internal readonly KeyFormatValidator? KeyValidator;
             internal readonly SchemeSignatureVerifier? SignatureVerifier;
@@ -111,16 +113,26 @@ namespace Neo.SmartContract.Native
                 Hardfork? retiring,
                 long? verificationCpuUnits,
                 KeyFormatValidator? keyValidator,
-                SchemeSignatureVerifier? signatureVerifier)
+                SchemeSignatureVerifier? signatureVerifier,
+                Hardfork? introduced = null,
+                Hardfork? retired = null)
             {
+                if ((retiring is not null && activation is null) || (retired is not null && retiring is null))
+                    throw new ArgumentException("Scheme retirement requires each preceding stage.");
                 Id = id;
                 Name = name;
                 Family = family;
                 IsPostQuantum = isPostQuantum;
                 PublicKeySize = publicKeySize;
                 SignatureSize = signatureSize;
+                // The launch table includes reserved IDs. Later IDs first appear at their
+                // activation unless a separate fork explicitly publishes a reserved row.
+                Introduced = introduced ?? (id <= SignatureScheme.SlhDsaSha2128s
+                    ? Hardfork.HF_PostQuantum
+                    : activation ?? throw new ArgumentException("A reserved extension needs an introduction fork.", nameof(introduced)));
                 Activation = activation;
                 Retiring = retiring;
+                Retired = retired;
                 VerificationCpuUnits = verificationCpuUnits;
                 KeyValidator = keyValidator;
                 SignatureVerifier = signatureVerifier;
@@ -218,7 +230,7 @@ namespace Neo.SmartContract.Native
             }
         }
 
-        /// <summary>Looks up a defined signature scheme across <c>0x01..0xFF</c>.</summary>
+        /// <summary>Looks up a local encoding descriptor. Visibility and authorization depend on height.</summary>
         internal static bool TryGetScheme(BigInteger schemeId, out SignatureSchemeInfo info)
         {
             info = default;
@@ -241,28 +253,48 @@ namespace Neo.SmartContract.Native
         /// </summary>
         internal static Func<byte, SignatureSchemeStatus?>? SchemeStatusOverride { get; set; }
 
+        private static uint SchemeHeight(ApplicationEngine engine) => engine.PersistingBlock?.Index
+            ?? (engine.SnapshotCache is not null ? ContractManagement.NextBlockIndex(engine.SnapshotCache) : 0u);
+
         internal static SignatureSchemeStatus GetSchemeStatus(ApplicationEngine engine, byte schemeId)
-        {
-            uint height = engine.PersistingBlock?.Index
-                ?? (engine.SnapshotCache is not null ? ContractManagement.NextBlockIndex(engine.SnapshotCache) : 0u);
-            return GetSchemeStatus(engine.ProtocolSettings, height, schemeId);
-        }
+            => GetSchemeStatus(engine.ProtocolSettings, SchemeHeight(engine), schemeId);
 
         internal static SignatureSchemeStatus GetSchemeStatus(ProtocolSettings settings, uint height, byte schemeId)
         {
             if (!TryGetScheme(schemeId, out SignatureSchemeInfo info))
                 return SignatureSchemeStatus.ReservedOrInactive;
-            if (schemeId == SignatureScheme.FnDsa512)
+            return GetVisibleSchemeStatus(settings, height, info) ?? SignatureSchemeStatus.ReservedOrInactive;
+        }
+
+        /// <summary>Null suppresses future entries in both discovery methods when replaying earlier blocks.</summary>
+        internal static SignatureSchemeStatus? GetVisibleSchemeStatus(ApplicationEngine engine, in SignatureSchemeInfo info)
+            => GetVisibleSchemeStatus(engine.ProtocolSettings, SchemeHeight(engine), info);
+
+        internal static SignatureSchemeStatus? GetVisibleSchemeStatus(ProtocolSettings settings, uint height, in SignatureSchemeInfo info)
+        {
+            uint? At(Hardfork? fork) => fork is { } key && settings.Hardforks.TryGetValue(key, out uint h) ? h : null;
+
+            uint? introduced = At(info.Introduced);
+            uint? active = info.Activation == info.Introduced ? introduced : At(info.Activation);
+            uint? retiring = At(info.Retiring);
+            uint? retired = At(info.Retired);
+            // A missing suffix leaves the previous stage in force. A configured later
+            // stage with no predecessor or no migration window is a settings error.
+            if ((active.HasValue && !(introduced <= active))
+                || (retiring.HasValue && !(active < retiring))
+                || (retired.HasValue && !(retiring < retired)))
+                throw new InvalidOperationException($"Invalid signature scheme schedule for ID {info.Id}.");
+
+            if (!introduced.HasValue || height < introduced) return null;
+            if (info.Id == SignatureScheme.FnDsa512 || height >= retired)
                 return SignatureSchemeStatus.ReservedOrInactive;
-            if (SchemeStatusOverride?.Invoke(schemeId) is { } scoped)
+            if (SchemeStatusOverride?.Invoke(info.Id) is { } scoped)
                 return scoped;
             if (StatusOverride is { } status)
                 return info.Activation is not null || status == SignatureSchemeStatus.Retiring ? status : SignatureSchemeStatus.ReservedOrInactive;
-            if (info.Activation is not { } fork || !settings.IsHardforkEnabled(fork, height))
+            if (!active.HasValue || height < active)
                 return SignatureSchemeStatus.ReservedOrInactive;
-            if (info.Retiring is { } retiringFork && settings.IsHardforkEnabled(retiringFork, height))
-                return SignatureSchemeStatus.Retiring;
-            return SignatureSchemeStatus.Active;
+            return height >= retiring ? SignatureSchemeStatus.Retiring : SignatureSchemeStatus.Active;
         }
 
         internal static long VerificationCpuUnits(byte schemeId)
@@ -332,16 +364,11 @@ namespace Neo.SmartContract.Native
         }
 
         internal static bool ValidatePublicKeyFormat(byte schemeId, ReadOnlySpan<byte> publicKey)
-        {
-            if (schemeId == SignatureScheme.FnDsa512)
-                return false;
-            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info)
-                || info.PublicKeySize is not { } expectedSize
-                || publicKey.Length != expectedSize
-                || info.KeyValidator is null)
-                return false;
-            return info.KeyValidator(publicKey);
-        }
+            => TryGetScheme(schemeId, out var info) && ValidatePublicKeyFormat(info, publicKey);
+
+        internal static bool ValidatePublicKeyFormat(in SignatureSchemeInfo info, ReadOnlySpan<byte> publicKey)
+            => info.Id != SignatureScheme.FnDsa512 && info.PublicKeySize == publicKey.Length
+                && info.KeyValidator is not null && info.KeyValidator(publicKey);
 
         private static bool ValidateSecp256r1PublicKey(ReadOnlySpan<byte> publicKey)
             => ValidateEcdsaPublicKey(ECCurve.Secp256r1, publicKey);
@@ -393,7 +420,7 @@ namespace Neo.SmartContract.Native
         /// </summary>
         internal static Array? BuildSchemeInfo(ApplicationEngine engine, BigInteger schemeId)
         {
-            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info))
+            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info) || GetVisibleSchemeStatus(engine, info) is not { } status)
                 return null;
             VM.Types.StackItem keyBytes = info.PublicKeySize is { } pk ? (BigInteger)pk : VM.Types.StackItem.Null;
             VM.Types.StackItem sigBytes = info.SignatureSize is { } sig ? (BigInteger)sig : VM.Types.StackItem.Null;
@@ -404,7 +431,7 @@ namespace Neo.SmartContract.Native
                 keyBytes,
                 sigBytes,
                 cpuUnits,
-                (BigInteger)(byte)GetSchemeStatus(engine, info.Id)
+                (BigInteger)(byte)status
             ]);
         }
 
@@ -442,10 +469,12 @@ namespace Neo.SmartContract.Native
 
         internal static bool VerifySchemeSignature(byte schemeId, ReadOnlySpan<byte> message,
             ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+            => TryGetScheme(schemeId, out var info) && VerifySchemeSignature(info, message, publicKey, signature);
+
+        internal static bool VerifySchemeSignature(in SignatureSchemeInfo info, ReadOnlySpan<byte> message,
+            ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
         {
-            if (message.Length != KeyHashSize || schemeId == SignatureScheme.FnDsa512)
-                return false;
-            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info)
+            if (message.Length != KeyHashSize || info.Id == SignatureScheme.FnDsa512
                 || info.PublicKeySize is not { } pkLen
                 || info.SignatureSize is not { } sigLen
                 || info.SignatureVerifier is null)
@@ -586,10 +615,6 @@ namespace Neo.SmartContract.Native
             return UovIsPkcNative.Verify(message, publicKey, signature);
         }
 
-        internal bool TryGetRegisteredKey(IReadOnlyStore snapshot, ReadOnlySpan<byte> keyHash, out byte schemeId,
-            out ReadOnlyMemory<byte> publicKey)
-            => SmartAccount.TryResolveRegisteredKey(snapshot, keyHash, out schemeId, out publicKey);
-
         /// <summary>
         /// Companion application verifier (spec §5.1 / REQ-SA-ABI-001): verifies a 32-byte digest against a keyHash
         /// registered in SmartAccount <c>0x60</c>. Accepts Active and Retiring schemes; does not read account control state.
@@ -599,14 +624,12 @@ namespace Neo.SmartContract.Native
         {
             if (message is null || keyHash is null || signature is null) return false;
             if (message.Length != KeyHashSize || keyHash.Length != KeyHashSize) return false;
-            if (!TryGetRegisteredKey(engine.SnapshotCache, keyHash, out byte schemeId, out ReadOnlyMemory<byte> publicKey))
+            if (!SmartAccount.TryResolveRegisteredKey(engine.SnapshotCache, keyHash, out var info, out var publicKey)
+                || GetVisibleSchemeStatus(engine, info) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
+                || info.SignatureSize != signature.Length)
                 return false;
-            if (GetSchemeStatus(engine, schemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
-                return false;
-            if (!TryGetScheme(schemeId, out SignatureSchemeInfo info) || info.SignatureSize != signature.Length)
-                return false;
-            engine.AddNativeCpuFee(VerificationCpuUnits(schemeId));
-            return VerifySchemeSignature(schemeId, message, publicKey.Span, signature);
+            engine.AddNativeCpuFee(info.VerificationCpuUnits ?? 0L);
+            return VerifySchemeSignature(info, message, publicKey.Span, signature);
         }
     }
 }

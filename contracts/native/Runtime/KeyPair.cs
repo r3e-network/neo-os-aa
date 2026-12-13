@@ -61,14 +61,14 @@ namespace Neo.Wallets
         public byte[] PublicKeyBytes { get; }
 
         /// <summary>
-        /// The registry &amp; Track A key hash of this key: <c>SHA-256(U8(schemeId) ‖ publicKey)</c>. The scheme id is hashed in, so
-        /// the same key bytes can never resolve as the key of another scheme across Track A or Track B.
+        /// The registry key hash of this key: <c>SHA-256(U8(schemeId) ‖ publicKey)</c>. The scheme id is hashed in, so
+        /// the same key bytes can never resolve as the key of another scheme.
         /// </summary>
         public byte[] KeyHash { get; }
 
         /// <summary>
         /// The canonical verification script of this key. The account's address is its script hash, so no public key
-        /// larger than a script ever enters an address: a post-quantum account is the 39-byte key-hash template.
+        /// larger than a script ever enters an address: a new single-key account uses the initial key hash prefix in its proxy.
         /// </summary>
         public byte[] VerificationScript { get; }
 
@@ -126,10 +126,10 @@ namespace Neo.Wallets
             SchemeName = SchemeId == SignatureScheme.Secp256k1Sha256 ? "secp256k1SHA256" : "secp256r1SHA256";
             PublicKeyBytes = m_publicKey.EncodePoint(true);
             KeyHash = CryptoLib.ComputeKeyHash(SchemeId, PublicKeyBytes);
-            // secp256r1 keeps the 40-byte legacy template; non-legacy schemes use the 39-byte unified witness template.
+            // secp256r1 keeps the 40-byte legacy template; non-legacy schemes use the account proxy.
             VerificationScript = SchemeId == SignatureScheme.Secp256r1Sha256
                 ? Contract.CreateSignatureRedeemScript(m_publicKey)
-                : Contract.CreateUnifiedSignatureRedeemScript(KeyHash);
+                : SmartAccountProtocol.CreateProxyScript(SmartAccountProtocol.GetAccountIdFromKeyHash(KeyHash));
         }
 
         /// <summary>
@@ -193,7 +193,7 @@ namespace Neo.Wallets
             KeyHash = CryptoLib.ComputeKeyHash(info.Id, publicKeyBytes);
             VerificationScript = point is not null && info.Id == SignatureScheme.Secp256r1Sha256
                 ? Contract.CreateSignatureRedeemScript(point)
-                : Contract.CreateUnifiedSignatureRedeemScript(KeyHash);
+                : SmartAccountProtocol.CreateProxyScript(SmartAccountProtocol.GetAccountIdFromKeyHash(KeyHash));
             m_publicKey = point;
         }
 
@@ -230,7 +230,7 @@ namespace Neo.Wallets
         /// <summary>
         /// Signs a 32-byte digest exactly as the scheme verifies it. The ECDSA schemes sign the digest prehashed and
         /// the post-quantum schemes sign it in pure mode, so a signer never hashes a second time: the digest handed
-        /// here is the protocol digest (<c>Dnative</c>, <c>DsaTx</c>, or <c>DsaAdmin</c>).
+        /// here is the protocol digest (<c>DsaTx</c>, or <c>DsaAdmin</c>).
         /// </summary>
         /// <param name="digest">The 32-byte digest to sign.</param>
         /// <returns>The signature in the wire encoding of <see cref="SchemeId"/>.</returns>

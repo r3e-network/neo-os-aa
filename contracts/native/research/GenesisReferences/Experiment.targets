@@ -1,0 +1,9 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SmartAccount.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)GenesisReferences.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Neo' and '$(GenesisExperimentSources)' != ''">
+    <Compile Remove="SmartAccount/SmartAccountProtocol.cs;SmartAccount/SmartAccount.cs;SmartAccount/SmartAccount.Witness.cs;Runtime/Helper.cs" />
+    <Compile Include="$(GenesisExperimentSources)/SmartAccount/*.cs;$(GenesisExperimentSources)/Runtime/Helper.cs" />
+  </ItemGroup>
+</Project>

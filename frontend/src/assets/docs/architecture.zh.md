@@ -4,21 +4,19 @@
 
 ## 一个账户，一份验证脚本
 
-新账户从单钥 ML-DSA-65 付款到启用门限，全程走图中的 B。交易始终携带最初的 `proxyScript(accountId)`，只更新调用脚本中的证明和链上权限。A 仅适用于独立启用的免登记脚本。
+新账户使用 `proxyScript(accountId)`。首次 `0x01` 见证带算法号、公钥和签名。验证阶段只读，Application 阶段由 `bootstrapAccount` 前缀登记账户和密钥。确认执行结果与付款记录后，后续单签只推送 `0x00 || rawSig`。节点从当前链上状态读取算法和公钥。ML-DSA-65 调用脚本由 5,266 B 降至 3,313 B。
 
 ## 不同签名者如何共同完成交易
 
-传统账户的 40 B 单签脚本内嵌 P-256 公钥。原生后量子账户使用 39 B 通用脚本承诺算法和公钥。两者都能直接付款，换钥会改变地址。SmartAccount 的 60 B 代理脚本绑定账户标识，也可从开户就用 ML-DSA-65，换钥保留地址。三类账户均可作为 `Signers[0]` 自付 GAS。
+传统账户的 40 B 单签脚本内嵌 P-256 公钥。后量子账户从首次付款起就使用 60 B SmartAccount 脚本。更换密钥或算法时，原账户标识和收款地址保持不变。
 
-节点按每个 `Signers[i]` 对应的见证识别验证脚本。下图展示三种常见脚本。A、B 都是原生路径，共用算法验签实现，但签名域与公钥来源不同。所有签名者验证通过后，节点执行同一份交易脚本。
+节点依次检查 `Signers[i]` 对应的见证。传统账户与 SmartAccount 可以共同签署一笔交易。
 
 ```mermaid
 flowchart TD
   Tx["Signers[i] · Witnesses[i]<br/>Verification"] --> Legacy["传统账户单签 · 40 B<br/>CheckSig"]
-  Tx --> A["A · 通用脚本 · 39 B<br/>CheckSigGeneric<br/>Dnative"]
-  Tx --> B["B · SmartAccount · 60 B<br/>SmartAccount.verify<br/>DsaTx<br/>0x01 · 0x04<br/>0x00 · 0x02 · 0x03"]
-  A --> Shared["CryptoLib.VerifySchemeSignature"]
-  B --> Shared
+  Tx --> B["SmartAccount · 60 B<br/>SmartAccount.verify<br/>DsaTx<br/>0x01 · 0x04<br/>0x00 · 0x02 · 0x03"]
+  B --> Shared["CryptoLib.VerifySchemeSignature"]
   Legacy --> Pass["全部签名者通过"]
   Shared --> Pass
   Pass --> App["Application · tx.Script"]
@@ -31,22 +29,20 @@ flowchart TD
   Guard --> Target
 ```
 
-**如何读图**　上半部分对每位签名者分别验证。比如，代付者可以用轨道 A，转账者用 SmartAccount。下半部分列举交易脚本可以组合的操作。SmartAccount 证明中，`0x01` / `0x04` 对应单钥 / 门限开户，`0x00` / `0x02` 对应已登记单钥 / 门限，`0x03` 对应受限会话。开户调用会重新核验凭据再写入。合约执行仍受见证作用域约束，守卫可通过 `getTxSessionKey` 复核会话、配额与白名单。
+**如何读图**　上半部分对每位签名者分别验证。比如，代付者可以用传统账户，转账者用 SmartAccount。下半部分列举交易脚本可以组合的操作。SmartAccount 证明中，`0x01` / `0x04` 对应单钥 / 门限开户，`0x00` / `0x02` 对应已登记单钥 / 门限，`0x03` 对应受限会话。开户调用会重新核验凭据再写入。合约执行仍受见证作用域约束，守卫可通过 `getTxSessionKey` 复核会话、配额与白名单。
 
 ## 协议参数
 
-SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（23 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **5** 个（`Dnative`、`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、双模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方；轨道 A（`System.Crypto.CheckSigGeneric`）完全无状态，绝不读取 `0x60`。
+SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（23 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **5** 个（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、双模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方。
 
-- **轨道 A（无状态原生抗量子见证）：** 固定 39 字节 `VerificationScript`（`0C 20 ‖ keyHash(schemeId, pk) ‖ 41 ‖ 2D 9C 41 32`）与三项式 `InvocationScript`（基于可扩展 `0x01..0xFF` / `1..255` O(1) 可插拔 `CryptoLib` 描述符表与声明式 `Retiring` 硬分叉生命周期，采用规范最小整数压栈 `PUSH1..16` / `PUSHINT8` / `PUSHINT16`，对应 Huyao 飞单位 `7,242` / `7,853` / `7,900`），签 37 字节 `Dnative`，由 `PostQuantumWitnessHeight >= HF_PostQuantum` 独立开关控制（无需绑定 `SmartAccountEnabled`）。
-- **轨道 B（SmartAccount 原生单例）：** 单钥开户使用 `accountId = keyHash[0:20]`，直接门限创世（`0x04`）使用 `SHA256(0x02 || U8(M) || U8(N) || sortedKeyHashes)[0:20]`。该永久标识确定性映射 60 字节 `proxyScript`，调用 `SmartAccount.verify(accountId, proof)`（强制校验 `CallingScriptHash == EntryScriptHash == proxyAddress`）；支持 `0x00` 单钥、`0x01` 原子开户（校验 `ContractManagement` 地址未占用并在 `Application` 写库前独立重验）、`0x02` 紧凑位图 M-of-N 门限证明，以及 `0x03` 双模式 AI-Agent Session Key（锁定 `validUntilBlock`、`maxFeePerTx`、单合约 `CustomContracts` 或最大嵌套深度 `3` 内的完备 Neo N3 布尔 `WitnessRules` 子作用域收敛——覆盖 `Deny`/`And`/`Or`/`ScriptHash`/`CalledByContract`/`CalledByEntry`/`Group`，含 `CalledByGuard` `CalledByContract` 外部守卫且禁止指向 `core20` 与自身 `proxyAddress`，配合 25 B 吊销墓碑以及**全部 5 类见证标签（`0x00`–`0x04`）`Runtime.CheckWitness` O(1) 快照实时存活复核**，确保同笔交易或同块内换钥、门限落地或吊销后立即剥夺权限），并支持 Witness-First `authProof == []` 入口帧主密钥自证（拒绝 `0x03` 会话与 `OracleResponse` 交易）、原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`）。
-- **原生防重放、高度一致性、内存池隔离与就地覆写计费：** 直接复用 `Transaction.Nonce` + `ValidUntilBlock`，零链上 nonce 存储；内存池与 RPC 模拟（`PersistingBlock == null`）统一按 `NextBlockIndex` 判定 `HF_PostQuantum` 与激活高度；`Header` 与 `ExtensiblePayload` 保持 `1,024 B` 预分配见证上限，`Transaction` 执行 O(1) 轨道 A/B 结构与承诺预筛（不做 GAS 前置 PQC 验签），`MemoryPool` 对每个 PQ 签名账户强制限制最多 `16` 笔已验签入池交易；`Helper.cs` 在验签前按精确 Huyao 指令费（轨道 A `7,242` / 轨道 B `17,381` 飞单位）核验 `MaxVerificationGas`（`1.5 GAS`）预算；`0x58`/`0x5B` 待生效提案与恢复请求均采用就地覆写，仅按净扩容字节差计存储费。
+- **SmartAccount 原生单例：** 单钥开户使用 `accountId = keyHash[0:20]`，直接门限创世（`0x04`）使用 `SHA256(0x02 || U8(M) || U8(N) || sortedKeyHashes)[0:20]`。该永久标识确定性映射 60 字节 `proxyScript`，调用 `SmartAccount.verify(accountId, proof)`（强制校验 `CallingScriptHash == EntryScriptHash == proxyAddress`）；支持 `0x00` 单钥、`0x01` 原子开户（校验 `ContractManagement` 地址未占用并在 `Application` 写库前独立重验）、`0x02` 紧凑位图 M-of-N 门限证明，以及 `0x03` 双模式 AI-Agent Session Key（锁定 `validUntilBlock`、`maxFeePerTx`、单合约 `CustomContracts` 或最大嵌套深度 `3` 内的完备 Neo N3 布尔 `WitnessRules` 子作用域收敛——覆盖 `Deny`/`And`/`Or`/`ScriptHash`/`CalledByContract`/`CalledByEntry`/`Group`，含 `CalledByGuard` `CalledByContract` 外部守卫且禁止指向 `core20` 与自身 `proxyAddress`，配合 25 B 吊销墓碑以及**全部 5 类见证标签（`0x00`–`0x04`）`Runtime.CheckWitness` O(1) 快照实时存活复核**，确保同笔交易或同块内换钥、门限落地或吊销后立即剥夺权限），并支持 Witness-First `authProof == []` 入口帧主密钥自证（拒绝 `0x03` 会话与 `OracleResponse` 交易）、原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`）。
+- `HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
 
-## 五大签名域与四组 O(1) 单调失效计数器
+## 四个签名域与四组 O(1) 单调失效计数器
 
 | 签名域 | 前像长度 | 绑定上下文与计数器 | 用途 |
 | --- | ---: | --- | --- |
-| `Dnative` | `37 B` | `networkMagic`、`raw32(tx.Hash)`、`schemeId` | 轨道 A 无状态 `CheckSigGeneric` 交易见证 |
-| `DsaTx` (`NeoSA/Tx`) | `101 B` | `networkMagic`、`core20`、`accountId`、`epoch`、`rosterGen`、`raw32(tx.Hash)` | 轨道 B `0x00` / `0x01` (`0,0`) / `0x02` / `0x03` / `0x04` (`0,0`) 交易见证 |
+| `DsaTx` (`NeoSA/Tx`) | `101 B` | `networkMagic`、`core20`、`accountId`、`epoch`、`rosterGen`、`raw32(tx.Hash)` | `0x00` / `0x01` (`0,0`) / `0x02` / `0x03` / `0x04` (`0,0`) 交易见证 |
 | `DsaAdmin` (`NeoSA/Admin`) | `105 B` | `epoch`、`rosterGen`、`actionTag` (`0x01..0x08`)、`payloadHash32` | 原址换钥、门限提案、会话授权 (`sessionEpoch`)、守护人配置 (`guardianGen`) 与紧急取消 |
 | `DsaGuardian` (`NeoSA/Guardian`) | `108 B` | `epoch`、`guardianGen`、`actionTag = 0x01`、`payloadHash32` | 守护人法定人数发起延迟社交恢复 (`initiateRecovery`) |
 | `DsaMsg` (`NeoSA/Msg`) | `134 B` | `epoch`、`rosterGen`、`SHA256(appDomain)`、`payloadHash32` | 只读 ERC-1271 `verifyMessage` 与链下 dApp 登录挑战 |

@@ -40,6 +40,7 @@ namespace Neo.Network.P2P.Payloads
         /// The maximum size of a transaction.
         /// </summary>
         public const int MaxTransactionSize = 102400;
+        internal const int LegacyMaxScriptLength = ushort.MaxValue;
 
         /// <summary>
         /// The maximum number of attributes that can be contained within a transaction.
@@ -362,22 +363,26 @@ namespace Neo.Network.P2P.Payloads
             // committed tip. The bootstrap witness path and long-witness check read NextBlockIndex, so gating on the
             // tip would disagree on the activation block itself. The validity window and execution fee factor stay
             // tip-relative: those rules are defined against the current chain.
-            uint activationHeight = ContractManagement.NextBlockIndex(snapshot);
+            uint activationHeight = ContractManagement.NextBlockIndex(height);
             bool saActive = settings.IsSmartAccountEnabled(activationHeight);
-            if (!saActive && Script.Length > ushort.MaxValue) return VerifyResult.OverSize;
-            if (Witnesses.Length != Signers.Length || Signers.Length == 0) return VerifyResult.Invalid;
+            if (!saActive && Script.Length > LegacyMaxScriptLength) return VerifyResult.OverSize;
+            if (Signers.Length == 0) return VerifyResult.Invalid;
             for (int i = 0; i < Witnesses.Length; i++)
             {
                 var w = Witnesses[i];
                 if (w.VerificationScript.Length > Witness.MaxVerificationScript || w.InvocationScript.Length > Witness.MaxInvocationScript) return VerifyResult.OverSize;
                 if (w.InvocationScript.Length <= Witness.LegacyMaxInvocationScript) continue;
-                if (!IsLongWitnessAllowed(settings, snapshot, activationHeight, w)) return VerifyResult.OverSize;
+                if (!SmartAccountProtocol.IsProxyVerificationScript(w.VerificationScript.Span, out _)
+                    || !TryReadActiveProxyProof(settings, snapshot, activationHeight, w, out _))
+                    return VerifyResult.OverSize;
             }
             UInt160[] hashes = GetScriptHashesForVerifying(snapshot);
             foreach (UInt160 hash in hashes)
                 if (NativeContract.Policy.IsBlocked(snapshot, hash))
                     return VerifyResult.PolicyFail;
             if (!(context?.CheckTransaction(this, conflictsList, snapshot) ?? true)) return VerifyResult.InsufficientFunds;
+            // Preserve N3's state-dependent funding result before indexing any signer/witness pair.
+            if (Witnesses.Length != Signers.Length) return VerifyResult.Invalid;
             long attributesFee = 0;
             foreach (TransactionAttribute attribute in Attributes)
             {
@@ -393,12 +398,8 @@ namespace Neo.Network.P2P.Payloads
             if (netFeeDatoshi > MaxVerificationGas) netFeeDatoshi = MaxVerificationGas;
             var execFeeFactor = NativeContract.Policy.GetExecFeeFactor(settings, snapshot, height);
             if (!SmartContract.Helper.TrySumDeterministicWitnessMinimumFees(
-                    this, settings, snapshot, height, activationHeight, execFeeFactor, hashes,
-                    out bool hasInvalidTemplateWitness, out long totalMinWitnessFee))
-            {
+                    this, settings, snapshot, height, activationHeight, execFeeFactor, hashes, out long totalMinWitnessFee))
                 return VerifyResult.Invalid;
-            }
-            if (hasInvalidTemplateWitness) return VerifyResult.Invalid;
             if (totalMinWitnessFee > netFeeDatoshi) return VerifyResult.InsufficientFunds;
 
             for (int i = 0; i < hashes.Length; i++)
@@ -444,7 +445,6 @@ namespace Neo.Network.P2P.Payloads
         private VerifyResult VerifyTemplateSignatures(ProtocolSettings settings)
         {
             UInt160[] hashes = GetScriptHashesForVerifying(null!);
-            Span<byte> pkDigest = stackalloc byte[32];
             for (int i = 0; i < hashes.Length; i++)
             {
                 var witness = Witnesses[i];
@@ -483,22 +483,6 @@ namespace Neo.Network.P2P.Payloads
                         return VerifyResult.Invalid;
                     }
                 }
-                else if (SmartContract.Helper.IsUnifiedSignatureContract(witness.VerificationScript.Span))
-                {
-                    if (NativeContract.IsNative(hashes[i]) || hashes[i] != witness.ScriptHash)
-                        return VerifyResult.Invalid;
-                    if (!SmartContract.Native.SmartAccountProtocol.TryReadNativeUnifiedInvocation(
-                            witness.InvocationScript, Witness.MaxInvocationScript,
-                            out byte schemeId, out var pk, out var sig))
-                        return VerifyResult.Invalid;
-                    if (!SmartContract.Native.CryptoLib.TryGetScheme(schemeId, out var info)
-                        || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen
-                        || pk.Length != pkLen || sig.Length != sigLen)
-                        return VerifyResult.Invalid;
-                    SmartContract.Native.CryptoLib.ComputeKeyHash(info.Id, pk.Span, pkDigest);
-                    if (!pkDigest.SequenceEqual(witness.VerificationScript.Span.Slice(2, 32)))
-                        return VerifyResult.Invalid;
-                }
                 else if (SmartContract.Native.SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out UInt160 accountId))
                 {
                     if (NativeContract.IsNative(hashes[i]) || hashes[i] != witness.ScriptHash)
@@ -518,9 +502,9 @@ namespace Neo.Network.P2P.Payloads
                     {
                         if (!SmartContract.Native.SmartAccountProtocol.TryReadBootstrapPrefix(Script, out UInt160 scriptAcc)
                             || scriptAcc != accountId
-                            || !SmartContract.Native.SmartAccountProtocol.TryParseBootstrapProof(proofBlob.Span, out byte bScheme, out var bPk, out _)
+                            || !SmartContract.Native.SmartAccountProtocol.TryParseBootstrapProof(proofBlob.Span, out var bScheme, out var bPk, out _)
                             || SmartContract.Native.SmartAccountProtocol.GetAccountIdFromKeyHash(
-                                SmartContract.Native.CryptoLib.ComputeKeyHash(bScheme, bPk)) != accountId)
+                                SmartContract.Native.CryptoLib.ComputeKeyHash(bScheme.Id, bPk)) != accountId)
                             return VerifyResult.Invalid;
                     }
                     else if (tag == SmartContract.Native.SmartAccountProtocol.ProofTagBootstrapThreshold)
@@ -528,7 +512,7 @@ namespace Neo.Network.P2P.Payloads
                         if (!SmartContract.Native.SmartAccountProtocol.TryReadBootstrapPrefix(Script, out UInt160 scriptAcc)
                             || scriptAcc != accountId
                             || !SmartContract.Native.SmartAccountProtocol.TryParseBootstrapThresholdProof(
-                                proofBlob, _ => SmartContract.Native.SignatureSchemeStatus.Active,
+                                proofBlob, settings, inclusionHeight: null,
                                 out byte bm, out byte[][] bKeys, out _, out _)
                             || SmartContract.Native.SmartAccountProtocol.ComputeThresholdGenesisAccountId(bm, bKeys, out _) != accountId)
                             return VerifyResult.Invalid;

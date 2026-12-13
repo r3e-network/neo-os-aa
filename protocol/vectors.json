@@ -4,7 +4,6 @@
   "profileJcsBytes": 1627,
   "profileSha256": "93bbadf442349fba8f5de0faa8f0730759b573b2aaa75cf22644906c4f3bf132",
   "interop4": {
-    "CheckSigGeneric": "2d9c4132",
     "ContractCall": "627d5b52"
   },
   "core": {
@@ -19,11 +18,6 @@
     "txHashWireHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
     "sampleKeyHash04Hex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
     "sampleAccountIdWireHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c",
-    "nativeUnifiedCommitmentCHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
-    "nativeUnifiedVerifScriptHex": "0c20304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690412d9c4132",
-    "nativeUnifiedVerifScriptBytes": 39,
-    "nativeUnifiedAddressWireHex": "dc7ee1de86d78dd92a027e12e8653d97e64b0c65",
-    "nativeUnifiedAddressBase58": "Ng1qqttnacsrrihgAQ1ZUNETZDcGUATtLK",
     "smartAccountProxyScriptHex": "0c14304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c12c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52",
     "smartAccountProxyScriptBytes": 60,
     "smartAccountProxyAddressWireHex": "b4c0e578b1799e583bc1e9c7a3f97aba131f99a6",
@@ -43,11 +37,6 @@
     }
   },
   "signingDomains": {
-    "Dnative": {
-      "preimageBytes": 37,
-      "preimageHex": "4e454f33000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f04",
-      "digestHex": "86df9afbf6324756d84b457c1d1d48156694b8d4206361b76e1229abac2cc708"
-    },
     "DsaTx": {
       "preimageBytes": 101,
       "preimageHex": "4e656f53412f5478014e454f338480150c393799ced53e53c5fa7e7d22f0c38d39304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c00000000000000010000000000000000000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
@@ -62,6 +51,12 @@
       "preimageBytes": 105,
       "payloadHashHex": "a99093e8e966161a67d87766118b1af4baa9d3e838677c117186d725b3d83872",
       "ridHex": "2bcab4ea3ab1f1af88c3ab8776bd92e3cc82723aed3811f7d60be41043ced432"
+    },
+    "DsaAdminReturnToSingle": {
+      "preimageBytes": 105,
+      "targetKeyHashHex": "304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690",
+      "payloadHashHex": "a3993e466646da9a496366066cc50cb4f5df91d2fdd11135c0e9f8d4788320d3",
+      "ridHex": "e8e843baa811cf2b5fef8cb844ce608619d11e6358355e2ccaa4cb21d45aa69a"
     },
     "DsaAdminCancelThreshold": {
       "preimageBytes": 105,
@@ -134,8 +129,7 @@
       "keyBytes": 33,
       "signatureBytes": 64,
       "verificationCpuUnits": 32768,
-      "nativeUnifiedInvocationBytes": 102,
-      "nativeUnifiedGasAtF300k": 983258,
+      "smartAccountOpeningInvocationBytes": 101,
       "dbKeyRowBytes": 71,
       "storageFeeDatoshiAt100k": 7100000,
       "storageFeeGasAt100k": "0.071",
@@ -155,8 +149,7 @@
       "keyBytes": 33,
       "signatureBytes": 64,
       "verificationCpuUnits": 32768,
-      "nativeUnifiedInvocationBytes": 102,
-      "nativeUnifiedGasAtF300k": 983258,
+      "smartAccountOpeningInvocationBytes": 101,
       "dbKeyRowBytes": 71,
       "storageFeeDatoshiAt100k": 7100000,
       "storageFeeGasAt100k": "0.071",
@@ -176,8 +169,7 @@
       "keyBytes": 66576,
       "signatureBytes": 96,
       "verificationCpuUnits": 524288,
-      "nativeUnifiedInvocationBytes": 66680,
-      "nativeUnifiedGasAtF300k": 15728858,
+      "smartAccountOpeningInvocationBytes": 66679,
       "dbKeyRowBytes": 66614,
       "storageFeeDatoshiAt100k": 6661400000,
       "storageFeeGasAt100k": "66.614",
@@ -197,8 +189,7 @@
       "keyBytes": 1952,
       "signatureBytes": 3309,
       "verificationCpuUnits": 262144,
-      "nativeUnifiedInvocationBytes": 5268,
-      "nativeUnifiedGasAtF300k": 7864538,
+      "smartAccountOpeningInvocationBytes": 5266,
       "dbKeyRowBytes": 1990,
       "storageFeeDatoshiAt100k": 199000000,
       "storageFeeGasAt100k": "1.990",
@@ -225,8 +216,7 @@
       "keyBytes": 897,
       "signatureBytes": 666,
       "verificationCpuUnits": 524288,
-      "nativeUnifiedInvocationBytes": 1570,
-      "nativeUnifiedGasAtF300k": 15728858,
+      "smartAccountOpeningInvocationBytes": 1568,
       "dbKeyRowBytes": 935,
       "storageFeeDatoshiAt100k": 93500000,
       "storageFeeGasAt100k": "0.935",
@@ -246,8 +236,7 @@
       "keyBytes": 32,
       "signatureBytes": 7856,
       "verificationCpuUnits": 524288,
-      "nativeUnifiedInvocationBytes": 7894,
-      "nativeUnifiedGasAtF300k": 15728858,
+      "smartAccountOpeningInvocationBytes": 7893,
       "dbKeyRowBytes": 70,
       "storageFeeDatoshiAt100k": 7000000,
       "storageFeeGasAt100k": "0.070",
@@ -370,18 +359,10 @@
       "slh128sExpanded48Hex": "0ea83b04eff54e1f28b211711a15588dea2e282d3b7c882f3e3edd4a6621260b7952912b20e28324a404e7b198652dad",
       "mldsa65Xi04_0_0PkSha256Hex": "5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61",
       "mldsa65Xi04_0_0KeyHashHex": "67b8303b3b2d6d36a3a7a7d3ab39c4e35e575b1432d841a4990fb9f84f773fc7",
-      "mldsa65Xi04_0_0TrackAAddress": "NYu4LAN2eQexnjDUbVqMYLizhdqJjLhNt6",
+      "mldsa65Xi04_0_0ProxyAddress": "NVZMmbUbGAkf3MKEmWF7VroMPtNdCE2VLQ",
       "watchOnlyP256PublicKeyHex": "036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
       "watchOnlyP256KeyHashHex": "f20bb5a541b21aa3c05ed02573de2a7f40d16f3bd6cdc3cd6a5359b3de7dfc7a",
-      "watchOnlyP256TrackAAddress": "NQ47j3VVpUSUfXCL8c42RfKFQMCo7uUBgH"
-    },
-    "dmsg": {
-      "appId": "wallet.example.org",
-      "message": "Sign in to Example: nonce=8f3a2b, expires=2026-12-11T12:00:00Z",
-      "preimageBytes": 107,
-      "testMagic168496141Scheme04DigestHex": "ae80040defee06041b260051e7942f888096b85bc3e20daf9b578ec93ce8b34d",
-      "testMagic168496141Scheme01DigestHex": "f071f737f38baf0affe2a4347d1028987188ec9c7e825bf15563b80ff98a76a9",
-      "mainnet860833102Scheme04DigestHex": "7608bf95fe2bb0a694e89fccbd57a258e164ba2803ce26abd5d3c28b49ed73bd"
+      "watchOnlyP256ProxyAddress": "NYrU65x2Tx8A1b8dduvvJ5R7953YQxpMKN"
     },
     "hardwareSigner": {
       "frameMagicAscii": "SA",
@@ -393,8 +374,8 @@
         "QR": 224
       },
       "chunkMatrix": {
-        "trackANative04_5268": {
-          "totalBytes": 5268,
+        "smartAccountOpening04_5266": {
+          "totalBytes": 5266,
           "chunks": {
             "HID": 110,
             "APDU": 23,
@@ -420,8 +401,8 @@
             "QR": 15
           }
         },
-        "trackANative07_7894": {
-          "totalBytes": 7894,
+        "smartAccountOpening07_7893": {
+          "totalBytes": 7893,
           "chunks": {
             "HID": 165,
             "APDU": 34,
@@ -429,7 +410,7 @@
             "QR": 36
           }
         },
-        "uovNativePk03_66576": {
+        "uovPk03_66576": {
           "totalBytes": 66576,
           "chunks": {
             "HID": 1387,

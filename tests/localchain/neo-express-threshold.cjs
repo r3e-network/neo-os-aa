@@ -35,7 +35,7 @@ async function execute(host, keys, m, observe, registrations = [], prior = 0) {
   const roster = keys.map(k => k.keyHash);
   const accountId = sdk.thresholdGenesisAccountId(m, roster);
   const proxy = sdk.proxyAddress(accountId);
-  const recipient = sdk.nativeUnifiedAddress(4, keys[0].publicKey);
+  const recipient = sdk.proxyAddress(sdk.accountIdFromKeyHash(sdk.keyHash(4, keys[0].publicKey)));
   const verificationScript = sdk.toHex(sdk.proxyScript(accountId));
   const funding = await host.fund(sdk.toNeoAddress(proxy), 60);
   let remaining = BigInt(funding.datoshi);

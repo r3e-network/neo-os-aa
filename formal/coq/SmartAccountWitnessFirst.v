@@ -127,29 +127,31 @@ Definition rotate_custody (st : account_state) (new_key : N) (new_is_pq : bool) 
   let c := st_ctrl st in
   State (Control new_key new_is_pq (mode c) (N.succ (epoch c)) (roster_gen c) (session_epoch c) (guardian_gen c)) None.
 
-Definition propose_threshold (c : account_control) (now : N) (new_m : nat) (new_members : list (N * bool)) : option pending_proposal :=
-  if (new_m =? 0) then
-    match mode c, new_members with
-    | ModeThreshold, [] =>
-        Some (Proposal (now + THRESHOLD_DELAY_BLOCKS)%N
-                       (now + THRESHOLD_DELAY_BLOCKS + THRESHOLD_WINDOW_BLOCKS)%N
-                       (epoch c) (roster_gen c) 0 [])
-    | _, _ => None
-    end
-  else if valid_roster_dims new_m new_members then
+(* Exit targets contain just a keyHash on the wire. The model's auxiliary PQ
+   annotation cannot replace the classification of the registered custody key. *)
+Definition explicit_custody_target (c : account_control) (targets : list (N * bool)) : bool :=
+  match mode c, targets with
+  | ModeThreshold, [(key, _)] => N.eqb key (custody_key c)
+  | _, _ => false
+  end.
+
+Definition propose_threshold (c : account_control) (now : N) (new_m : nat) (new_members : list (N * bool))
+  (custody_spendable : bool) : option pending_proposal :=
+  if (if new_m =? 0 then custody_spendable && explicit_custody_target c new_members
+      else valid_roster_dims new_m new_members) then
     Some (Proposal (now + THRESHOLD_DELAY_BLOCKS)%N
                    (now + THRESHOLD_DELAY_BLOCKS + THRESHOLD_WINDOW_BLOCKS)%N
                    (epoch c) (roster_gen c) new_m new_members)
   else None.
 
 Definition propose_threshold_state (st : account_state) (now : N) (new_m : nat) (new_members : list (N * bool))
-  : option account_state :=
+  (custody_spendable : bool) : option account_state :=
   let c0 := st_ctrl st in
   let c := match st_pending st with
            | None => c0
            | Some _ => Control (custody_key c0) (custody_is_pq c0) (mode c0) (epoch c0) (N.succ (roster_gen c0)) (session_epoch c0) (guardian_gen c0)
            end in
-  match propose_threshold c now new_m new_members with
+  match propose_threshold c now new_m new_members custody_spendable with
   | Some p => Some (State c (Some p))
   | None => None
   end.
@@ -159,7 +161,7 @@ Definition apply_threshold (c : account_control) (p : pending_proposal) (now : N
   if N.leb (prop_ready p) now && N.leb now (prop_end p) &&
      N.eqb (prop_epoch p) (epoch c) && N.eqb (prop_gen p) (roster_gen c) then
     if prop_m p =? 0 then
-      if custody_spendable then
+      if custody_spendable && explicit_custody_target c (prop_members p) then
         Some (Control (custody_key c) (custody_is_pq c) ModeSingleKey (N.succ (epoch c)) (N.succ (roster_gen c)) (session_epoch c) (guardian_gen c), None)
       else None
     else if valid_roster_dims (prop_m p) (prop_members p) then
@@ -563,16 +565,24 @@ Definition effective_pq_quorum_complete (m : nat) (xs : list (bool * scheme_stat
 Definition layer0_pq_active (h_pq now : N) : bool :=
   N.leb h_pq now.
 
-Definition track_a_witness_active (h_pq : N) (h_native_opt : option N) (now : N) : bool :=
-  match h_native_opt with
-  | None => false
-  | Some wn => N.leb h_pq wn && N.leb wn now
+(* REQ-SA-ACT-001. Disabled and invalid configurations have no usable height. *)
+Definition smartaccount_activation_height (h_pq : option N) (enabled : bool)
+    (explicit : option N) : option N :=
+  match h_pq, enabled with
+  | Some pq, true =>
+      let h := match explicit with Some sa => sa | None => pq end in
+      if layer0_pq_active pq h then Some h else None
+  | _, _ => None
   end.
 
-Definition track_b_sa_active (h_pq : N) (sa_enabled : bool) (h_sa_opt : option N) (now : N) : bool :=
-  if negb sa_enabled then false
-  else let h_sa := match h_sa_opt with Some s => s | None => h_pq end in
-       N.leb h_pq h_sa && N.leb h_sa now.
+(* For a recognized 60-byte proxy. Some p denotes committed state at p
+   containing the service. A cached header alone supplies no such state. *)
+Definition proxy60_entry_available (h_pq : option N) (enabled : bool)
+    (explicit : option N) (candidate : N) (deployed_parent : option N) : bool :=
+  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with
+  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate
+  | _, _ => false
+  end.
 
 Record scheme_key_pair := SchemeKey {
   sk_scheme : nat;
@@ -647,15 +657,68 @@ Proof.
 Qed.
 Print Assumptions threshold_mode_admin_requires_quorum.
 
+Theorem explicit_custody_target_iff :
+  forall c xs, explicit_custody_target c xs = true <->
+    mode c = ModeThreshold /\ exists pq, xs = [(custody_key c, pq)].
+Proof.
+  intros c xs. unfold explicit_custody_target.
+  destruct (mode c); [split; [discriminate | intros [H _]; discriminate] |].
+  destruct xs as [|[key pq] [|other tail]].
+  - split; [discriminate | intros [_ [b H]]; discriminate].
+  - rewrite N.eqb_eq. split.
+    + intros ->. split; [reflexivity | now exists pq].
+    + intros [_ [b H]]. now inversion H.
+  - split; [discriminate | intros [_ [b H]]; discriminate].
+Qed.
+Print Assumptions explicit_custody_target_iff.
+
+Theorem propose_single_key_exit_iff :
+  forall c now xs spendable p,
+    propose_threshold c now 0 xs spendable = Some p <->
+    spendable = true /\ mode c = ModeThreshold /\ (exists pq, xs = [(custody_key c, pq)]) /\
+    p = Proposal (now + THRESHOLD_DELAY_BLOCKS)%N
+                 (now + THRESHOLD_DELAY_BLOCKS + THRESHOLD_WINDOW_BLOCKS)%N
+                 (epoch c) (roster_gen c) 0 xs.
+Proof.
+  intros c now xs spendable p.
+  unfold propose_threshold. rewrite Nat.eqb_refl.
+  destruct (spendable && explicit_custody_target c xs) eqn:H.
+  - apply andb_true_iff in H as [Hs Ht]. apply explicit_custody_target_iff in Ht as [Hm Hx].
+    split; [intro E; inversion E; subst; auto | intros [_ [_ [_ ->]]]; reflexivity].
+  - split; [discriminate | intros [Hs [Hm [Hx _]]]].
+    assert (explicit_custody_target c xs = true) as Ht by (apply explicit_custody_target_iff; auto).
+    rewrite Hs, Ht in H. discriminate.
+Qed.
+Print Assumptions propose_single_key_exit_iff.
+
+Theorem apply_single_key_exit_iff :
+  forall c p now spendable next,
+    prop_m p = 0 ->
+    (apply_threshold c p now spendable = Some next <->
+     (prop_ready p <= now <= prop_end p)%N /\ prop_epoch p = epoch c /\ prop_gen p = roster_gen c /\
+     spendable = true /\ mode c = ModeThreshold /\
+     (exists pq, prop_members p = [(custody_key c, pq)]) /\
+     next = (Control (custody_key c) (custody_is_pq c) ModeSingleKey
+                     (N.succ (epoch c)) (N.succ (roster_gen c)) (session_epoch c) (guardian_gen c), None)).
+Proof.
+  intros c p now spendable next Hm.
+  assert (guard : forall (b : bool) (value : option (account_control * option threshold_roster)),
+    (if b then value else None) = Some next <-> b = true /\ value = Some next).
+  { intros [] value; simpl; intuition congruence. }
+  unfold apply_threshold. rewrite Hm, Nat.eqb_refl, guard, guard.
+  repeat rewrite andb_true_iff. rewrite !N.leb_le, !N.eqb_eq, explicit_custody_target_iff.
+  intuition congruence.
+Qed.
+Print Assumptions apply_single_key_exit_iff.
+
 Theorem propose_threshold_sets_40320_block_delay_and_window :
-  forall c now m xs p,
-    propose_threshold c now m xs = Some p ->
+  forall c now m xs spendable p,
+    propose_threshold c now m xs spendable = Some p ->
     prop_ready p = (now + 40320)%N /\ prop_end p = (now + 80640)%N.
 Proof.
-  intros c now m xs p Hp.
+  intros c now m xs spendable p Hp.
   unfold propose_threshold, THRESHOLD_DELAY_BLOCKS, THRESHOLD_WINDOW_BLOCKS in Hp.
-  destruct (m =? 0);
-    [destruct (mode c), xs; try discriminate | destruct (valid_roster_dims m xs); try discriminate];
+  destruct (if m =? 0 then spendable && explicit_custody_target c xs else valid_roster_dims m xs); try discriminate.
   inversion Hp; simpl; split; try reflexivity; rewrite <- N.add_assoc; reflexivity.
 Qed.
 Print Assumptions propose_threshold_sets_40320_block_delay_and_window.
@@ -961,15 +1024,15 @@ Qed.
 Print Assumptions disable_threshold_requires_spendable_custody.
 
 Theorem propose_threshold_overwrite_bumps_gen_and_invalidates_prior_proposal :
-  forall c old_p now new_m new_members st' future_h spendable,
+  forall c old_p now new_m new_members can_propose st' future_h spendable,
     prop_gen old_p = roster_gen c ->
-    propose_threshold_state (State c (Some old_p)) now new_m new_members = Some st' ->
+    propose_threshold_state (State c (Some old_p)) now new_m new_members can_propose = Some st' ->
     roster_gen (st_ctrl st') = N.succ (roster_gen c) /\
     apply_threshold (st_ctrl st') old_p future_h spendable = None.
 Proof.
-  intros c old_p now new_m new_members st' future_h spendable Hgen Hprop.
+  intros c old_p now new_m new_members can_propose st' future_h spendable Hgen Hprop.
   unfold propose_threshold_state in Hprop; simpl in Hprop.
-  destruct (propose_threshold _ now new_m new_members) eqn:Hp; try discriminate.
+  destruct (propose_threshold _ now new_m new_members can_propose) eqn:Hp; try discriminate.
   inversion Hprop; subst; clear Hprop; simpl.
   split; [reflexivity|].
   unfold apply_threshold; simpl.
@@ -996,7 +1059,8 @@ Proof.
     destruct (N.leb (prop_ready p) now && N.leb now (prop_end p) &&
               N.eqb (prop_epoch p) (epoch c) && N.eqb (prop_gen p) (roster_gen c)); try discriminate.
     destruct (prop_m p =? 0);
-      [destruct spendable; try discriminate | destruct (valid_roster_dims (prop_m p) (prop_members p)); try discriminate];
+      [destruct (spendable && explicit_custody_target c (prop_members p)); try discriminate |
+       destruct (valid_roster_dims (prop_m p) (prop_members p)); try discriminate];
       inversion Happ; subst; clear Happ;
       unfold authorize_session; simpl; rewrite Hgen, Hneq; rewrite andb_false_r; simpl; reflexivity.
   - unfold cancel_threshold in Hcan; simpl in Hcan.
@@ -1402,29 +1466,83 @@ Proof.
 Qed.
 Print Assumptions get_recovery_exposes_guardian_gen_when_cleared.
 
-Theorem track_a_independent_of_smartaccount :
-  forall h_pq wn h_sa_opt now,
-    track_a_witness_active h_pq (Some wn) now = true ->
-    layer0_pq_active h_pq now = true /\
-    track_b_sa_active h_pq false h_sa_opt now = false /\
-    ((wn <= now)%N /\ (h_pq <= wn)%N) /\
-    (forall sa_h, (now < sa_h)%N -> track_b_sa_active h_pq true (Some sa_h) now = false).
+Theorem proxy60_entry_iff :
+  forall h_pq enabled explicit candidate parent,
+    proxy60_entry_available h_pq enabled explicit candidate parent = true <->
+    exists pq p, h_pq = Some pq /\ enabled = true /\ parent = Some p /\
+      (pq <= (match explicit with Some sa => sa | None => pq end) <= candidate)%N /\
+      N.succ p = candidate.
 Proof.
-  intros h_pq wn h_sa_opt now Ha.
-  unfold track_a_witness_active in Ha.
-  apply andb_true_iff in Ha. destruct Ha as (H1 & H2).
-  apply N.leb_le in H1. apply N.leb_le in H2.
-  split; [| split; [| split]].
-  - unfold layer0_pq_active. apply N.leb_le. lia.
-  - unfold track_b_sa_active; simpl; reflexivity.
-  - split; assumption.
-  - intros sa_h Hlt.
-    unfold track_b_sa_active; simpl.
-    destruct (N.leb sa_h now) eqn:E.
-    + apply N.leb_le in E. lia.
-    + rewrite andb_false_r; reflexivity.
+  intros [pq|] [] explicit candidate [p|];
+    cbn [proxy60_entry_available smartaccount_activation_height];
+    try (split; [discriminate | intros (? & ? & ? & ? & ? & _); discriminate]).
+  unfold layer0_pq_active.
+  set (h := match explicit with Some sa => sa | None => pq end).
+  split.
+  - destruct (N.leb pq h) eqn:E; [|discriminate].
+    rewrite andb_true_iff, N.leb_le, N.eqb_eq. apply N.leb_le in E.
+    intros [Hnow Hparent]. exists pq, p. repeat split; assumption.
+  - intros (q & r & Hq & _ & Hr & [Hfloor Hnow] & Hparent).
+    injection Hq as <-. injection Hr as <-. fold h in Hfloor, Hnow.
+    apply N.leb_le in Hfloor. rewrite Hfloor, andb_true_iff, N.leb_le, N.eqb_eq.
+    split; assumption.
 Qed.
-Print Assumptions track_a_independent_of_smartaccount.
+Print Assumptions proxy60_entry_iff.
+
+Theorem smartaccount_activation_unavailable :
+  forall fork enabled explicit pq sa,
+    smartaccount_activation_height None enabled explicit = None /\
+    smartaccount_activation_height fork false explicit = None /\
+    ((sa < pq)%N -> smartaccount_activation_height (Some pq) true (Some sa) = None).
+Proof.
+  intros [fork|] enabled explicit pq sa; repeat split;
+    intro H; apply N.leb_gt in H; unfold smartaccount_activation_height, layer0_pq_active;
+    rewrite H; reflexivity.
+Qed.
+Print Assumptions smartaccount_activation_unavailable.
+
+Theorem proxy60_late_activation :
+  forall pq sa candidate parent, (pq <= candidate < sa)%N ->
+    layer0_pq_active pq candidate = true /\
+    proxy60_entry_available (Some pq) true (Some sa) candidate parent = false.
+Proof.
+  intros pq sa candidate parent [Hpq Hsa]. split.
+  - apply N.leb_le. exact Hpq.
+  - destruct parent as [p|]; [|reflexivity].
+    cbn [proxy60_entry_available smartaccount_activation_height]. unfold layer0_pq_active.
+    rewrite (proj2 (N.leb_le pq sa) ltac:(lia)), (proj2 (N.leb_gt sa candidate) Hsa).
+    reflexivity.
+Qed.
+Print Assumptions proxy60_late_activation.
+
+Theorem proxy60_activation_boundaries :
+  forall pq explicit h parent,
+    smartaccount_activation_height (Some pq) true explicit = Some h ->
+    (0 < h)%N ->
+    proxy60_entry_available (Some pq) true explicit (N.pred h) parent = false /\
+    proxy60_entry_available (Some pq) true explicit h None = false /\
+    proxy60_entry_available (Some pq) true explicit h (Some (N.pred h)) = true /\
+    proxy60_entry_available (Some pq) true explicit (N.succ h) (Some h) = true.
+Proof.
+  intros pq explicit h parent Hactive Hpos.
+  unfold proxy60_entry_available. rewrite Hactive.
+  destruct parent; cbn -[N.leb N.eqb N.succ N.pred];
+    repeat split; try rewrite (proj2 (N.leb_gt h (N.pred h)) ltac:(lia));
+    try reflexivity; rewrite andb_true_iff, N.leb_le, N.eqb_eq; lia.
+Qed.
+Print Assumptions proxy60_activation_boundaries.
+
+Theorem proxy60_genesis_deployment :
+  forall parent,
+    proxy60_entry_available (Some 0%N) true None 1%N parent = true <->
+    parent = Some 0%N.
+Proof.
+  intro parent. split.
+  - rewrite proxy60_entry_iff. intros (pq & p & _ & _ & Hparent & _ & Hnext).
+    replace p with 0%N in Hparent by lia. exact Hparent.
+  - intros ->. reflexivity.
+Qed.
+Print Assumptions proxy60_genesis_deployment.
 
 Theorem unified_key_identity_isolates_schemes :
   forall s1 s2 pk,
@@ -1527,7 +1645,7 @@ Proof.
     destruct (N.leb (prop_ready p) now && N.leb now (prop_end p) && N.eqb (prop_epoch p) (epoch c_in) && N.eqb (prop_gen p) (roster_gen c_in));
       try discriminate.
     destruct (prop_m p =? 0);
-      [destruct spendable; try discriminate; inversion H; subst; split; [reflexivity | simpl; lia] |
+      [destruct (spendable && explicit_custody_target c_in (prop_members p)); try discriminate; inversion H; subst; split; [reflexivity | simpl; lia] |
        destruct (valid_roster_dims (prop_m p) (prop_members p)) eqn:Hd; try discriminate; inversion H; subst; split; [simpl; exact Hd | simpl; lia]].
   - intros c_in c_out Hep H.
     apply finalize_recovery_resets_mode_and_advances_epoch in H.

@@ -36,13 +36,35 @@ namespace Neo.SmartContract.Native
             SmartAccountProtocol.ComputeAdminDigest(engine.ProtocolSettings.Network, Hash, accountId,
                 control.AuthorityEpoch, control.RosterGen, action, payload);
 
-        private static void RequireCustodySpendable(ApplicationEngine engine, AccountControlRecord control)
+        // Re-evaluate against current authority and scheme status at both proposal and application.
+        private void RequireThresholdTarget(ApplicationEngine engine, UInt160 accountId, AccountControlRecord control,
+            uint height, byte m, byte[][] targets)
         {
-            Require(TryResolveRegisteredKey(engine.SnapshotCache, control.CustodyKeyHash, out byte custodyScheme, out _)
-                    && custodyScheme == control.CustodySchemeId,
+            if (m != 0)
+            {
+                Require(targets.Length >= m, SmartAccountProtocol.ErrorThresholdInvalid);
+                var current = control.Mode == SmartAccountProtocol.ModeThreshold ? TryRoster(engine.SnapshotCache, accountId) : null;
+                RequireRosterValidAndExpressible(engine, height, m, targets, current?.Members, SmartAccountProtocol.ErrorThresholdInvalid);
+                return;
+            }
+
+            // Returning to one key must name the incumbent, even when the proposal is already stored.
+            Require(control.Mode == SmartAccountProtocol.ModeThreshold && targets.Length == 1
+                    && targets[0].AsSpan().SequenceEqual(control.CustodyKeyHash),
+                SmartAccountProtocol.ErrorThresholdInvalid);
+            Require(TryResolveRegisteredKey(engine.SnapshotCache, control.CustodyKeyHash, out var custody, out _)
+                    && custody.Id == control.CustodySchemeId,
                 SmartAccountProtocol.ErrorKeyHashMalformed);
-            Require(CryptoLib.GetSchemeStatus(engine, custodyScheme) is (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring),
+            Require(CryptoLib.GetVisibleSchemeStatus(engine.ProtocolSettings, height, custody) is (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring),
                 SmartAccountProtocol.ErrorSchemeUnavailable);
+        }
+
+        private static void SaveRoster(ApplicationEngine engine, StorageKey key, byte m, byte[][] members)
+        {
+            if (m == 0)
+                Delete(engine, key);
+            else
+                Write(engine, key, SmartAccountRecordCodec.EncodeRoster(new ThresholdRosterRecord(m, members)));
         }
 
         private bool TryAuthorizeAdmin(ApplicationEngine engine, UInt160 accountId, AccountControlRecord control,
@@ -106,14 +128,14 @@ namespace Neo.SmartContract.Native
             {
                 throw new InvalidOperationException(CryptoLib.ErrorSchemeInvalid);
             }
-            Require(CryptoLib.GetSchemeStatus(engine, newInfo.Id) == SignatureSchemeStatus.Active,
+            Require(CryptoLib.GetVisibleSchemeStatus(engine, newInfo) == SignatureSchemeStatus.Active,
                 SmartAccountProtocol.ErrorSchemeUnavailable);
             Require(newSig is not null && newSig.Length == newSigLen,
                 SmartAccountProtocol.ErrorSignatureInvalid);
 
-            Require(TryResolveRegisteredKey(engine.SnapshotCache, newKeyHash!, out byte newRegisteredScheme, out ReadOnlyMemory<byte> newPk),
+            Require(TryResolveRegisteredKey(engine.SnapshotCache, newKeyHash!, out var registered, out var newPk),
                 SmartAccountProtocol.ErrorKeyHashMalformed);
-            Require(newRegisteredScheme == newInfo.Id, SmartAccountProtocol.ErrorSchemeMismatch);
+            Require(registered.Id == newInfo.Id, SmartAccountProtocol.ErrorSchemeMismatch);
 
             byte[] payloadHash = SmartAccountProtocol.ComputeRotatePayloadHash(newInfo.Id, newKeyHash!, expiry);
             byte[] digest = AdminDigest(engine, accountId, control,
@@ -121,8 +143,8 @@ namespace Neo.SmartContract.Native
 
             RequireAuthorizeAdmin(engine, accountId, control, digest, oldAuth);
 
-            engine.AddNativeCpuFee(CryptoLib.VerificationCpuUnits(newInfo.Id));
-            Require(CryptoLib.VerifySchemeSignature(newInfo.Id, digest, newPk.Span, newSig),
+            engine.AddNativeCpuFee(newInfo.VerificationCpuUnits ?? 0L);
+            Require(CryptoLib.VerifySchemeSignature(newInfo, digest, newPk.Span, newSig),
                 SmartAccountProtocol.ErrorSignatureInvalid);
 
             control.CustodySchemeId = newInfo.Id;
@@ -153,20 +175,7 @@ namespace Neo.SmartContract.Native
             byte m = (byte)thresholdM;
             byte[][] memberList = members is null ? [] : SmartAccountRecordCodec.ReadMemberArray(members, 0, SmartAccountProtocol.ThresholdRosterMax);
 
-            if (m == 0)
-            {
-                Require(memberList.Length == 0 && control.Mode == SmartAccountProtocol.ModeThreshold,
-                    SmartAccountProtocol.ErrorThresholdInvalid);
-                RequireCustodySpendable(engine, control);
-            }
-            else
-            {
-                Require(memberList.Length >= m && memberList.Length <= SmartAccountProtocol.ThresholdRosterMax,
-                    SmartAccountProtocol.ErrorThresholdInvalid);
-                ThresholdRosterRecord? currentRoster = control.Mode == SmartAccountProtocol.ModeThreshold
-                    ? TryRoster(engine.SnapshotCache, accountId) : null;
-                RequireRosterValidAndExpressible(engine, height, m, memberList, currentRoster?.Members, SmartAccountProtocol.ErrorThresholdInvalid);
-            }
+            RequireThresholdTarget(engine, accountId, control, height, m, memberList);
 
             byte[] payloadHash = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(expiry, m, memberList);
             byte[] rid = AdminDigest(engine, accountId, control,
@@ -207,22 +216,10 @@ namespace Neo.SmartContract.Native
             Require(proposal.Epoch == control.AuthorityEpoch && proposal.RosterGen == control.RosterGen,
                 SmartAccountProtocol.ErrorProposalMismatch);
 
-            if (proposal.ThresholdM == 0)
-            {
-                RequireCustodySpendable(engine, control);
-                Delete(engine, CreateStorageKey(SmartAccountProtocol.PrefixThresholdRoster, accountId));
-                control.Mode = SmartAccountProtocol.ModeSingleKey;
-            }
-            else
-            {
-                ThresholdRosterRecord? currentRoster = control.Mode == SmartAccountProtocol.ModeThreshold
-                    ? TryRoster(engine.SnapshotCache, accountId) : null;
-                RequireRosterValidAndExpressible(engine, height, proposal.ThresholdM, proposal.Members, currentRoster?.Members, SmartAccountProtocol.ErrorThresholdInvalid);
-                var roster = new ThresholdRosterRecord(proposal.ThresholdM, proposal.Members);
-                Write(engine, CreateStorageKey(SmartAccountProtocol.PrefixThresholdRoster, accountId),
-                    SmartAccountRecordCodec.EncodeRoster(roster));
-                control.Mode = SmartAccountProtocol.ModeThreshold;
-            }
+            RequireThresholdTarget(engine, accountId, control, height, proposal.ThresholdM, proposal.Members);
+            SaveRoster(engine, CreateStorageKey(SmartAccountProtocol.PrefixThresholdRoster, accountId),
+                proposal.ThresholdM, proposal.Members);
+            control.Mode = proposal.ThresholdM == 0 ? SmartAccountProtocol.ModeSingleKey : SmartAccountProtocol.ModeThreshold;
 
             control.RosterGen = checked(control.RosterGen + 1);
             control.AuthorityEpoch = checked(control.AuthorityEpoch + 1);
@@ -283,11 +280,11 @@ namespace Neo.SmartContract.Native
             Require(maxFeePerTx > 0 && maxFeePerTx <= long.MaxValue, SmartAccountProtocol.ErrorSessionFeeExceeded);
             ulong feeCap = (ulong)maxFeePerTx;
 
-            byte sessionScheme = 0;
+            CryptoLib.SignatureSchemeInfo sessionScheme = default;
             Require(sessionKeyHash is not null && sessionKeyHash.Length == SmartAccountProtocol.KeyHashSize
                     && TryResolveRegisteredKey(engine.SnapshotCache, sessionKeyHash, out sessionScheme, out _),
                 SmartAccountProtocol.ErrorKeyHashMalformed);
-            Require(CryptoLib.GetSchemeStatus(engine, sessionScheme) == SignatureSchemeStatus.Active,
+            Require(CryptoLib.GetVisibleSchemeStatus(engine, sessionScheme) == SignatureSchemeStatus.Active,
                 SmartAccountProtocol.ErrorSchemeUnavailable);
 
             StorageKey sessionStorageKey = SessionStorageKey(accountId, sessionKeyHash!);
@@ -409,16 +406,7 @@ namespace Neo.SmartContract.Native
             CancelStalePendingRecovery(engine, accountId);
             control.GuardianGen = checked(control.GuardianGen + 1);
             SaveControl(engine, accountId, control);
-            if (m == 0)
-            {
-                Delete(engine, CreateStorageKey(SmartAccountProtocol.PrefixGuardianRoster, accountId));
-            }
-            else
-            {
-                var updated = new ThresholdRosterRecord(m, guardianList);
-                Write(engine, CreateStorageKey(SmartAccountProtocol.PrefixGuardianRoster, accountId),
-                    SmartAccountRecordCodec.EncodeRoster(updated));
-            }
+            SaveRoster(engine, CreateStorageKey(SmartAccountProtocol.PrefixGuardianRoster, accountId), m, guardianList);
 
             Notify(engine, SmartAccountProtocol.EventGuardiansUpdated,
                 accountId.ToArray(), (BigInteger)m, new BigInteger(control.GuardianGen), (BigInteger)guardianList.Length);
@@ -448,14 +436,14 @@ namespace Neo.SmartContract.Native
             if (!CryptoLib.TryGetScheme(newSchemeId, out CryptoLib.SignatureSchemeInfo newInfo)
                 || newInfo.SignatureSize is null)
                 throw new ArgumentException(CryptoLib.ErrorSchemeInvalid);
-            Require(CryptoLib.GetSchemeStatus(engine, newInfo.Id) == SignatureSchemeStatus.Active,
+            Require(CryptoLib.GetVisibleSchemeStatus(engine, newInfo) == SignatureSchemeStatus.Active,
                 SmartAccountProtocol.ErrorSchemeUnavailable);
 
-            byte resolvedScheme = 0;
+            CryptoLib.SignatureSchemeInfo resolvedScheme = default;
             Require(newKeyHash is not null && newKeyHash.Length == SmartAccountProtocol.KeyHashSize
                     && TryResolveRegisteredKey(engine.SnapshotCache, newKeyHash, out resolvedScheme, out _),
                 SmartAccountProtocol.ErrorKeyHashMalformed);
-            Require(resolvedScheme == newInfo.Id, SmartAccountProtocol.ErrorSchemeMismatch);
+            Require(resolvedScheme.Id == newInfo.Id, SmartAccountProtocol.ErrorSchemeMismatch);
             Require(control.Mode != SmartAccountProtocol.ModeSingleKey
                     || !newKeyHash!.AsSpan().SequenceEqual(control.CustodyKeyHash),
                 SmartAccountProtocol.ErrorKeyHashMalformed);
@@ -523,10 +511,10 @@ namespace Neo.SmartContract.Native
             Require(recovery.Epoch == control.AuthorityEpoch && recovery.GuardianGen == control.GuardianGen,
                 SmartAccountProtocol.ErrorRecoveryMismatch);
 
-            Require(TryResolveRegisteredKey(engine.SnapshotCache, recovery.TargetKeyHash, out byte resolvedScheme, out _)
-                    && resolvedScheme == recovery.TargetSchemeId,
+            Require(TryResolveRegisteredKey(engine.SnapshotCache, recovery.TargetKeyHash, out var target, out _)
+                    && target.Id == recovery.TargetSchemeId,
                 SmartAccountProtocol.ErrorKeyHashMalformed);
-            Require(CryptoLib.GetSchemeStatus(engine, resolvedScheme) == SignatureSchemeStatus.Active,
+            Require(CryptoLib.GetVisibleSchemeStatus(engine, target) == SignatureSchemeStatus.Active,
                 SmartAccountProtocol.ErrorSchemeUnavailable);
 
             if (control.Mode == SmartAccountProtocol.ModeThreshold)
@@ -609,17 +597,14 @@ namespace Neo.SmartContract.Native
             for (int i = 0; i < members.Length; i++)
             {
                 byte[] keyHash = members[i];
-                Require(TryResolveRegisteredKey(engine.SnapshotCache, keyHash, out byte schemeId, out _), invalidError);
-                SignatureSchemeStatus status = CryptoLib.GetSchemeStatus(engine, schemeId);
+                Require(TryResolveRegisteredKey(engine.SnapshotCache, keyHash, out var info, out _), invalidError);
+                var status = CryptoLib.GetVisibleSchemeStatus(engine.ProtocolSettings, height, info);
                 bool allowed = status == SignatureSchemeStatus.Active
                     || (status == SignatureSchemeStatus.Retiring && ContainsKeyHash(existingRosterMembers, keyHash));
                 Require(allowed, SmartAccountProtocol.ErrorSchemeUnavailable);
 
-                CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info);
-                int sigLen = info.SignatureSize ?? throw new InvalidOperationException(SmartAccountProtocol.ErrorSchemeUnavailable);
-                long cpu = info.VerificationCpuUnits ?? throw new InvalidOperationException(SmartAccountProtocol.ErrorSchemeUnavailable);
-                entrySizes[i] = sigLen;
-                entryCpus[i] = cpu;
+                entrySizes[i] = info.SignatureSize ?? throw new InvalidOperationException(SmartAccountProtocol.ErrorSchemeUnavailable);
+                entryCpus[i] = info.VerificationCpuUnits ?? throw new InvalidOperationException(SmartAccountProtocol.ErrorSchemeUnavailable);
             }
 
             // Worst-case expressibility: ANY M-of-N subset must fit under both WitnessInvocationMaxBytes and MaxVerificationGas.

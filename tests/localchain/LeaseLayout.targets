@@ -1,0 +1,6 @@
+<Project>
+  <!-- Opt in only for the isolated VM measurement. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SmartAccount.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)LeaseLayoutExperiment.cs" />
+  </ItemGroup>
+</Project>

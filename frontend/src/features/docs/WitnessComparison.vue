@@ -13,14 +13,12 @@ const selected = ref(schemes[0].id);
 const compareFormats = ref(false);
 const steps = ['first', 'later', 'change'];
 const sizes = computed(() => measureSingleKeyWitnesses(selected.value));
-const genericLabel = computed(() => selected.value === 4 ? 'native' : 'generic');
 const paths = computed(() => [
   { key: 'classic', label: 'classic', verificationBytes: 40 },
-  { key: 'native', label: genericLabel.value, verificationBytes: sizes.value.native.verificationBytes },
   { key: 'smart', label: 'smart', verificationBytes: sizes.value.payment.verificationBytes },
 ]);
-const rows = computed(() => (compareFormats.value ? ['native', 'opening', 'payment'] : ['opening', 'payment']).map(key => ({
-  key, label: key === 'native' ? genericLabel.value : key, ...sizes.value[key],
+const rows = computed(() => ['opening', 'payment'].map(key => ({
+  key, label: key, ...sizes.value[key],
 })));
 const maximum = computed(() => Math.max(...rows.value.map(row => row.witnessBytes)));
 const bytes = n => n.toLocaleString(locale.value) + ' B';
@@ -133,9 +131,8 @@ p, .effects dd + dd { line-height: 1.6; color: var(--sa-body); text-wrap: pretty
 .toggle input { appearance: auto; width: 1.1rem; height: 1.1rem; flex-shrink: 0; accent-color: var(--accent); }
 .toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .paths, .effects { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem 6%; }
-.paths { margin-top: .8rem; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 4%; }
+.paths { margin-top: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 4%; }
 .classic { --accent: #47566a; }
-.native { --accent: #144ab1; }
 section { border-top: 3px solid var(--accent); padding-top: .7rem; }
 h2 { font-size: 1.16rem; color: var(--accent); margin-bottom: .1rem; font-weight: 670; }
 figure { border-top: 1px solid var(--sa-line); margin-top: .7rem; padding-top: 1.25rem; }

@@ -10,14 +10,65 @@ python3 formal/verify.py --model-only
 `--model-only` checks three Coq models and a generated example module for protocol version 1, record
 schema 1 and the reviewed `66d442ce…` profile. It checks the profile hash,
 the ML-DSA-65 widths, the roster limit and the invocation budget. It audits
-all 76 proofs and 6 session examples for closure under the global context and checks that the 52
+all 102 proofs and 6 session examples for closure under the global context and checks that the 65
 core model mutations typecheck but cannot complete the proofs.
 
 The default command (`python3 formal/verify.py` without `--model-only`) remains **fail-closed** (`FORMAL-NEOVM-COMPILER-REFINEMENT` OPEN) because an abstract Coq model does not establish NeoVM/C# refinement correspondence.
 
+## Activation of the 60-byte proxy
+
+The core model checks one transaction entry point for a recognized
+`proxyScript(accountId)`. The scheme registry starts at `HF_PostQuantum`.
+With SmartAccount enabled, the account service defaults to that height or
+uses an explicit `H_SA` at or after it. A missing fork, a disabled service
+or an earlier explicit height yields no usable entry point.
+
+The model takes the candidate block height and an optional height of the
+committed state containing the service. That state must be the immediate
+parent. For positive `H_SA`, the proofs check `H_SA−1`, `H_SA` and
+`H_SA+1`. First deployment during OnPersist at `H_SA` leaves the parent
+without the service. The next block can use it once deployment commits.
+With deployment at genesis and activation at zero, block 1 can use the
+genesis state. The proofs assume proxy recognition and the reported
+deployment state. The joint model checks canonical bytes independently. Block persistence
+and the VM implementation of script execution remain outside the model.
+
+The byte model fixes the prefix, the 20-byte nonzero ID at offset 2 and
+the 38-byte call at offset 22. Recognition and reconstruction preserve
+the script across any finite control history. The rotation corollary
+combines unchanged bytes with rejection of the previous payment epoch.
+
 ## Registered single-key payments
 
-The joint model resolves a compact signature by looking up the current custody commitment in a partial map from key hashes to scheme and public key pairs. It checks the scheme against the control record, the key commitment, status, Mode 0, epoch and roster generation. The three registered-payment proofs establish the acceptance conditions, independence from all unrelated registry rows and rejection of a pre-rotation epoch even if the old row remains. Hashing, eligibility and the signature predicate are abstract inputs. The model makes no cryptographic hardness or RPC trust claim. See `tests/fixtures/sa-registered-key.json` for the separate JS and native transaction check.
+The joint model resolves a compact signature by looking up the current custody commitment in a partial map from key hashes to scheme and public key pairs. The payment entry takes neither a public key nor a scheme number. It derives both from the registered row and checks the commitment, status, Mode 0, epoch and roster generation. The three registered-payment proofs establish the acceptance conditions, independence from all unrelated registry rows and rejection of a pre-rotation epoch even if the old row remains. The height-aware entry checks the supplied schedule, distinguishing invalid configurations, hidden rows, visible inactive rows, active algorithms and retiring algorithms. Full retirement disables existing credentials at and after the cutoff. Commitment and signature checks remain abstract. The model makes no cryptographic hardness or RPC trust claim. See `tests/fixtures/sa-registered-key.json` for the separate JS and native transaction check.
+
+## Explicit return to single-key control
+
+The core model separates the pending target from the active roster. For an
+exit from threshold mode, `M=0` requires exactly one target equal to the
+current custody key hash. Clearing guardians still uses an empty list.
+
+* `explicit_custody_target_iff` characterizes the mode and the single target.
+* `propose_single_key_exit_iff` checks custody eligibility at proposal time
+  and proves that the pending record preserves the target, versions and window.
+* `apply_single_key_exit_iff` checks the target and eligibility again, together
+  with both inclusive height bounds and the current epoch and roster generation.
+  Success keeps the custody key and its PQ classification, clears the roster
+  and increments the epoch and roster generation.
+
+The model represents a key hash by a natural number. Custody eligibility
+comes from a separate Boolean input at each stage. These theorems describe
+the transition after authorization. They do not prove that the holder can
+still sign. The [native regression](research/ExplicitCustody.cs) exercises
+direct threshold genesis and a prior rotation to a key outside the roster.
+See the [experiment](../docs/engineering/EXPLICIT-CUSTODY-EXPERIMENT.zh-CN.md)
+for the command and measured fees.
+
+The joint model also computes both stored endpoints at the proposal
+interval. At 3,000 ms each duration is 201,600 blocks. At 15,000 ms or
+zero it is 40,320 blocks. The checked adapter rejects UInt32 overflow,
+agrees with the baseline where it fits and retains the inclusive bounds,
+target, eligibility and generation checks during a return to one key.
 
 ## Joint account and post-quantum proofs
 
@@ -28,15 +79,23 @@ The roster proofs generalize over a Boolean classification function. Their
 effective-PQ instance counts only active PQ entries. Structural selection
 of M positions is separate from the ability of those positions to sign.
 
-The core model contains 47 proofs. The joint module adds 19 and the session record module adds 10.
+The core model contains 54 proofs. The joint module adds 38 and the session record module adds 10.
 Run `python3 formal/verify.py --model-only --output formal/.runs/session` with
-Rocq 9.0.1, including `coqc` and `coqchk` on PATH. All four modules are built
+Coq 8.18.0, including `coqc` and `coqchk` on PATH. All four modules are built
 in temporary storage. The runner checks the assumption reports, independently
 rechecks all four compiled modules with `coqchk` and runs the existing mutation
 suite against the core model. A missing tool, failed proof, unexpected
 assumption or changing source aborts verification. The JSON receipt in
 `model-result.json` lists proof names, source hashes and module checks. The six computed
 examples are listed separately under `sessionWireExamples`.
+The inventory test compares the saved model and CIL reports under
+`docs/engineering/SA-PQ-V1-*.json` with the checked-out proof inputs.
+These files use LF on every platform. A changed specification, profile,
+model, session vector or mutation list requires a new model run. For a
+changed CIL model or its imported models, also repeat the compiled check
+below against the intended Release image. Review the results before
+replacing the corresponding `SA-PQ-V1-MODEL.json` or `SA-PQ-V1-CIL.json`.
+The saved CIL result covers only the recorded image digest.
 This offline job requires no network access, migrations or node deployment.
 
 The model treats signatures and key classifications as inputs. It does not
@@ -45,14 +104,16 @@ classification from a device or correct C# and NeoVM execution. In the core trac
 unbounded naturals. The trace excludes failed operations, overflow and
 account reinitialization. See [the verification report](../docs/SA-FORMAL-VERIFICATION.zh-CN.md).
 
-### Concrete size comparisons
+### Concrete wire comparisons
 
 With Node.js and Coq on PATH, the Python test suite also runs
 `wire_examples.mjs` and checks the resulting Coq examples in a clean
 temporary directory. Set `NODE=node.exe` to use Windows Node from WSL.
-The examples compare five preimage lengths from the checked-in vectors,
-four ML-DSA-65 invocation forms and two threshold forms for each of 55
-valid M/N pairs. They use fixed-width test inputs for serialization only.
+The examples compare four preimage lengths from the checked-in vectors,
+three ML-DSA-65 invocation forms and two threshold forms for each of 55
+valid M/N pairs. Two more examples compare the full 60-byte single-key
+and threshold scripts with the SDK and protocol vectors, then recover the
+exact account IDs through the model recognizer.
 They are separate from the general theorems and require no private keys.
 When either tool is missing the unit test reports a skip. The model runner
 still requires both Coq executables.

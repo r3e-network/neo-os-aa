@@ -147,7 +147,7 @@ namespace Neo.SmartContract.Native
         }
 
         private static uint CurrentHeight(ApplicationEngine engine) =>
-            engine.PersistingBlock?.Index ?? checked(NativeContract.Ledger.CurrentIndex(engine.SnapshotCache) + 1);
+            engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache);
 
         private static void RequireApplication(ApplicationEngine engine)
         {
@@ -252,18 +252,18 @@ namespace Neo.SmartContract.Native
 
         // ==================================================================== Shared Key Registry (0x60)
 
+        // The descriptor validates the stored encoding. Each caller checks eligibility at its own height.
         internal static bool TryResolveRegisteredKey(IReadOnlyStore snapshot, ReadOnlySpan<byte> keyHash,
-            out byte schemeId, out ReadOnlyMemory<byte> publicKey)
+            out CryptoLib.SignatureSchemeInfo info, out ReadOnlyMemory<byte> publicKey)
         {
-            schemeId = 0;
+            info = default;
             publicKey = default;
             if (keyHash.Length != CryptoLib.KeyHashSize) return false;
             if (!TryRead(snapshot, StorageKey.Create(NativeContract.SmartAccount.Id, SmartAccountProtocol.PrefixKeyRegistry, keyHash), out ReadOnlyMemory<byte> value))
                 return false;
             if (value.Length < 2)
                 throw new FormatException(SmartAccountProtocol.ErrorKeyRegistryMalformed);
-            schemeId = value.Span[0];
-            if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
+            if (!CryptoLib.TryGetScheme(value.Span[0], out info)
                 || info.PublicKeySize is not { } pkLen
                 || value.Length != 1 + pkLen)
             {
@@ -286,11 +286,11 @@ namespace Neo.SmartContract.Native
             if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
                 || info.PublicKeySize is not { } pkLen)
                 throw new ArgumentException(CryptoLib.ErrorSchemeInvalid);
-            if (CryptoLib.GetSchemeStatus(engine, info.Id) != SignatureSchemeStatus.Active)
+            if (CryptoLib.GetVisibleSchemeStatus(engine, info) != SignatureSchemeStatus.Active)
                 throw new InvalidOperationException($"{SmartAccountProtocol.ErrorSchemeUnavailable} Scheme {info.Id} is not Active.");
             if (publicKey is null || publicKey.Length != pkLen)
                 throw new ArgumentException(CryptoLib.ErrorKeySizeMismatch);
-            if (!CryptoLib.ValidatePublicKeyFormat(info.Id, publicKey))
+            if (!CryptoLib.ValidatePublicKeyFormat(info, publicKey))
                 throw new ArgumentException(SmartAccountProtocol.ErrorKeyFormatInvalid);
 
             byte[] keyHash = CryptoLib.ComputeKeyHash(info.Id, publicKey);
@@ -299,9 +299,9 @@ namespace Neo.SmartContract.Native
 
         private static byte[] PersistVerifiedKey(ApplicationEngine engine, byte schemeId, ReadOnlySpan<byte> publicKey, byte[] keyHash)
         {
-            if (TryResolveRegisteredKey(engine.SnapshotCache, keyHash, out byte existingScheme, out ReadOnlyMemory<byte> existingPk))
+            if (TryResolveRegisteredKey(engine.SnapshotCache, keyHash, out var existingScheme, out var existingPk))
             {
-                if (existingScheme != schemeId || !existingPk.Span.SequenceEqual(publicKey))
+                if (existingScheme.Id != schemeId || !existingPk.Span.SequenceEqual(publicKey))
                     throw new InvalidOperationException(SmartAccountProtocol.ErrorKeyRegistryConflict);
                 return keyHash;
             }
@@ -326,9 +326,9 @@ namespace Neo.SmartContract.Native
         [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array? GetKey(IReadOnlyStore snapshot, byte[] keyHash)
         {
-            if (keyHash is null || !TryResolveRegisteredKey(snapshot, keyHash, out byte schemeId, out ReadOnlyMemory<byte> publicKey))
+            if (keyHash is null || !TryResolveRegisteredKey(snapshot, keyHash, out var scheme, out var publicKey))
                 return null;
-            return new Array([(BigInteger)schemeId, publicKey.ToArray()]);
+            return new Array([(BigInteger)scheme.Id, publicKey.ToArray()]);
         }
 
         [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
@@ -338,26 +338,22 @@ namespace Neo.SmartContract.Native
         // ==================================================================== Protocol & account queries (REQ-SA-ABI-007)
 
         /// <summary>
-        /// Unified discovery tuple (10 elements):
-        /// <c>[1, networkMagic, genesisHash, core20, profileDigest, activationHeight, pqWitnessHeight, schemeStatuses, storagePrice, baseCpuUnits]</c>.
+        /// Unified discovery tuple (9 elements):
+        /// <c>[1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]</c>.
         /// </summary>
         [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array GetProtocolInfo(ApplicationEngine engine)
         {
             RequirePostQuantum(engine);
-            if (!engine.ProtocolSettings.TryGetSmartAccountActivationHeight(out uint saHeight)
-                || !engine.ProtocolSettings.Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight))
+            if (!engine.ProtocolSettings.TryGetSmartAccountActivationHeight(out uint saHeight))
                 throw new InvalidOperationException($"{SmartAccountProtocol.ErrorProtocolVersion} HF_PostQuantum is not configured.");
 
             byte[] genesisHash = (NativeContract.Ledger.GetBlockHash(engine.SnapshotCache, 0) ?? UInt256.Zero).ToArray();
-            StackItem pqWitnessHeight = engine.ProtocolSettings.PostQuantumWitnessHeight is { } wh && wh >= pqHeight
-                ? (BigInteger)wh
-                : StackItem.Null;
-
             var statuses = new Array();
             foreach (CryptoLib.SignatureSchemeInfo scheme in CryptoLib.RegisteredSchemes)
             {
-                statuses.Add(new Array([(BigInteger)scheme.Id, (BigInteger)(byte)CryptoLib.GetSchemeStatus(engine, scheme.Id)]));
+                if (CryptoLib.GetVisibleSchemeStatus(engine, scheme) is { } status)
+                    statuses.Add(new Array([(BigInteger)scheme.Id, (BigInteger)(byte)status]));
             }
 
             return new Array([
@@ -367,7 +363,6 @@ namespace Neo.SmartContract.Native
                 Hash.ToArray(),
                 SmartAccountProtocol.ProfileDigestBytes,
                 (BigInteger)saHeight,
-                pqWitnessHeight,
                 statuses,
                 (BigInteger)NativeContract.Policy.GetStoragePrice(engine.SnapshotCache),
                 (BigInteger)BaseCpuFee,
@@ -480,8 +475,7 @@ namespace Neo.SmartContract.Native
             if (proofBlob.Span[0] == SmartAccountProtocol.ProofTagBootstrapThreshold)
             {
                 Require(SmartAccountProtocol.TryParseBootstrapThresholdProof(
-                        proofBlob,
-                        sid => CryptoLib.GetSchemeStatus(engine, sid),
+                        proofBlob, engine.ProtocolSettings, CurrentHeight(engine),
                         out byte m,
                         out byte[][] sortedKeyHashes,
                         out SmartAccountProtocol.BootstrapThresholdMember[] members,
@@ -500,8 +494,7 @@ namespace Neo.SmartContract.Native
 
                 var controlTh = new AccountControlRecord(
                     members[0].SchemeId, sortedKeyHashes[0], SmartAccountProtocol.ModeThreshold, 1UL, 1UL, 0UL, 0UL);
-                Write(engine, CreateStorageKey(SmartAccountProtocol.PrefixThresholdRoster, accountId),
-                    SmartAccountRecordCodec.EncodeRoster(new ThresholdRosterRecord(m, sortedKeyHashes)));
+                SaveRoster(engine, CreateStorageKey(SmartAccountProtocol.PrefixThresholdRoster, accountId), m, sortedKeyHashes);
                 CommitGenesis(engine, accountId, proxy, controlTh);
                 Notify(engine, SmartAccountProtocol.EventThresholdApplied,
                     accountId.ToArray(), genesisRid, BigInteger.One, BigInteger.One, (BigInteger)m);
@@ -509,23 +502,23 @@ namespace Neo.SmartContract.Native
             }
 
             Require(SmartAccountProtocol.TryParseBootstrapProof(proofBlob.Span,
-                    out byte schemeId, out ReadOnlySpan<byte> publicKey, out ReadOnlySpan<byte> rawSig),
+                    out var scheme, out ReadOnlySpan<byte> publicKey, out ReadOnlySpan<byte> rawSig),
                 SmartAccountProtocol.ErrorProofMalformed);
-            Require(CryptoLib.GetSchemeStatus(engine, schemeId) == SignatureSchemeStatus.Active,
+            Require(CryptoLib.GetVisibleSchemeStatus(engine, scheme) == SignatureSchemeStatus.Active,
                 SmartAccountProtocol.ErrorSchemeUnavailable);
 
-            byte[] keyHash = CryptoLib.ComputeKeyHash(schemeId, publicKey);
+            byte[] keyHash = CryptoLib.ComputeKeyHash(scheme.Id, publicKey);
             Require(SmartAccountProtocol.GetAccountIdFromKeyHash(keyHash) == accountId,
                 SmartAccountProtocol.ErrorAccountIdInvalid);
-            Require(CryptoLib.ValidatePublicKeyFormat(schemeId, publicKey), SmartAccountProtocol.ErrorKeyFormatInvalid);
+            Require(CryptoLib.ValidatePublicKeyFormat(scheme, publicKey), SmartAccountProtocol.ErrorKeyFormatInvalid);
 
             byte[] digest = TransactionDigest(engine, tx, accountId, null);
-            engine.AddNativeCpuFee(CryptoLib.VerificationCpuUnits(schemeId));
-            Require(CryptoLib.VerifySchemeSignature(schemeId, digest, publicKey, rawSig),
+            engine.AddNativeCpuFee(scheme.VerificationCpuUnits ?? 0L);
+            Require(CryptoLib.VerifySchemeSignature(scheme, digest, publicKey, rawSig),
                 SmartAccountProtocol.ErrorSignatureInvalid);
 
-            byte[] registeredHash = PersistVerifiedKey(engine, schemeId, publicKey, keyHash);
-            var control = new AccountControlRecord(schemeId, registeredHash, SmartAccountProtocol.ModeSingleKey, 1UL, 0UL, 0UL, 0UL);
+            byte[] registeredHash = PersistVerifiedKey(engine, scheme.Id, publicKey, keyHash);
+            var control = new AccountControlRecord(scheme.Id, registeredHash, SmartAccountProtocol.ModeSingleKey, 1UL, 0UL, 0UL, 0UL);
             CommitGenesis(engine, accountId, proxy, control);
         }
 

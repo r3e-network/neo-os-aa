@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'SmartAccount.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)GrantCost.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,83 @@
+{
+  "discovery": {
+    "protocol": 9,
+    "accountBefore": 10,
+    "accountAfter": 10,
+    "storagePrice": 100000,
+    "baseCpu": 32768
+  },
+  "rows": [
+    {
+      "owner": 1,
+      "first": {
+        "bytes": 254,
+        "script": 75,
+        "network": 3203642,
+        "system": 3666691,
+        "events": [
+          "AllSessionsRevoked"
+        ]
+      },
+      "second": {
+        "bytes": 317,
+        "script": 138,
+        "network": 3266642,
+        "system": 3467055,
+        "events": [
+          "SessionKeyGranted"
+        ]
+      },
+      "combined": {
+        "bytes": 392,
+        "script": 213,
+        "network": 3341642,
+        "system": 7133745,
+        "events": [
+          "AllSessionsRevoked",
+          "SessionKeyGranted"
+        ]
+      },
+      "events": [
+        "AllSessionsRevoked",
+        "SessionKeyGranted"
+      ],
+      "sessionEpoch": 1
+    },
+    {
+      "owner": 4,
+      "first": {
+        "bytes": 3502,
+        "script": 75,
+        "network": 13332922,
+        "system": 3666691,
+        "events": [
+          "AllSessionsRevoked"
+        ]
+      },
+      "second": {
+        "bytes": 3565,
+        "script": 138,
+        "network": 13395922,
+        "system": 3467055,
+        "events": [
+          "SessionKeyGranted"
+        ]
+      },
+      "combined": {
+        "bytes": 3640,
+        "script": 213,
+        "network": 13470922,
+        "system": 7133745,
+        "events": [
+          "AllSessionsRevoked",
+          "SessionKeyGranted"
+        ]
+      },
+      "events": [
+        "AllSessionsRevoked",
+        "SessionKeyGranted"
+      ],
+      "sessionEpoch": 1
+    }
+  ]
+}

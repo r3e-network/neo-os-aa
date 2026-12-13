@@ -1,7 +1,7 @@
 // Offline comparison only. No candidate record is sent to a node.
 import {
   buildSingleProof, estimateProxyWitnessFee, estimateRegisterKeyFee, estimateSessionStorage,
-  estimateUnifiedWitnessFee, nativeUnifiedInvocation, nativeUnifiedScript, proxyScript,
+  buildBootstrapProof, proxyScript,
   schemeProfile, smartAccountInvocation,
 } from '../shared/nativeSmartAccount.mjs';
 
@@ -43,12 +43,11 @@ export function dailyWitness(schemeId, execFeeFactor) {
   if (scheme.launchStatus !== 'Active') throw new RangeError('expected a launch-active scheme');
   // Only field widths are measured. No signing, key derivation or verification.
   const signature = new Uint8Array(scheme.signatureBytes);
-  const ordinary = nativeUnifiedInvocation(schemeId, new Uint8Array(scheme.keyBytes), signature);
+  const opening = smartAccountInvocation(buildBootstrapProof(schemeId, new Uint8Array(scheme.keyBytes), signature));
   const proxy = smartAccountInvocation(buildSingleProof(signature, schemeId));
   return {
-    ordinaryBytes: varBytes(ordinary) + varBytes(nativeUnifiedScript(new Uint8Array(32))),
+    openingBytes: varBytes(opening) + varBytes(proxyScript(new Uint8Array(20).fill(1))),
     proxyBytes: varBytes(proxy) + varBytes(proxyScript(new Uint8Array(20).fill(1))),
-    ordinaryFee: estimateUnifiedWitnessFee(scheme.verificationCpuUnits, execFeeFactor, schemeId),
     proxyFee: estimateProxyWitnessFee(scheme.verificationCpuUnits, execFeeFactor),
   };
 }

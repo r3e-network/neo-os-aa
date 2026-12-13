@@ -29,29 +29,29 @@ test('minimal NeoVM pushes use the required little-endian widths', () => {
     if (size) assert.deepEqual(sdk.smartAccountInvocation(payload), script);
   }
   assert.throws(() => sdk.smartAccountInvocation(new Uint8Array(67068)), /67072/);
-  // PUSHINT16 (3) + PUSHDATA4 (5) + key + PUSHDATA1 (2) + signature (64).
-  for (const keyBytes of [66998, 66999]) {
+  // PUSHDATA4 (5) + opening tag and scheme (2) + public key + signature (64).
+  for (const keyBytes of [67001, 67002]) {
     const schemes = sdk.createSchemeRegistry([{ id: 128, name: 'width-test', keyBytes, signatureBytes: 64 }]);
     const pk = new Uint8Array(keyBytes).fill(23);
     const sig = new Uint8Array(64).fill(42);
-    const build = () => sdk.nativeUnifiedInvocation(128, pk, sig, { schemes });
-    if (keyBytes === 66999) {
+    const build = () => sdk.smartAccountInvocation(sdk.buildBootstrapProof(128, pk, sig, { schemes }));
+    if (keyBytes === 67002) {
       assert.throws(build, /67072/);
     } else {
       const script = build();
       assert.equal(script.length, 67072);
-      const decoded = sdk.parseNativeUnifiedInvocation(script, { schemes });
-      assert.deepEqual(decoded.publicKey, pk);
-      assert.deepEqual(decoded.signature, sig);
+      const { proofBlob } = sdk.parseSmartAccountInvocation(script);
+      assert.deepEqual(proofBlob.subarray(2, 2 + keyBytes), pk);
+      assert.deepEqual(proofBlob.subarray(-64), sig);
     }
   }
 });
 
-test('ordinary ML-DSA-65 copies each large payload once into the final invocation', t => {
+test('ML-DSA-65 opening copies each large payload once into the proof', t => {
   const pk = new Uint8Array(1952).fill(7);
   const sig = new Uint8Array(3309).fill(9);
-  const { output, copied } = measureCopies(t, () => sdk.nativeUnifiedInvocation(4, pk, sig));
-  assert.deepEqual(output, Uint8Array.of(0x14, 0x0d, 0xa0, 7, ...pk, 0x0d, 0xed, 12, ...sig));
+  const { output, copied } = measureCopies(t, () => sdk.buildBootstrapProof(4, pk, sig));
+  assert.deepEqual(output, Uint8Array.of(1, 4, ...pk, ...sig));
   pk.fill(0);
   sig.fill(0);
   assert.equal(output[4], 7);

@@ -4,13 +4,13 @@
 
 ## One account, one verification script
 
-The recommended flow for new accounts needs the scheme registry at `HF_PostQuantum` and SmartAccount. A new network can set `SmartAccountEnabled` to true, activate at `SmartAccountActivationHeight` (the fork height if omitted), and leave `PostQuantumWitnessHeight` unset. Post-quantum signing then works without activating the independent 39 B witness. Existing networks must preserve activated rules and historical addresses.
+`HF_PostQuantum` enables the scheme registry. When `SmartAccountEnabled` is true, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height must be at least the fork height. Omit it when the service is disabled. Before activation only the original transaction rules apply. At H_SA and later, eligible SmartAccount transactions may use the extended invocation limit. Use the next block height for mempool checks and the block's own height for replay.
 
 1. Derive the single-key `accountId` from the initial tagged key. Fix `VerificationScript = proxyScript(accountId)`. Save the original ID and receiving address.
 2. Use an opening proof (`0x01`) and call `bootstrapAccount` before the first transfer in the same transaction. Later single-key proofs use `0x00`. Nodes resolve the scheme and key on chain.
 3. Keep the same ID and script through rotation, thresholds and sessions. Supply the proof in `InvocationScript`. Replacement keys and policies never change the receiving script.
 
-The 39 B generic template serves the separately activated registration-free path. On import, recognize the actual script and preserve its address. A wallet cannot reinterpret it as a proxy.
+Traditional accounts retain their original addresses. Moving their assets into SmartAccount requires an explicit transfer. Replacing a registered key never requires moving assets.
 
 ## Deriving the receiving QR code
 
@@ -38,11 +38,15 @@ cd sdk/js && npm run build && npm test && npm run types:check && npm run test:pa
 ```
 
 Core helpers exported by `sdk/js`:
-- **Track A (Native Unified PQ Witness):** `createSchemeRegistry`, `pushSchemeId`, `computeCommitment`, `nativeUnifiedScript`, `nativeUnifiedAddress`, `nativeUnifiedInvocation`, `parseNativeUnifiedInvocation`, `nativeDigest`, `nativeMessageDigest`, `verifyNativeOffchainMessage`, `estimateUnifiedWitnessFee`, `CRYPTOLIB_HASH`, `verifyByKeyHashScript`, `buildLegacyAccountMigrationScript`.
-- **Track B (SmartAccount Digests, Proofs & NeoVM Script Builders):** `keyHash`, `accountIdFromKeyHash`, `thresholdGenesisHash`, `thresholdGenesisAccountId`, `proxyScript`, `proxyAddress`, `bootstrapPrefixScript`, `contractCallScript`, `batchContractCallsScript`, `registerKeyScript`, `rotateCustodyScript`, `proposeThresholdScript`, `applyThresholdScript`, `cancelThresholdScript`, `grantSessionKeyScript`, `revokeSessionKeyScript`, `revokeAllSessionsScript`, `setGuardiansScript`, `initiateRecoveryScript`, `cancelRecoveryScript`, `finalizeRecoveryScript` (all 8 `DsaAdmin` builders default `authProof` / `oldAuth` to empty `Uint8Array(0)` for Witness-First direct entry-frame self-auth and accept master tags `0x00`/`0x02`/`0x04`), `txDigest`, `messageDigest`, `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `initiateRecoveryDigest`, `cancelRecoveryDigest`, `buildSessionSigner`, `validateSessionSignerScope`, `buildSponsoredSigners`, `buildSingleProof`, `buildBootstrapProof`, `buildThresholdProof`, `buildSessionProof`, `buildThresholdBootstrapProof`, `smartAccountInvocation`, `parseSmartAccountInvocation`, `normalizeLowSEcdsa`, `pushInt`, `estimateRegisterKeyFee`, `estimateProxyWitnessFee`, `estimateTimelockWindow`, `checkRosterExpressibility`, and proof parsers including `parseThresholdBootstrapProof` (with automatic Node 24+ built-in `node:crypto` fallback for ML-DSA-65 and SLH-DSA-SHA2-128s verification).
-- **Post-Quantum Keystore, Interop Drills & Hardware Signer (`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`):** `mnemonicToRootSeed` (strict 2,048-word BIP-39 & SHA-256 checksum validation), `entropyToMnemonic`, `assessMnemonicEntropy`, `derivePqSeedXi`, `expandSlhDsa128sSeed`, `encryptPqKeystore`, `decryptPqKeystore`, `createRefPqKeystore`, `createWatchOnlyPqKeystore`, `validateKeystoreHeader`, `verifyKeystoreAddressBinding`, `validateNep6PqAccountEntry`, `assertNotNep2ForPq`, `canonicalizeJcs`, `checkPqQuorumCompleteness`, `createPostRotationBackupRecord`, `verifySpareDeviceRebinding` (Drill 3), `buildOffchainLoginChallenge`, `verifyOffchainLogin` (Drill 1), `quoteRegisterKeyFee`, `validateHardwareSignerCapability`, `assertHardwareSigningPreflight`, `buildClearSigningPacket`, `encodeHardwareFrames`, `decodeHardwareFrames`, `createHardwareFrameReassembler`, and `verifyHardwareFirmwareManifest`.
+- **Registry and sizing** `createSchemeRegistry`, `keyHash`, `measureSingleKeyWitnesses`.
+- **SmartAccount Digests, Proofs & NeoVM Script Builders** `accountIdFromKeyHash`, `thresholdGenesisHash`, `thresholdGenesisAccountId`, `proxyScript`, `proxyAddress`, `bootstrapPrefixScript`, `contractCallScript`, `batchContractCallsScript`, `registerKeyScript`, `rotateCustodyScript`, `proposeThresholdScript`, `applyThresholdScript`, `cancelThresholdScript`, `grantSessionKeyScript`, `revokeSessionKeyScript`, `revokeAllSessionsScript`, `setGuardiansScript`, `initiateRecoveryScript`, `cancelRecoveryScript`, `finalizeRecoveryScript` (all 8 `DsaAdmin` builders default `authProof` / `oldAuth` to empty `Uint8Array(0)` for Witness-First direct entry-frame self-auth and accept master tags `0x00`/`0x02`/`0x04`), `txDigest`, `messageDigest`, `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `initiateRecoveryDigest`, `cancelRecoveryDigest`, `buildSessionSigner`, `validateSessionSignerScope`, `buildSponsoredSigners`, `buildSingleProof`, `buildBootstrapProof`, `buildThresholdProof`, `buildSessionProof`, `buildThresholdBootstrapProof`, `smartAccountInvocation`, `parseSmartAccountInvocation`, `normalizeLowSEcdsa`, `pushInt`, `estimateRegisterKeyFee`, `estimateProxyWitnessFee`, `estimateTimelockWindow`, `checkRosterExpressibility`, and proof parsers including `parseThresholdBootstrapProof`. `verifySignature` probes `node:crypto` for ML-DSA-65 and SLH-DSA-SHA2-128s support. Supply a verifier adapter for any unsupported algorithm.
+- **Post-Quantum Keystore, Interop Drills & Hardware Signer (`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`):** `mnemonicToRootSeed` (strict 2,048-word BIP-39 & SHA-256 checksum validation), `entropyToMnemonic`, `assessMnemonicEntropy`, `derivePqSeedXi`, `expandSlhDsa128sSeed`, `encryptPqKeystore`, `decryptPqKeystore`, `createRefPqKeystore`, `createWatchOnlyPqKeystore`, `validateKeystoreHeader`, `verifyKeystoreAddressBinding`, `validateNep6PqAccountEntry`, `assertNotNep2ForPq`, `canonicalizeJcs`, `checkPqQuorumCompleteness`, `createPostRotationBackupRecord`, `verifySpareDeviceRebinding` (Drill 3), `buildOffchainLoginChallenge`, `verifyOffchainLogin` (Drill 1), `validateHardwareSignerCapability`, `assertHardwareSigningPreflight`, `buildClearSigningPacket`, `encodeHardwareFrames`, `decodeHardwareFrames`, `createHardwareFrameReassembler`, and `verifyHardwareFirmwareManifest`.
 
 Remember: SDK offline verification and isolated RPC checks do not authorize public-network broadcasts without external hardfork activation and fee simulation. See operations (`docs/OPERATIONS.md`) and SA-NATIVE-OPEN-BOUNDARIES.json (`docs/SA-NATIVE-OPEN-BOUNDARIES.json`).
+
+## Display a message domain
+
+For `DsaMsg`, pass `appDomain` to `buildClearSigningPacket` as a string or its UTF-8 bytes. The 1–256 byte limit counts UTF-8 bytes. For example, `neo.𠀀` (ending in U+20000) takes 8 bytes. Both forms display the same text and produce the same digest as `messageDigest`. The builder rejects unpaired UTF-16 surrogates, malformed UTF-8, control characters and prohibited bidirectional formatting marks.
 
 ## Estimate first grants and revocation
 
@@ -85,9 +89,29 @@ For either transport, `plan.height` is the ledger index observed during single-k
 
 Opening preparation uses one RPC instead of four and subsequent single-key plans use one instead of five. Opening confirmation still needs the transaction log separately. Counts assume baseline schemes after discovery, excluding quotes, broadcast and additional descriptor lookups. A failed read stops planning. Each plan refreshes state, which can still change before inclusion. Check the receipt. See reproduction (`tests/localchain/README.md`).
 
+## Read account authority in batches
+
+For gateways supporting `invokescript`, enable `batchAccountReads` independently of signing reads. It defaults to false. Use the `identityBackup` exported below and the raw `candidatePublicKey` rederived on the spare device. This example requires a network ID in the backup.
+
+```js
+const chain = await sdk.discoverAccount(rpc, trust, { batchAccountReads: true })
+if (identityBackup.networkMagic !== chain.networkMagic) throw new Error('Network mismatch')
+const accountId = sdk.fromDisplayHash160(identityBackup.accountId)
+const { account, recovery, pqStatus } = await chain.getAccountWithPqStatus(accountId)
+const binding = await sdk.verifySpareDeviceRebinding(chain, {
+  accountId,
+  expectedReceivingAddress: identityBackup.receivingAddress,
+  candidatePublicKey,
+})
+```
+
+Each operation reads fresh account, recovery and protocol state. Rebinding also checks the receiving address. A baseline single-key account without guardians takes one RPC per operation after discovery. Additional member and guardian keys are deduplicated by commitment, fetched in batches and checked individually. Address-only rebinding adds a reverse lookup. New scheme descriptors can require extra calls. Separate batches can span heights. Any failed batch stops the operation.
+
+On success, `binding.bound === true`. Both `binding.accountId` and `binding.receivingAddress` are 20-byte wire values. The live `binding.epoch` and `binding.rosterGen` are `bigint`. A raw key must match exactly one current scheme. For a tagged key, use `taggedPublicKey` and omit `candidatePublicKey`. A mismatch throws. Check `binding.role` for `single-custody` or `threshold-member`. Matching a public key establishes membership only. It proves neither possession of a private key nor a full quorum.
+
 ## Single-key opening and later payments
 
-SmartAccount manages and verifies new accounts that need key rotation. The first `0x01` witness supplies the scheme, public key and signature. The entry call to `bootstrapAccount` registers the key. Later single-key witnesses push only `0x00 || rawSig`. Nodes resolve the scheme and public key from current account state and the contract registry. For ML-DSA-65 the invocation shrinks from 5,266 B to 3,313 B. Ordinary stateless accounts keep their separate 39-byte verification script.
+New accounts use `proxyScript(accountId)`. The first `0x01` witness supplies a scheme ID, public key and signature. Verification is read-only. During Application the `bootstrapAccount` prefix registers the key and account. Confirm both execution and payment before reusing the account. Later single-key payments push `0x00 || rawSig`. The node resolves the scheme and key from current state. For ML-DSA-65 the invocation falls from 5,266 B to 3,313 B.
 
 The two calls represent separate transactions, before and after confirmation. Use `encodeTaggedPublicKey` for `initialPublicKey`. Save the opening plan’s `accountId` and `receivingAddress`. Select the signer using the returned `schemeId` and `taggedPublicKey`. Finalize the transaction with the planned `script`, proxy signer, scopes and fees before passing its raw 32-byte hash. Inconsistent state, invalid signatures and threshold mode stop this flow. The API does not broadcast.
 
@@ -113,13 +137,12 @@ Use `measureSingleKeyWitnesses(schemeId, { schemes })` to size one signer before
 
 ```js
 const sizes = sdk.measureSingleKeyWitnesses(4)
-sizes.native       // { invocationBytes: 5268, verificationBytes: 39, witnessBytes: 5311 }
 sizes.opening      // { invocationBytes: 5266, verificationBytes: 60, witnessBytes: 5330 }
 sizes.payment      // { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 }
 sizes.registrationBytes // 1990
 ```
 
-Each witness includes both script length prefixes. It excludes the transaction’s witness count, application script (including the opening call), other signers and fees. The first row describes the generic native witness, not a legacy CheckSig account. The last two rows use the same SmartAccount address. A later payment omits the registered algorithm and public key, saving 1,953 B relative to opening. A new key row costs 1,990 storage bytes. Use `estimateRegisterKeyFee` with the verified storage price for that row alone.
+ML-DSA-65 uses a 5,330 B opening witness and a 3,377 B later single-key witness. The 1,953 B saving is exactly the public key plus its scheme ID. Both totals include the script length prefixes. Price storage, execution and transaction bytes separately.
 
 Unknown or unsized schemes throw. A path exceeding the invocation limit returns `null` for that row only. A size does not imply that the scheme or either account type is enabled. Check the respective activation heights and live scheme status separately. The API is additive and requires no state or wire migration.
 

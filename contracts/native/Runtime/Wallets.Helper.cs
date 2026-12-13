@@ -94,13 +94,13 @@ namespace Neo.Wallets
             bool legacyR1 = schemeId == SignatureScheme.Secp256r1Sha256;
             byte[] script = legacyR1
                 ? Contract.CreateSignatureRedeemScript(ECPoint.DecodePoint(publicKey, ECCurve.Secp256r1))
-                : Contract.CreateUnifiedSignatureRedeemScript(CryptoLib.ComputeKeyHash(schemeId, publicKey));
+                : SmartAccountProtocol.CreateProxyScript(SmartAccountProtocol.GetAccountIdFromKeyHash(CryptoLib.ComputeKeyHash(schemeId, publicKey)));
             return new Contract
             {
                 Script = script,
                 ParameterList = legacyR1
                     ? new[] { ContractParameterType.Signature }
-                    : new[] { ContractParameterType.ByteArray, ContractParameterType.ByteArray, ContractParameterType.Integer },
+                    : new[] { ContractParameterType.ByteArray },
             };
         }
 
@@ -117,10 +117,7 @@ namespace Neo.Wallets
         public static long CalculateNetworkFee(this Transaction tx, DataCache snapshot, ProtocolSettings settings, Wallet? wallet = null, long maxExecutionCost = ApplicationEngine.TestModeGas)
         {
             Func<UInt160, byte[]?>? accountScript = wallet != null ? (scriptHash) => wallet.GetAccount(scriptHash)?.Contract?.Script : null;
-            Func<UInt160, byte>? accountScheme = wallet != null
-                ? (scriptHash) => wallet.GetAccount(scriptHash) is { HasKey: true } acc && acc.GetKey() is { } kp ? kp.SchemeId : (byte)0
-                : null;
-            return CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, accountScheme, maxExecutionCost);
+            return CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, maxExecutionCost);
         }
 
         /// <summary>
@@ -135,10 +132,10 @@ namespace Neo.Wallets
         /// <returns>The network fee of the transaction.</returns>
         public static long CalculateNetworkFee(this Transaction tx, DataCache snapshot, ProtocolSettings settings,
             Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = ApplicationEngine.TestModeGas) =>
-            CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, accountScheme: null, maxExecutionCost);
+            CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, maxExecutionCost);
 
         internal static long CalculateNetworkFeeCore(Transaction tx, DataCache snapshot, ProtocolSettings settings,
-            Func<UInt160, byte[]?>? accountScript, Func<UInt160, byte>? accountScheme, long maxExecutionCost = ApplicationEngine.TestModeGas)
+            Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = ApplicationEngine.TestModeGas)
         {
             var hashes = tx.GetScriptHashesForVerifying(snapshot);
             if (tx.Witnesses is { Length: > 0 } && tx.Witnesses.Length != hashes.Length)
@@ -151,7 +148,7 @@ namespace Neo.Wallets
                 + tx.Script.GetVarSize() + hashes.Length.GetVarSize();
             int index = -1;
             uint tipHeight = NativeContract.Ledger.CurrentIndex(snapshot);
-            uint height = ContractManagement.NextBlockIndex(snapshot);
+            uint height = ContractManagement.NextBlockIndex(tipHeight);
             var simulation = tx;
             var execFeeFactor = NativeContract.Policy.GetExecFeeFactor(settings, snapshot, tipHeight);
             BigInteger networkFee = 0;
@@ -182,22 +179,23 @@ namespace Neo.Wallets
                 int count = roster.Members.Length; // DecodeRoster enforces ThresholdRosterMax.
                 Span<int> sizes = stackalloc int[count];
                 Span<long> cpus = stackalloc long[count];
+                int eligible = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    if (!SmartAccount.TryResolveRegisteredKey(snapshot, roster.Members[i], out byte sid, out _)
-                        || CryptoLib.GetSchemeStatus(settings, height, sid) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
-                        || !CryptoLib.TryGetScheme(sid, out var info)
+                    if (!SmartAccount.TryResolveRegisteredKey(snapshot, roster.Members[i], out var info, out _)
                         || info.SignatureSize is not { } size || info.VerificationCpuUnits is not { } cpu)
                         throw new ArgumentException("A threshold member scheme is unavailable for fee estimation.", nameof(tx));
-                    sizes[i] = size;
-                    cpus[i] = cpu;
+                    // Validate every registration, but price only members an existing quorum can select.
+                    if (CryptoLib.GetVisibleSchemeStatus(settings, height, info) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
+                        continue;
+                    sizes[eligible] = size;
+                    cpus[eligible++] = cpu;
                 }
-                if (!SmartAccountProtocol.TryGetThresholdCost(roster.ThresholdM, sizes, cpus, out int length, out long sum))
-                    throw new ArgumentException("Invalid threshold roster for fee estimation.", nameof(tx));
+                if (!SmartAccountProtocol.TryGetThresholdCost(roster.ThresholdM, sizes[..eligible], cpus[..eligible], out int length, out long sum))
+                    throw new ArgumentException("Insufficient eligible threshold members for fee estimation.", nameof(tx));
                 return (length, sum);
             }
 
-            Span<byte> uniPkDigest = stackalloc byte[32];
             foreach (var hash in hashes)
             {
                 index++;
@@ -305,56 +303,6 @@ namespace Neo.Wallets
                         size += sizeInv.GetVarSize() + sizeInv + witnessScriptVarSize;
                         ChargeWitnessGas(execFeeFactor * MultiSignatureContractCost(m, n));
                     }
-                    else if (IsUnifiedSignatureContract(witnessScript))
-                    {
-                        if (!settings.IsPostQuantumWitnessEnabled(height))
-                            throw new ArgumentException("Unified post-quantum witnesses are not enabled at this block height.", nameof(tx));
-                        if (NativeContract.IsNative(hash) || witnessScript.ToScriptHash() != hash)
-                            throw new ArgumentException($"The verification script does not match account {hash}.", nameof(tx));
-                        int uniPkLen, uniSigLen;
-                        long uniCpu;
-                        byte resolvedSchemeId;
-                        if (!invocationMem.IsEmpty
-                            && SmartAccountProtocol.TryReadNativeUnifiedInvocation(invocationMem, Witness.MaxInvocationScript,
-                                out byte uniSchemeId, out var uniPk, out var uniSig)
-                            && CryptoLib.TryGetScheme(uniSchemeId, out var uniInfo)
-                            && CryptoLib.GetSchemeStatus(settings, height, uniSchemeId) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring
-                            && uniInfo.PublicKeySize is { } pkL
-                            && uniInfo.SignatureSize is { } sigL
-                            && uniInfo.VerificationCpuUnits is { } cpuU
-                            && uniPk.Length == pkL
-                            && uniSig.Length == sigL
-                            && CompareUnifiedCommitment(uniInfo.Id, uniPk.Span, witnessScript.Slice(2, 32), uniPkDigest))
-                        {
-                            resolvedSchemeId = uniSchemeId;
-                            uniPkLen = pkL;
-                            uniSigLen = sigL;
-                            uniCpu = cpuU;
-                            size += invocationMem.Length.GetVarSize() + invocationMem.Length + witnessScriptVarSize;
-                        }
-                        else if (invocationMem.IsEmpty
-                            && accountScheme is not null
-                            && accountScheme(hash) is byte wSid && wSid != 0
-                            && CryptoLib.TryGetScheme(wSid, out var wInfo)
-                            && CryptoLib.GetSchemeStatus(settings, height, wSid) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring
-                            && wInfo.PublicKeySize is { } wPkL
-                            && wInfo.SignatureSize is { } wSigL
-                            && wInfo.VerificationCpuUnits is { } wCpuU)
-                        {
-                            resolvedSchemeId = wSid;
-                            uniPkLen = wPkL;
-                            uniSigLen = wSigL;
-                            uniCpu = wCpuU;
-                            int invLen = SmartAccountProtocol.GetMinimalSchemePushSize(wSid)
-                                + SmartAccountProtocol.DataPushSize(uniPkLen) + SmartAccountProtocol.DataPushSize(uniSigLen);
-                            size += invLen.GetVarSize() + invLen + witnessScriptVarSize;
-                        }
-                        else
-                        {
-                            throw new ArgumentException("A 39-byte unified witness requires a populated 3-item invocation script or an unlocked wallet account to estimate NetworkFee.", nameof(tx));
-                        }
-                        ChargeWitnessGas(SmartAccountProtocol.ComputeUnifiedWitnessFee(settings, snapshot, tipHeight, uniPkLen, uniSigLen, uniCpu, resolvedSchemeId));
-                    }
                     else if (SmartAccountProtocol.IsProxyVerificationScript(witnessScript, out UInt160 proxyAccountId))
                     {
                         if (!settings.IsSmartAccountEnabled(height)
@@ -386,7 +334,7 @@ namespace Neo.Wallets
                             if (control.Mode == SmartAccountProtocol.ModeSingleKey)
                             {
                                 if (!CryptoLib.TryGetScheme(control.CustodySchemeId, out var cInfo)
-                                    || CryptoLib.GetSchemeStatus(settings, height, control.CustodySchemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
+                                    || CryptoLib.GetVisibleSchemeStatus(settings, height, cInfo) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
                                     || cInfo.SignatureSize is not { } cSigLen
                                     || cInfo.VerificationCpuUnits is not { } cCpu)
                                 {
@@ -464,12 +412,6 @@ namespace Neo.Wallets
             if (minSessionFeeCap is { } maxCap && !SmartAccount.WithinSessionFeeCap(tx.SystemFee, computedFee, maxCap))
                 throw new ArgumentException("The transaction fees exceed the SmartAccount session MaxFeePerTx cap.", nameof(tx));
             return computedFee;
-        }
-
-        private static bool CompareUnifiedCommitment(byte schemeId, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> expected, Span<byte> scratch)
-        {
-            CryptoLib.ComputeKeyHash(schemeId, publicKey, scratch);
-            return scratch.SequenceEqual(expected);
         }
     }
 }

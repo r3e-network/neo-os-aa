@@ -96,6 +96,10 @@ test('payment roles and next block windows remain clear after switching locale a
   const windows = view.locator('.execution-window');
   assert.equal(await windows.count(), 2);
   const impact = view.getByTestId('pending-governance-impact');
+  const target = view.getByTestId('threshold-exit-target');
+  assert.match(await target.innerText(), /Sole signing key after execution/);
+  assert.match(await target.innerText(), /ML-DSA-65/);
+  assert.ok((await target.innerText()).includes(custodyKeyHash));
   assert.equal(await impact.count(), 1);
   assert.match(await impact.innerText(), /Rotation cancels both/);
   assert.match(await impact.innerText(), /own execution window/);
@@ -143,6 +147,7 @@ test('payment roles and next block windows remain clear after switching locale a
   assert.match(await roles.innerText(), /ML-DSA-65/);
   assert.doesNotMatch(await roles.innerText(), /fallback/i);
   assert.equal(await impact.count(), 0);
+  assert.equal(await target.count(), 0);
   rpc.unregister();
   await lookup();
   await view.getByRole('heading', { name: 'Not registered' }).waitFor();
@@ -200,8 +205,8 @@ test('session storage planner recalculates locally and tracks verified policy', 
   assert.equal(rpc.calls.length, calls);
   await page.getByLabel('Expected network magic').fill('124');
   assert.equal(await panel.count(), 0);
-  rpc.state.protocol.value[8] = I(200000);
-  rpc.state.protocol.value[7].value[3].value[1] = I(2);
+  rpc.state.protocol.value[7] = I(200000);
+  rpc.state.protocol.value[6].value[3].value[1] = I(2);
   await fillTrust();
   await verify();
   await panel.locator('summary').click();
@@ -388,7 +393,7 @@ test('stale and pre-activation responses cannot authorize a lookup; changing tru
 
 test('registration quotes and session choices follow the same live scheme status', { timeout: 90_000 }, async t => {
   const rpc = createNativeFixture();
-  rpc.state.protocol.value[7].value[3] = A([I(4), I(2)]);
+  rpc.state.protocol.value[6].value[3] = A([I(4), I(2)]);
   const { page, errors, walletCalls, fillTrust, verify, screenshot } = await openNativeWorkspace(t, rpc);
   await fillTrust();
   await verify();

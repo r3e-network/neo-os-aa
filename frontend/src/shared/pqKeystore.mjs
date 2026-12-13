@@ -11,7 +11,6 @@ import {
   fromDisplayHash160,
   fromHex,
   isPostQuantumScheme,
-  nativeUnifiedScript,
   proxyScript,
   schemeProfile,
   toDisplayHash160,
@@ -738,9 +737,10 @@ export function createPqKeystoreCrypto({
     }
     const meta = record.meta;
     const hasAccountId = meta.accountId !== undefined && meta.accountId !== null;
+    if (record.addressHint !== '' && !hasAccountId) fail('addressHint requires the original accountId');
     if (hasAccountId) {
       if (typeof meta.publicKey !== 'string' || typeof meta.keyHash !== 'string' || typeof meta.accountId !== 'string') {
-        fail('Track B SmartAccount keystore meta requires publicKey, keyHash, and 0x-prefixed accountId');
+        fail('SmartAccount keystore meta requires publicKey, keyHash, and 0x-prefixed accountId');
       }
     }
     let metaKh = null;
@@ -761,12 +761,7 @@ export function createPqKeystoreCrypto({
         if (!accWire.some(Boolean)) fail('meta.accountId cannot be zero');
         const expectedAddr = toNeoAddress(hash160(proxyScript(accWire)));
         if (record.addressHint !== '' && record.addressHint !== expectedAddr) {
-          fail(`Track B addressHint "${record.addressHint}" does not match proxyScript address "${expectedAddr}"`);
-        }
-      } else if (record.addressHint !== '') {
-        const expectedTrackA = toNeoAddress(hash160(nativeUnifiedScript(computedKh)));
-        if (record.addressHint !== expectedTrackA) {
-          fail(`Track A addressHint "${record.addressHint}" does not match unified witness address "${expectedTrackA}"`);
+          fail(`addressHint "${record.addressHint}" does not match proxyScript address "${expectedAddr}"`);
         }
       }
     }

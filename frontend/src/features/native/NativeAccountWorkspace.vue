@@ -46,7 +46,6 @@
         </div>
         <div v-if="network" class="border-t border-slate-200 pt-3 text-xs text-slate-600">
           <p>
-            {{ t('nativeInspector.pqWitnessHeight') }} <strong>{{ network.pqWitnessHeight ?? t('nativeInspector.notConfigured') }}</strong> ·
             {{ t('nativeInspector.storagePriceLabel') }} <strong>{{ network.storagePrice }} datoshi</strong> {{ t('nativeInspector.heightBoundNote') }}
           </p>
         </div>
@@ -207,6 +206,11 @@
         </div>
         <p class="mt-1 text-sky-900">{{ proposalSummary(view.account.pendingChange) }}</p>
         <dl class="mt-2 grid gap-2 sm:grid-cols-2 text-xs text-sky-900">
+          <div v-if="view.account.pendingChange.thresholdM === 0" data-testid="threshold-exit-target" class="sm:col-span-2">
+            <dt class="font-semibold">{{ t('nativeInspector.thresholdExitTarget') }}</dt>
+            <dd class="mt-1">#{{ view.account.custody.schemeId }} {{ view.account.custody.schemeName }}</dd>
+            <dd class="native-value">{{ view.account.pendingChange.members[0] }}</dd>
+          </div>
           <div class="sm:col-span-2"><dt class="font-semibold">{{ t('nativeInspector.requestIdLabel') }}</dt><dd class="native-value">{{ view.account.pendingChange.rid }}</dd></div>
         </dl>
         <ExecutionWindow :record="view.account.pendingChange" :reported-block-ms="view.network.reportedBlockMs" />

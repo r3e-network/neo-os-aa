@@ -2,67 +2,112 @@
 
 - Deck: `Neo-Post-Quantum-Protocol-Design-en-US.pptx`
 - Normative baseline: `protocol/neps/nep-pq-native-witness.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
-- Slides: 21 (16:9 widescreen, zero hidden slides)
+- Slides: 22 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 Post-Quantum
 
-Native witnesses and wallet interoperability
+Post-quantum signatures and wallet interoperability
 
 Draft proposal · Public activation pending
 
 ### Narration
 
-Follow an ordinary payment from the address commitment to the signed digest and the serialized witness, then through wallet migration.
+Follow an ordinary payment from the account ID to the signed digest and the serialized witness, then through wallet migration.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md
 - profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6
 
-## Slide 2: How can one key yield two addresses?
+## Slide 2: How a post-quantum account pays
 
-The 39 B script binds the scheme and key. The 60 B proxy binds the account ID
+Register ML-DSA-65 in the first payment. The same address can receive funds after rotation or a change to shared control.
 
-- Traditional account · The 40 B single-signature script embeds a P-256 key. A new key changes the address.
-- Native PQ account · The 39 B script commits to a scheme and key. Each witness supplies both and a signature.
-- SmartAccount · The 60 B proxy binds an account ID. Register an ML-DSA-65 key and rotate in place.
-- Direct payment · All three can send funds themselves. The first signer pays GAS.
+- Traditional · The 40 B single-signature script still embeds a P-256 public key.
+- New account · The 60 B script passes the account ID to SmartAccount.verify.
+- First payment · The opening proof supplies the scheme, key and signature. The wallet includes registration.
+- Later payments · Nodes load the key. A single-key proof contains a tag and signature.
 
-Post-quantum signatures authenticate payments. Recipients, amounts and fees remain public.
+Post-quantum signatures authorize transactions. Recipients, amounts and fees remain public.
 
 ### Narration
 
-A native post-quantum account can sign a Neo N3 v0 transfer directly. It needs neither prior public key registration nor an intermediary. The node uses System.Crypto.CheckSigGeneric to check the witness against the address commitment. Replacing the public key or the scheme changes that commitment and the address.
+A user can send an ordinary Neo N3 transaction directly. For self-payment the wallet puts the account in Signers[0] and reserves enough GAS. It places registration before the transfer and checks execution, the transfer event and current authority after confirmation.
 
-The 39 B generic template also works with ECDSA. Its length alone says nothing about post-quantum protection. For address continuity, choose an ML-DSA-65 SmartAccount from the outset on a supporting network. Existing balances need an explicit transfer. We follow a native post-quantum payment through witness construction, fees and device requirements.
+The registry specifies encodings, signature lengths and verification costs. SmartAccount determines who can sign at this height. Both specifications apply to the same transaction. A user can replace a key without moving to another account.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §3
 
-## Slide 3: How a self-contained witness is verified
+## Slide 3: How one account can change signature schemes
 
-A native PQ account needs no prior key registration. Each spend supplies the material matching its address commitment.
+All three paths share a registry. The chain stores the scheme and public key.
 
-- Scheme ID and key · Compute a 32 B commitment
-- 39 B verification script · Carry commitment and syscall
-- Network, tx hash and ID · Sign the Dnative digest
-- Invocation script · Push ID, public key and signature
-- CheckSigGeneric · Recompute commitment and verify signature
+```mermaid
+flowchart TD
+    A["Unified account address"]
+    B["60 B VerificationScript"]
+    C["SmartAccount.verify"]
+    D["On-chain authorization record"]
+    E["Single key"]
+    F["Threshold"]
+    G["Session delegation"]
+    H["Shared signature registry"]
+    I["ECDSA"]
+    J["ML-DSA-65"]
+    K["Future schemes"]
+    L["Key rotation and social recovery"]
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    D --> G
+    E --> H
+    F --> H
+    G --> H
+    H --> I
+    H --> J
+    H --> K
+    D --> L
+```
 
-CheckSigGeneric needs no account key registry. Height, scheme status and budget still matter.
+Moving from ECDSA to ML-DSA-65 leaves all 60 bytes of the script unchanged.
 
 ### Narration
 
-Embedding an entire public key would make verification script length depend on the algorithm. The proposal embeds a fixed 32-byte commitment. The invocation provides the scheme and key from which that commitment was made. A node checks the commitment before verifying the transaction signature.
+The first payment can register the scheme and public key. This diagram follows a later transaction. The script identifies the account and the node reads its current authority to decide which signatures to check.
 
-This choice has a recurring cost. Each ML-DSA-65 spend includes a 1,952-byte public key. Replacing that key also changes the commitment. A service that needs rotation at a fixed address should evaluate the separate SmartAccount proxy design when choosing an address type.
+The registry defines each scheme’s encoding, cost and availability by height. Future schemes must be activated first. Rotation and social recovery change the record through separate management actions. Routine verification is read-only.
+
+**Sources**
+
+- protocol/neps/nep-pq-native-witness.md
+
+## Slide 4: How a node checks identity and authority
+
+The script identifies the account. The transaction and current authority determine the signed message. The native service checks both.
+
+- Account ID · Fixed 20 B
+- Proxy script · Select the service
+- Transaction and counters · Derive DsaTx
+- Single-key proof · Tag and signature
+- SmartAccount.verify · Use the registered scheme
+
+Opening supplies the scheme and public key. Application persists the registration.
+
+### Narration
+
+The node matches the verification script hash to the signer. At opening it derives the initial ID from the supplied scheme and key and compares it with the script. Verification is read-only. The transaction calls bootstrapAccount during Application to persist the account.
+
+On later payments the account record selects the authorized key. The node checks the signature length against the descriptor and passes the account digest to the selected verifier. The proof omits the key and the receiving code is independent of the current algorithm.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §3
 
-## Slide 4: The scheme ID determines how to parse a witness
+## Slide 5: The scheme ID determines how to parse a witness
 
 The launch set has two classical ECDSA schemes and one post-quantum scheme. Reserved IDs describe candidates.
 
@@ -80,114 +125,117 @@ The launch set has two classical ECDSA schemes and one post-quantum scheme. Rese
 
 Key length cannot identify the algorithm. Both 01 and 02 use 33-byte compressed public keys and 64-byte signatures on different curves. A node resolves the one-byte identifier to a descriptor containing widths, verifier and computational price, and checks eligibility at the current height.
 
-Scheme 03 illustrates another trade-off. Its signature is just 96 bytes, but its public key takes 66,576 bytes and the invocation reaches 66,680. Most of the bytes in 07 come from the signature instead. Evaluate key size, signature size and verification cost together.
+Scheme 03 illustrates another trade-off. Its signature is just 96 bytes, but its public key takes 66,576 bytes and the invocation reaches 66,679. Most of the bytes in 07 come from the signature instead. Evaluate key size, signature size and verification cost together.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §2
 
-## Slide 5: A 39-byte script binds a particular key
+## Slide 6: From opening key to receiving address
 
-For scheme 04 the commitment covers the scheme byte and key. A different scheme changes the commitment.
+Derive the ID once from the opening key. Preserve it across rotations.
 
-- Commitment C · SHA256(U8(schemeId) ‖ publicKey)
-- Script · 0C 20 ‖ C32 ‖ 41 ‖ 2D 9C 41 32
+- Key hash · SHA256(U8(schemeId) ‖ publicKey)
+- Opening script · proxyScript(keyHash[0:20])
 - Script hash · RIPEMD160(SHA256(VerificationScript))
-- Example address · Ng1qqttnacsrrihgAQ1ZUNETZDcGUATtLK
+- Example address · NcPhtxey1bKhrn31BFPXd8xnpFFQhuavov
 
-Two push bytes, 32 commitment bytes, one syscall opcode and four interop bytes.
+Encode Hash160 of the complete script. Back up the original ID and address together.
 
 ### Narration
 
-Encode 04 as a single binary byte and append the raw public key. Apply SHA-256 once. The leading 0C 20 instructs the VM to push the following 32 bytes. The trailing 41 invokes the system service identified by the last four bytes.
+Encode scheme 04 as one byte, append the raw public key and hash once with SHA-256. Take the first 20 bytes in wire order as the initial single-key ID. Insert these bytes into the proxy. A hexadecimal display string uses a different byte order.
 
-Hash160 of the complete script gives the 20-byte script hash. The wallet encodes it with the N3 address version using Base58Check. For interoperability compare the commitment first, then the script bytes, and finally the displayed address. Each comparison isolates one transformation.
+Hash the full script with Hash160 and apply the address version and checksum. After rotation, derive the address from the saved ID and check current authority on chain. Repeating the opening derivation with the new key would yield a different identity.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §3
 
-## Slide 6: The 39-byte native VerificationScript
+## Slide 7: The 60-byte proxy VerificationScript
 
-B holds the commitment. The invocation supplies the scheme, key and signature.
+Band widths follow byte counts. B identifies the account. Rotation preserves all 60 bytes.
 
-- A   0–1   ·   2 B · Push 32 bytes · 0C 20
-- B   2–33   ·   32 B · Scheme and key commitment · SHA256(schemeId ‖ pk)
-- C   34   ·   1 B · SYSCALL · 41
-- D   35–38   ·   4 B · CheckSigGeneric ID · 2D 9C 41 32
+- A   0–1   ·   2 B · Push 20 bytes · 0C 14
+- B   2–21   ·   20 B · Account ID · accountId[20]
+- C   22–24   ·   3 B · Pack arguments, read only · 12 C0 15
+- D   25–32   ·   8 B · Push method verify · 0C 06 76 65 72 69 66 79
+- E   33–54   ·   22 B · Push native target · 0C 14 ‖ coreHash[20]
+- F   55–59   ·   5 B · System.Contract.Call · 41 62 7D 5B 52
 
 ```text
-0c20304ff3eefb36ed085b8f785dca5dc3afd7fcfe2cc80f7b1bbe2dfd4ccb7c5690412d9c4132
+0c14304ff3eefb36ed085b8f785dca5dc3afd7fcfe2c12c0150c067665726966790c148480150c393799ced53e53c5fa7e7d22f0c38d3941627d5b52
 ```
 
-Offsets are inclusive from zero. The outer length byte 0x27 stays outside the script hash.
+Offsets are inclusive from zero. The script hash excludes the 0x3C prefix and proof.
 
 ### Narration
 
-A contains PUSHDATA1 and its length byte. Hex 20 means 32 bytes. B spans offsets 2 through 33 and holds the complete SHA256 of the scheme byte followed by the public key. A 1,952-byte ML-DSA-65 public key still occupies just 32 commitment bytes here.
+Read the verification script from left to right. In A, 0C is PUSHDATA1 and 14 encodes a length of 20. B holds the original accountId. In C, PUSH2 and PACK combine that identifier with the proof already on the stack. PUSH5 selects read-only call flags.
 
-The byte 41 in C is SYSCALL. The next four bytes select System.Crypto.CheckSigGeneric in wire order. A replacement key changes the commitment in B, so the wallet must recompute the script hash and receiving address.
+Bytes 27–32 in D spell verify in ASCII. Bytes 35–54 in E contain the service hash in wire order. F is SYSCALL followed by a four-byte service ID. The vector in Exhibit 06 of the whitepaper expands all 60 bytes so a wallet can check the original account ID and service hash independently.
+
+**Sources**
+
+- protocol/neps/nep-smartaccount-verification-script.md
+
+## Slide 8: How the signed message binds the transaction
+
+The DsaTx preimage is 101 B. Account authority selects the scheme. Every signer checks the same transaction.
+
+- Offset · Width · Field · Encoding
+- 0–12 · 13 B · Domain, version, network · NeoSA/Tx ‖ 01 ‖ LE32
+- 13–52 · 40 B · Service and account · core20 ‖ accountId
+- 53–68 · 16 B · Authority counters · BE64(epoch) ‖ BE64(rosterGen)
+- 69–100 · 32 B · Unsigned transaction hash · raw32(tx.Hash)
+
+DsaTx = SHA256(preimage). Scheme 04 signs the 32 B digest in pure ML-DSA-65 mode.
+
+### Narration
+
+Hash the standard unsigned transaction serialization. Encode the network magic in four little-endian bytes, the two hashes in wire order and both eight-byte counters in big-endian order. A device and wallet can compare these regions before signing.
+
+Opening uses zero counters. For a registered account read epoch and rosterGen from one snapshot. Refresh them and the authority after rotation or a roster change. Scheme 04 uses the digest as a message with empty context. HashML-DSA is a distinct algorithm.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §3
 
-## Slide 7: How the signed message binds the transaction
+## Slide 9: Reproducing the DsaTx digest
 
-Dnative hashes a 37-byte preimage containing network, transaction hash and scheme in that order.
-
-- Offset · Width · Content · Encoding
-- 0–3 · 4 B · Network magic · LE32(networkMagic)
-- 4–35 · 32 B · Transaction hash · raw32(tx.Hash)
-- 36 · 1 B · Scheme identifier · U8(schemeId)
-
-Dnative · 32 B. Scheme 04 signs those bytes with pure ML-DSA-65 and an empty context.
-
-### Narration
-
-Network magic distinguishes identical transactions on different networks. The transaction hash covers the unsigned transaction. Signatures travel in witnesses. The final byte binds the scheme selection to the signed message. Both signing and verification should reconstruct the preimage from structured inputs.
-
-Scheme 04 treats the 32 bytes as the message for the pure signing interface. Choosing HashML-DSA changes the semantics. Keep RPC display order separate from raw wire order. A hex string shown to a user is a representation of bytes, not the message supplied to the algorithm.
-
-**Sources**
-
-- protocol/neps/nep-pq-native-witness.md §3
-
-## Slide 8: Reproducing Dnative from a fixed vector
-
-Compare the three inputs before comparing the digest. Consecutive byte values stand in for the transaction hash.
+Read the account ID and service hash from protocol/vectors.json. Use wire order.
 
 - networkMagic · 860833102   /   4e454f33
 - tx.Hash · 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-- schemeId · 04
-- Dnative · 86df9afbf6324756d84b457c1d1d48156694b8d4206361b76e1229abac2cc708
+- epoch / rosterGen · 1 / 0
+- DsaTx · fcb6fa2769529fbcdf2e41871d012df19555de275f35236f9091e7a9b4240376
 
 This fixture tests encoding and hashing. It does not represent a confirmed transaction.
 
 ### Narration
 
-Serialize decimal 860833102 as four little-endian bytes to obtain 4e454f33. Append the 32 raw bytes from 00 through 1f, then the byte 04. A preimage longer than 37 bytes often means the implementation included hex text or extra length prefixes.
+Encode 860833102 in little-endian order as 4e454f33. Append the native service hash, original ID and the two big-endian counters. Finish with the sequential transaction hash from 00 through 1f. Hash all 101 bytes once with SHA-256.
 
-Comparing only a final signature obscures differences in address encoding, transaction hashing and signing mode. Compare the preimage, Dnative and signature verification separately to locate a disagreement. Equal digests show agreement on this calculation for the given inputs.
+Comparing only a final signature obscures differences in address encoding, transaction hashing and signing mode. Compare the preimage, DsaTx and signature verification separately to locate a disagreement. Equal digests show agreement on this calculation for the given inputs.
 
 **Sources**
 
 - protocol/vectors.json
 
-## Slide 9: Encoding the three invocation items
+## Slide 10: Encoding the opening proof in one push
 
-The ML-DSA-65 scheme ID, public key and signature each use the minimal NeoVM push for their type.
+At opening, assemble a 5,263 B ML-DSA-65 proof and push it as one byte string.
 
-- Scheme ID · 1 B · 14 pushes integer 4
-- Public key · 1,955 B · 0D A0 07 ‖ publicKey
-- Signature · 3,312 B · 0D ED 0C ‖ signature
-- Invocation script · 1 + 1,955 + 3,312 = 5,268 B
+- Tag and scheme · 2 B · 01 ‖ 04
+- Public key · 1,952 B · publicKey[1952]
+- Signature · 3,309 B · signature[3309]
+- Invocation script · 0D 8F 14 ‖ proof[5263] = 5,266 B
 
-The preimage contains byte 04. The VM instruction that pushes integer 4 is 14.
+Later payments push 00 ‖ signature. The invocation occupies 3,313 B.
 
 ### Narration
 
-Both fields exceed 255 bytes and use PUSHDATA2. Two bytes after each opcode give the little-endian length. A0 07 represents decimal 1,952, while ED 0C represents 3,309. Supply the raw signature bytes directly.
+The opening proof length is 2 plus 1,952 plus 3,309. It exceeds 255, so the wallet uses PUSHDATA2 and writes the little-endian length 8F 14. A later proof contains one tag and a signature, giving a 3,310-byte payload with length bytes EE 0C.
 
 Minimal encoding gives the node predictable field boundaries from the descriptor. A wallet can estimate byte charges using the fixed signature size before signing and confirm the returned size afterward. Extra wrapping or an extra stack item would change the specified layout.
 
@@ -195,37 +243,37 @@ Minimal encoding gives the node predictable field boundaries from the descriptor
 
 - protocol/neps/nep-pq-native-witness.md §3, TC-4
 
-## Slide 10: A serialized witness adds 43 bytes
+## Slide 11: How much smaller is the next payment?
 
-Both length prefixes count toward the byte fee for a native ML-DSA-65 witness.
+Each script has a length prefix. The 60 B verification script stays the same.
 
-- 5,311 B · per serialized witness
-- Invocation · 3 B length + 5,268 B script
-- Verification · 1 B length + 39 B script
-- Total · 3 + 5,268 + 1 + 39 = 5,311 B
+- 1,953 B · saved per later single-key witness
+- Opening · 3 + 5,266 + 1 + 60 = 5,330 B
+- Payment · 3 + 3,313 + 1 + 60 = 3,377 B
+- Difference · 1 B scheme ID + 1,952 B public key
 
-A routine ML-DSA-65 SmartAccount witness uses 3,377 B, a difference of 1,934 B.
+The 1,953 B saving is per witness. Add the transaction body and witness count separately.
 
 ### Narration
 
-The VM executes 5,268 bytes of invocation script. In N3 VarBytes this length exceeds the direct single-byte range and requires a marker plus two length bytes. The 39-byte verification script needs only a one-byte length.
+Serialize the 5,266-byte opening invocation as N3 VarBytes. Write FD and the two-byte little-endian length before the script. The verification script takes a single length byte, 3C. Both prefixes retain the same widths on later payments.
 
-With ML-DSA-65 a single-key SmartAccount uses 5,330 B at opening and 3,377 B later, saving 1,953 B. A 5,311 B native witness exceeds a routine proxy witness by 1,934 B. Count the transaction body, witness count and other signers separately. Check device limits for both invocation and witness sizes. Execution and storage also affect fees.
+The drop from 5,330 to 3,377 bytes saves 1,953 bytes. This saving equals the scheme ID and public key. The verification script, tag width and signature length stay fixed. Quote account and key storage separately at opening. The witness saving alone does not determine the total fee.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §3, §4
 
-## Slide 11: Why fee rounding comes last
+## Slide 12: Why fee rounding comes last
 
 For 04 combine CPU and opcode costs, multiply by factor F and round up once. Results are in datoshi.
 
-- Units U · 262,144 × 1,000 + 7,242 = 262,151,242
+- Weighted units U · 327,680 × 1,000 + 17,381 = 327,697,381
 - Fee rule · ceil(U × F ÷ 10,000,000)
-- F = 300,000 · 7,864,537.26 → 7,864,538
-- F = 300,001 · 7,864,563.4751242 → 7,864,564
+- F = 300,000 · 9,830,921.43 → 9,830,922
+- F = 300,001 · 9,830,954.1997381 → 9,830,955
 
-A one-unit factor increase adds 26 datoshi for this witness.
+CPU units total 32,768 + 32,768 + 262,144. Raising F by one adds 33 datoshi.
 
 ### Narration
 
@@ -237,12 +285,12 @@ This price covers verification of one witness. The wallet must also price all tr
 
 - protocol/neps/nep-pq-native-witness.md §4, TC-4
 
-## Slide 12: All signers share one verification budget
+## Slide 13: All signers share one verification budget
 
-Subtract byte and attribute fees from NetworkFee and cap the remaining verification budget at 1.5 GAS.
+After byte and attribute fees, the verification budget is capped at 1.5 GAS.
 
 - Structure · Lengths and template
-- Commitment · Check scheme and key
+- Read authority · Resolve key and scheme
 - Budget · Sum witness costs
 - Verification · Dispatch by scheme
 
@@ -250,58 +298,58 @@ The 67,072 B invocation limit and the 102,400 B transaction limit both apply.
 
 ### Narration
 
-A node first checks structure without running the signature algorithm. It compares the script hash with the signer, validates the three pushes and reconstructs the commitment. It then compares aggregate verification cost with the available budget before dispatching cryptographic work.
+The node matches the signer and script hash, checks the single proof push, resolves authority and prices verification for each signer. The transaction must meet the total size limit, invocation ceiling and remaining verification budget together.
 
-Two Track A 04 witnesses at F = 300,000 require 15,729,076 datoshi together. Each can fit individually while their sum exceeds the remaining allowance. If the budget falls short by a single datoshi, recalculate fees and obtain fresh signatures over the revised transaction.
+Two separate 04 single-key witnesses at a factor of 300,000 cost 19,661,844 datoshi to verify. Other accounts can add witnesses. Ask for a quote on the complete transaction and separately simulate account opening and payment to estimate system fees.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §4
 
-## Slide 13: Scheme support and witness activation are separate
+## Slide 14: When do accounts become available?
 
-HF_PostQuantum enables the registry. Track A witnesses also need PostQuantumWitnessHeight, denoted H.
+HF_PostQuantum starts the registry. For an enabled service, H denotes H_SA. It defaults to that height or can be set later.
 
-- Height · Track A witness · Invocation ceiling
-- H absent · Path unavailable · Baseline 1,024 B
+- Height · Account service · Invocation limit
+- Disabled · Unavailable · Baseline 1,024 B
 - H − 1 · Before activation · Baseline 1,024 B
-- H · Check template and scheme · Eligible form 67,072 B
-- H + 1 · Apply current rules · Eligible form 67,072 B
+- H · First deployment in this block · Eligible form 67,072 B
+- H + 1 · Parent contains the service · Eligible form 67,072 B
 
-H cannot precede HF_PostQuantum. Headers and extensible payloads retain the 1,024 B limit.
+This example deploys at H. Headers and extensible payloads retain the 1,024 B limit.
 
 ### Narration
 
-At a confirmed tip of H − 1 the transaction pool evaluates the next block H. Import and replay use the height of the block itself. Applying the current tip’s rules to every historical block would project later rules onto older transactions.
+H cannot precede HF_PostQuantum. If the service first deploys during H, that block’s parent lacks it. Opening must wait even when witness length fits. Check the actual parent for genesis deployments. Replay uses the original height and its parent state.
 
 At startup verify the libraries, artifact hashes and widths needed at any configured Active or Retiring height. A missing verifier is a deployment failure requiring a startup stop. Treating it as a normal invalid signature would confuse a node’s configuration with a transaction result.
 
 **Sources**
 
-- protocol/neps/nep-pq-native-witness.md §4
+- protocol/neps/nep-pq-native-witness.md §2.1–2.2, §4 · SmartAccount §7
 
-## Slide 14: Reproducing an address from a mnemonic
+## Slide 15: Restoring the account and its current key
 
-Use the same passphrase, scheme, account and index. The original receiving address is the final check.
+For 04, use the mnemonic, optional passphrase and key indices. The original ID restores the address.
 
 - Root · 64 B from BIP39
 - Derive · 32 B via SHAKE256
 - Key generation · Deterministic 04
-- Address · Rebuild 39 B script
+- Check address · Use the original ID
 
-Recover the original key to reproduce the address. A replacement key requires migration.
+After rotation, the original coordinates recover the opening key. Back up the current key and the original ID.
 
 ### Narration
 
 The derivation preimage is exactly 88 bytes. It starts with length 0E and the 14 bytes of neo-pq-seed/v1, followed by a scheme byte, two big-endian four-byte indices and the 64-byte root seed. SHAKE256 produces 32 bytes of scheme-specific material.
 
-On a second device recreate the public key at the original coordinates, rebuild the script and compare addresses. Swapping account and index can yield a well-formed key for a different address. Preserve these coordinates and check whether the selected scheme supports seed-only recovery.
+On a second device, rebuild the script from the saved ID and compare the address. Derive the current key using the saved coordinates and compare it with chain state. Swapping account and index can yield a well-formed key with no current authority.
 
 **Sources**
 
 - protocol/neps/nep-pq-key-derivation.md
 
-## Slide 15: The backup format follows the key material
+## Slide 16: The backup format follows the key material
 
 The neo-pq-keystore v1 format distinguishes seed, expanded key, external reference and watch-only records.
 
@@ -323,14 +371,14 @@ A ref can keep a large record outside the wallet. Check the canonical digest and
 
 - protocol/neps/nep-pq-keystore.md
 
-## Slide 16: Checking a decrypted key against the address
+## Slide 17: Checking a decrypted key against the address
 
 The keystore uses Argon2id for password derivation and AES-256-GCM for authenticated encryption.
 
 - Derivation · Validate the m, t, p profile and derive with the stored salt.
 - AAD · Bind format, version, scheme, canonical parameters and address hint.
 - Encryption · Use a unique random 12 B nonce under each encryption key.
-- Restore · Rebuild the script from the key and compare the wallet address.
+- Restore check · Rebuild the address from the ID. Check the live key.
 
 For 04 a 32 B seed and 16 B authentication tag give 48 B of ciphertext.
 
@@ -344,7 +392,7 @@ After authentication, reconstruct the key and script. Authentication checks the 
 
 - protocol/neps/nep-pq-keystore.md
 
-## Slide 17: How a PQ account fits into NEP-6
+## Slide 18: How a PQ account fits into NEP-6
 
 Process accounts independently. Classical entries retain their format and PQ entries carry an encrypted extension.
 
@@ -360,15 +408,15 @@ Preserve unknown extensions and flag them. An address alone cannot prove signing
 
 A wallet file may hold classical and PQ accounts together. An older reader may see a label and address even when it cannot interpret the extension. Warn about fields a conversion may lose, particularly when a watch-only record could be mistaken for a signing backup.
 
-The script descriptor uses standard Base64. Binary fields inside the keystore use unpadded base64url. Select the codec per field. Even with the same key a native PQ address and a SmartAccount address have different scripts. Keep them distinct during import.
+The script descriptor uses standard Base64. Binary fields inside the keystore use unpadded base64url. Select the codec per field. On import, rebuild the script from the original ID and compare the address. Check current authority against the registered key.
 
 **Sources**
 
 - protocol/neps/nep-pq-wallet.md
 
-## Slide 18: The device reconstructs the signing message
+## Slide 19: The device reconstructs the signing message
 
-The host sends structured inputs. The device rebuilds Dnative and presents the request on its trusted display.
+The host supplies structured inputs. The device reconstructs DsaTx and displays the network and transaction for confirmation.
 
 - 1   Wallet checks support · Confirm scheme and size limits
 - 2   Device receives chunks · Reassemble inputs in order
@@ -379,7 +427,7 @@ If the script cannot be decoded, the device must flag hash-only confirmation.
 
 ### Narration
 
-The host checks support for the selected scheme, domain and message sizes. Chunked transport must preserve order and integrity for large keys and signatures. The device assembles the preimage from network, transaction hash and scheme. It cannot authorize an arbitrary digest supplied by the host.
+Check the device’s schemes, domains and size limits. Check order and completeness when streaming a large key or signature. The device reconstructs the preimage from the network, service, account, counters and transaction hash and rejects requests containing only a digest.
 
 When the device parses the full transaction it shows the recipient and amount. If only a hash can be displayed, disclose that limitation. After physical confirmation the wallet checks the result against the original public key and inputs. Actual firmware still needs device-level validation.
 
@@ -387,51 +435,51 @@ When the device parses the full transaction it shows the recipient and amount. I
 
 - protocol/neps/nep-pq-hardware-signer.md
 
-## Slide 19: Retirement leaves a migration window
+## Slide 20: When a signature scheme enters and leaves use
 
-Creating a new address and spending from an existing one are separate decisions at each network height.
+New registration and existing signatures follow different rules at each height.
 
-- Status · Create address · Spend from an existing address
-- Reserved · Unavailable · Verification unavailable
-- Active · Allowed · Normal verification
-- Retiring · Stop creation · Warn and permit eligible exits
-- Full retirement · Unavailable · Requires a coordinated fork boundary
+- Stage · New keys · Existing credentials
+- Reserved 0 · No · No verification
+- Active 1 · Yes · Normal verification
+- Retiring 2 · No · Existing keys remain valid under the rules
+- Retired 0 · No · Keep metadata for historical replay
 
-Routine retirement preserves migration. An emergency freeze needs a separate network decision.
+The ID is absent before introduction. It remains assigned after retirement.
 
 ### Narration
 
-Retiring stops new address creation while preserving an opportunity for existing holders to move funds. Status alone says little about cryptographic confidence. If confidence in a scheme falls suddenly, verification cannot identify the authors of two equally valid signatures.
+Before the introduced height, lookups return Null and lists omit the ID. Introduction and activation may coincide. Both retirement stages must start at successively later heights. At the retired height the ID remains visible with status 0. Replay follows the original height.
 
-An emergency freeze requires a separate network decision. Ending spend support needs an explicit coordinated boundary and historical replay rules. Holders need to know the exit window, destination scheme and possibility of late deposits. Prompt migration while signing remains available. A future transfer cannot be guaranteed after authority is lost.
+Retiring preserves a migration window. An emergency freeze requires a separate decision. Confirm registration, handover, payment and recovery under the new scheme. Migrate control, guardians and delegations separately. Reserved schemes cannot yet replace an active key.
 
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md §2
 
-## Slide 20: When must a native PQ user move funds?
+## Slide 21: Restoring a device or replacing a key
 
-Keep the same key and scheme to retain the native address
+Both operations preserve the address. Only a change of authority needs an on-chain update.
 
-- Changing devices · Keep both scheme and key?
-- Same credentials · Restore the original key
-- Same address · Match the address. No transfer needed.
-- New key or scheme · Test backup and old key access
-- New address · Transfer funds, confirm and update payment details
+- Restore account · Keep the current key?
+- Keep the key · Restore and check the key
+- Check authority · Verify state and address
+- Replace the key · Check backup and authority
+- Rotate · Check new key and address
 
-A SmartAccount can rotate in place. These transfer steps apply to native key replacement.
+A traditional script fixes its key. Entering SmartAccount from that address requires a transfer.
 
 ### Narration
 
-A device change can mean either restoring an existing key or replacing it. If restoration yields the same public key and scheme, the original address still works. To adopt a new scheme, create an eligible credential, check its backup and authorize outgoing transfers with the old key.
+To restore the same key, rebuild the script from the original account ID and check the address and live authority. No transaction is needed if authority is unchanged. Recovering only the opening key after a rotation does not restore control.
 
-After settlement, update payment codes and invoices and retain the old history. For a SmartAccount backup, check the saved ID and address against live authority. Offline, display the saved address and mark signing authority as unconfirmed. Keep balances separate even if both accounts use the same public key.
+Before switching algorithms, confirm eligibility, back up the new key and test recovery. Single-key rotation requires current authorization and proof of the new key. After execution, reload authority, verify the same address and pay with the new key.
 
 **Sources**
 
 - protocol/neps/nep-pq-wallet.md
 
-## Slide 21: Evidence required before enabling a scheme
+## Slide 22: Evidence required before enabling a scheme
 
 A fixed script gives future algorithms the same entry point. Each candidate still needs its own review.
 
@@ -450,4 +498,4 @@ Wallets need network activation, a capable signer, a recoverable backup and adeq
 
 **Sources**
 
-- protocol/neps/nep-pq-native-witness.md §2, §4, TC-5
+- protocol/neps/nep-pq-native-witness.md §2, §4, TC-3

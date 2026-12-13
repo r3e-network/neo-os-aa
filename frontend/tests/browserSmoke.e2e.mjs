@@ -186,12 +186,12 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   const picker = comparison.getByRole('combobox');
   await waitForVisible(picker, 'local witness comparison');
   const values = () => comparison.locator('[data-size]').allTextContents();
-  const ml = ['5,311 B', '5,330 B', '3,377 B'];
-  const ec = ['143 B', '163 B', '129 B'];
+  const ml = ['5,330 B', '3,377 B'];
+  const ec = ['163 B', '129 B'];
   const compatibility = comparison.getByRole('checkbox');
   await waitForVisible(compatibility, 'optional comparison with independent scripts');
   assert.equal(await compatibility.isChecked(), false);
-  assert.deepEqual(await values(), ml.slice(1));
+  assert.deepEqual(await values(), ml);
   assert.equal(await comparison.locator('.lifecycle li').count(), 3);
   assert.doesNotMatch(await comparison.innerText(), /CheckSigGeneric|39 B|40 B/);
   await captureScreenshot(page, 'shared-script-en');
@@ -200,8 +200,8 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   assert.match(await comparison.innerText(), /1,953 B/);
   assert.match(await comparison.innerText(), /1,990 B/);
   assert.equal(await picker.locator('option').count(), 3);
-  assert.match(await comparison.innerText(), /CheckSigGeneric/);
-  for (const size of ['40 B', '39 B', '60 B']) {
+  assert.doesNotMatch(await comparison.innerText(), /CheckSigGeneric|39 B/);
+  for (const size of ['40 B', '60 B']) {
     assert.ok((await comparison.innerText()).includes('Verification script · ' + size));
   }
   assert.ok(await picker.evaluate(el => getComputedStyle(el).appearance !== 'none'), 'picker has native affordance');
@@ -214,9 +214,9 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   await captureScreenshot(page, 'compare-en');
   await comparison.getByRole('heading', { level: 1, name: 'One account, one verification script' }).waitFor();
   const headings = comparison.locator('.paths h2');
-  assert.deepEqual(await headings.allTextContents(), ['Traditional account', 'Native PQ account', 'SmartAccount']);
+  assert.deepEqual(await headings.allTextContents(), ['Traditional account', 'SmartAccount']);
   await picker.selectOption('1');
-  assert.equal(await headings.nth(1).innerText(), 'Generic ECDSA account');
+  assert.equal(await headings.nth(1).innerText(), 'SmartAccount');
   assert.deepEqual(await values(), ec);
   assert.match(await comparison.innerText(), /34 B/);
   await detail.click();
@@ -234,7 +234,7 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   assert.deepEqual(await values(), ml);
   assert.match(await comparison.innerText(), /1,953 B/);
   assert.match(await comparison.innerText(), /1,990 B/);
-  assert.deepEqual(await headings.allTextContents(), ['传统账户', '原生后量子账户', 'SmartAccount']);
+  assert.deepEqual(await headings.allTextContents(), ['传统账户', 'SmartAccount']);
   assert.match(page.url(), /docs\?doc=compare$/);
   for (const language of ['zh', 'en']) {
     if (language === 'en') await page.getByRole('button', { name: 'Switch to English' }).click();
@@ -242,8 +242,8 @@ test("built app supports read-only inspection, draft archives and bilingual prot
       await page.setViewportSize({ width, height: 960 });
       assert.ok(await comparison.evaluate(el => el.scrollWidth <= el.clientWidth), `comparison fits ${width}`);
       const bars = await comparison.locator('[data-bar]').evaluateAll(rows => rows.map(el => el.getBoundingClientRect().width));
-      assert.equal(bars.length, 3);
-      bars.forEach((w, i) => assert.ok(w > 0 && Math.abs(w - bars[1] * [5311, 5330, 3377][i] / 5330) < 1));
+      assert.equal(bars.length, 2);
+      bars.forEach((w, i) => assert.ok(w > 0 && Math.abs(w - bars[0] * [5330, 3377][i] / 5330) < 1));
       if (width === 390 && language === 'zh') {
         await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
         await captureScreenshot(page, 'compare-zh');
@@ -251,7 +251,7 @@ test("built app supports read-only inspection, draft archives and bilingual prot
     }
   }
   await compatibility.uncheck();
-  assert.deepEqual(await values(), ml.slice(1));
+  assert.deepEqual(await values(), ml);
   await comparison.locator('a[href="/docs?doc=payments"]').click();
   await waitForVisible(page.getByRole('heading', { name: 'Three transactions from one address' }), 'payments from comparison');
   await page.goBack();

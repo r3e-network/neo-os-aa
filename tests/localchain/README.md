@@ -26,6 +26,36 @@ The evidence file is `out/neo-express-validators.json`. The runner records publi
 
 The SDK verification lane also runs the offline observer checks against the archived [four-node evidence](../../docs/engineering/NEO-EXPRESS-VALIDATORS.json). It recomputes each header hash and checks the height, single-transaction Merkle root and all reported consensus signatures. Execution and account digests describe comparisons made during the live run. The archive does not independently reconstruct those states.
 
+## Session layout VM experiment
+
+This is an opt-in test on isolated snapshots. The probe measures storage and call costs only. Never deploy it as an account or a wallet service. The native v1 control uses the existing SmartAccount contract. The other three layouts use one temporary test contract. See the [results and build inputs](../../docs/engineering/SESSION-STORAGE-RESEARCH.zh-CN.md#研究十二把交易读取和清理放在同一组实验里).
+
+Use .NET 10, Node 24 and nccs 3.9.1. Set `NEOOS_NATIVE_CORE_SOURCE` to an isolated build copy matching the source hashes in study eleven, with the pinned UOV release library already built. From the repository root in PowerShell, run
+
+```powershell
+if (-not $env:NEOOS_NATIVE_CORE_SOURCE) { throw 'Set the isolated core source path first.' }
+$env:SA_LAYOUT_DIR = Join-Path ([IO.Path]::GetTempPath()) ("sa-layout-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $env:SA_LAYOUT_DIR | Out-Null
+$env:SA_LAYOUT_SOURCE = (Resolve-Path tests/localchain/LeaseLayoutProbe.cs).Path
+$addon = (Resolve-Path tests/localchain/LeaseLayout.targets).Path
+$artifacts = Join-Path $env:SA_LAYOUT_DIR 'artifacts'
+$project = 'tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj'
+Push-Location $env:SA_LAYOUT_DIR
+try {
+    nccs $env:SA_LAYOUT_SOURCE -o $env:SA_LAYOUT_DIR
+    if ($LASTEXITCODE) { throw 'Probe compilation failed.' }
+} finally { Pop-Location }
+dotnet restore $project --locked-mode --artifacts-path $artifacts
+if ($LASTEXITCODE) { throw 'Locked restore failed.' }
+dotnet test $project -c Release --artifacts-path $artifacts --no-restore -p:UovIsPkcAutoBuild=false -p:UovIsPkcFetch=false "-p:CustomAfterMicrosoftCommonTargets=$addon" --filter FullyQualifiedName~LeaseLayoutExperiment
+if ($LASTEXITCODE) { throw 'Layout measurement failed.' }
+node --test formal/session-layouts-native.test.mjs
+if ($LASTEXITCODE) { throw 'Archive checks failed.' }
+Get-FileHash (Join-Path $env:SA_LAYOUT_DIR 'layouts.json'), docs/engineering/NATIVE-SESSION-LAYOUTS.json
+```
+
+The test-only MSBuild import includes the experiment in this invocation. It does not change the production build. Compare the output with the [archived measurements](../../docs/engineering/NATIVE-SESSION-LAYOUTS.json) before drawing conclusions. Different compiler versions, policy inputs and source revisions can change prices. The report stores the normalized probe source hash and public fee measurements. No signing material is written.
+
 ## Native temporary storage experiment
 
 With the prerequisites under Neo Express integration, run `node --test tests/localchain/neo-express-temporary.integration.cjs`. The runner deploys a minimal relay for `TemporaryStorage.put` on one fresh loopback chain. This disposable contract accepts only a key, value and deadline and has permission to call only that method. Never deploy the test contract on a shared network. It has no account logic. Compare fresh writes using equally wide NeoVM pushes and different value lengths. Check the public value through `get` and read both storage keys directly before and after a block past the deadline. Missing policy support, unexpected fees or incorrect expiration fail the run.

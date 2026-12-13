@@ -21,6 +21,8 @@ Also run `npm run build && npm test && npm run types:check && npm run test:packa
 
 ## Generated and pinned files
 
+For this prelaunch revision, check the release and the `DsaAdminReturnToSingle` vector as well as the profile digest. The digest covers parameters only. Upgrade nodes, wallets and signers together. Rebuild prelaunch fixtures on a fresh network. Discard empty-target proposals, their request IDs and their cancellation signatures. An existing network requires a separate activation rule and replay plan.
+
 Keep `protocol/NEO_SmartAccount_Protocol.md`, `protocol/profile.json`, `protocol/smartaccount-native.abi.json`, and `tests/fixtures/native-smartaccount.manifest.json` aligned. Regenerate frontend help pages with `node scripts/sync-frontend-docs.mjs` and verify zero drift via `--check`.
 
 ## Scheme transitions
@@ -29,4 +31,4 @@ Keep `protocol/NEO_SmartAccount_Protocol.md`, `protocol/profile.json`, `protocol
 
 ## Evidence rules
 
-`HF_PostQuantum` enables the shared scheme registry. Track A requires `PostQuantumWitnessHeight >= HF_PostQuantum`. Track B is enabled by default with `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height cannot precede the hardfork. If `SmartAccountEnabled` is false, omit the height. The two tracks may start in either order or at the same height. Before activation, `getProtocolInfo()` may be unavailable. If the call fails or a gateway reports `activationHeight = -1`, stop SmartAccount operations. Check Track A independently. The v1 response has ten fields. Its `schemeStatuses` list holds 7 to 255 entries. Refresh `storagePrice` for each quote. See [Verification and gates](engineering/VERIFICATION-AND-GATES.md) for current scope vs open gates.
+`HF_PostQuantum` enables the scheme registry. When `SmartAccountEnabled` is true, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height must be at least the fork height. Omit it when the service is disabled. Before activation only the original transaction rules apply. At H_SA and later, eligible SmartAccount transactions may use the extended invocation limit. Use the next block height for mempool checks and the block's own height for replay. Check `getversion`, `getblockhash(0)` and `getcontractstate` before calling `getProtocolInfo()`. The v1 result has nine fields. Read `schemeStatuses` (7 to 255 pairs) at index 6, `storagePrice` at index 7 and `baseCpuUnits` at index 8. Refresh the price for every quote. If discovery fails or a gateway reports `activationHeight = -1`, stop account operations.

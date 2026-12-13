@@ -1,0 +1,115 @@
+--- a/SmartAccount/SmartAccountProtocol.cs
++++ b/SmartAccount/SmartAccountProtocol.cs
+@@ -713,8 +713,30 @@
+
+         internal readonly record struct BootstrapThresholdMember(
+             byte SchemeId, byte[] KeyHash, ReadOnlyMemory<byte> PublicKey, bool IsSigner,
+-            ReadOnlyMemory<byte> Signature, long CpuUnits, int SignatureSize);
++            ReadOnlyMemory<byte> Signature, long CpuUnits, int SignatureSize, bool IsReference = false);
++
++        // Synthetic height in an isolated build only. The identity and signature domains are unchanged.
++        private const uint GenesisReferenceHeight = 3;
++        internal static bool ResolveGenesisReferences(IReadOnlyStore db, uint height,
++            BootstrapThresholdMember[] members, out long readCpu)
++        {
++            readCpu = 0;
++            foreach (ref var member in members.AsSpan())
++            {
++                if (!member.IsReference) continue;
++                if (height < GenesisReferenceHeight) return false;
++                try
++                {
++                    if (!SmartAccount.TryResolveRegisteredKey(db, member.KeyHash, out var scheme, out var pk)
++                        || scheme.Id != member.SchemeId) return false;
++                    member = member with { PublicKey = pk };
++                    readCpu = checked(readCpu + BaseCpuUnits);
++                }
++                catch (FormatException) { return false; }
++            }
++            return true;
++        }
+
+         // Only the state-independent transaction check lacks an inclusion height. Zero denotes genesis.
+         internal static bool TryParseBootstrapThresholdProof(ReadOnlyMemory<byte> proof, ProtocolSettings settings, uint? inclusionHeight,
+             out byte thresholdM, out byte[][] sortedKeyHashes, out BootstrapThresholdMember[] members, out long signerCpuSum)
+@@ -738,18 +760,26 @@
+             {
+                 if (offset >= span.Length) return false;
+                 byte sid = span[offset++];
++                bool reference = sid == 0;
++                if (reference)
++                {
++                    if (offset >= span.Length) return false;
++                    sid = span[offset++];
++                }
+                 if (!CryptoLib.TryGetScheme(sid, out CryptoLib.SignatureSchemeInfo info)
+                     || (inclusionHeight is uint height && CryptoLib.GetVisibleSchemeStatus(settings, height, info) != SignatureSchemeStatus.Active)
+                     || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen || info.VerificationCpuUnits is not { } cpu)
+                     return false;
+-                if (offset + pkLen > span.Length)
+-                    return false;
+-                ReadOnlyMemory<byte> pkMem = proof.Slice(offset, pkLen);
+-                offset += pkLen;
+-                byte[] kh = CryptoLib.ComputeKeyHash(sid, pkMem.Span);
++                if (reference && pkLen <= KeyHashSize + 1) return false;
++                int width = reference ? KeyHashSize : pkLen;
++                if (width > span.Length - offset) return false;
++                var field = proof.Slice(offset, width);
++                offset += width;
++                ReadOnlyMemory<byte> pkMem = reference ? default : field;
++                byte[] kh = reference ? field.ToArray() : CryptoLib.ComputeKeyHash(sid, pkMem.Span);
+                 if (i > 0 && keyHashes[i - 1].AsSpan().SequenceCompareTo(kh) >= 0)
+                     return false;
+-                parsed[i] = new BootstrapThresholdMember(sid, kh, pkMem, false, default, cpu, sigLen);
++                parsed[i] = new BootstrapThresholdMember(sid, kh, pkMem, false, default, cpu, sigLen, reference);
+                 keyHashes[i] = kh;
+             }
+
+--- a/SmartAccount/SmartAccount.cs
++++ b/SmartAccount/SmartAccount.cs
+@@ -484,13 +484,16 @@
+                 Require(SmartAccountProtocol.ComputeThresholdGenesisAccountId(m, sortedKeyHashes, out byte[] genesisRid) == accountId,
+                     SmartAccountProtocol.ErrorAccountIdInvalid);
+
++                Require(SmartAccountProtocol.ResolveGenesisReferences(engine.SnapshotCache, CurrentHeight(engine), members, out _),
++                    SmartAccountProtocol.ErrorProofMalformed);
+                 if (GenesisRosterError(engine, m, members) is { } error)
+                     throw new InvalidOperationException(error);
+                 Require(VerifyGenesisSigners(members, TransactionDigest(engine, tx, accountId, null), engine),
+                     SmartAccountProtocol.ErrorSignatureInvalid);
+
+                 foreach (var member in members)
+-                    PersistVerifiedKey(engine, member.SchemeId, member.PublicKey.Span, member.KeyHash);
++                    if (!member.IsReference)
++                        PersistVerifiedKey(engine, member.SchemeId, member.PublicKey.Span, member.KeyHash);
+
+                 var controlTh = new AccountControlRecord(
+                     members[0].SchemeId, sortedKeyHashes[0], SmartAccountProtocol.ModeThreshold, 1UL, 1UL, 0UL, 0UL);
+--- a/SmartAccount/SmartAccount.Witness.cs
++++ b/SmartAccount/SmartAccount.Witness.cs
+@@ -132,7 +132,13 @@
+                     }
+                     if (engine.TryGetProxyWitnessCache(check.Slot, accountId, 0, 0, tag, out bool cached)) return cached;
+                 }
+-                else if (GenesisRosterError(engine, m, members) is not null) return false;
++                if (!SmartAccountProtocol.ResolveGenesisReferences(engine.SnapshotCache, CurrentHeight(engine), members, out long readCpu))
++                    return false;
++                if (live is null)
++                {
++                    if (readCpu != 0) engine.AddNativeCpuFee(readCpu);
++                    if (GenesisRosterError(engine, m, members) is not null) return false;
++                }
+
+                 valid = VerifyGenesisSigners(members, TransactionDigest(engine, tx, accountId, null), live is null ? engine : null);
+             }
+--- a/Runtime/Helper.cs
++++ b/Runtime/Helper.cs
+@@ -375,6 +375,8 @@
+                     try { derived = SmartAccountProtocol.ComputeThresholdGenesisAccountId(m, sortedKeyHashes, out _); }
+                     catch (FormatException) { return -1; }
+                     if (derived != accountId) return -1;
++                    if (!SmartAccountProtocol.ResolveGenesisReferences(snapshot, activationHeight, members, out long readCpu)) return -1;
++                    signerCpuSum = checked(signerCpuSum + readCpu);
+                     if (!SmartAccountProtocol.IsGenesisRosterExpressible(settings, snapshot, parentHeight, m, members))
+                         return -1;
+                     return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, signerCpuSum);

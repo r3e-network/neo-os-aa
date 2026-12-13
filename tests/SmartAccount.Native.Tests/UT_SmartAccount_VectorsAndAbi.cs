@@ -197,9 +197,6 @@ namespace Neo.UnitTests.SmartContract.Native
 
             Assert.AreEqual(SmartAccountProtocol.ProfileDigestHex, root.GetProperty("profileDigest").GetString());
             Assert.AreEqual(
-                root.GetProperty("interop4").GetProperty("CheckSigGeneric").GetString(),
-                BitConverter.ToString(BitConverter.GetBytes(ApplicationEngine.System_Crypto_CheckSigGeneric)).Replace("-", "").ToLowerInvariant());
-            Assert.AreEqual(
                 root.GetProperty("interop4").GetProperty("ContractCall").GetString(),
                 BitConverter.ToString(BitConverter.GetBytes(ApplicationEngine.System_Contract_Call)).Replace("-", "").ToLowerInvariant());
 
@@ -235,16 +232,6 @@ namespace Neo.UnitTests.SmartContract.Native
 
             byte[] commit = CryptoLib.ComputeKeyHash(SignatureScheme.MlDsa65, samplePk04);
             Assert.AreSequenceEqual(keyHash, commit);
-            Assert.AreEqual(fixtures.GetProperty("nativeUnifiedCommitmentCHex").GetString(),
-                Convert.ToHexString(commit).ToLowerInvariant());
-
-            byte[] nativeScript = Contract.CreateUnifiedSignatureRedeemScript(commit);
-            Assert.AreEqual(fixtures.GetProperty("nativeUnifiedVerifScriptHex").GetString(),
-                Convert.ToHexString(nativeScript).ToLowerInvariant());
-            Assert.AreEqual(fixtures.GetProperty("nativeUnifiedAddressWireHex").GetString(),
-                Convert.ToHexString(nativeScript.ToScriptHash().ToArray()).ToLowerInvariant());
-            Assert.AreEqual(fixtures.GetProperty("nativeUnifiedAddressBase58").GetString(),
-                Neo.Wallets.Helper.ToAddress(nativeScript.ToScriptHash(), 0x35));
 
             byte[] proxyScript = SmartAccountProtocol.CreateProxyScript(accountId);
             Assert.AreEqual(fixtures.GetProperty("smartAccountProxyScriptHex").GetString(),
@@ -272,15 +259,11 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual(tgJson.GetProperty("proxyAddressBase58").GetString(),
                 Neo.Wallets.Helper.ToAddress(tgProxyScript.ToScriptHash(), 0x35));
 
-            // 1. Dnative
-            byte[] dnative = SmartAccountProtocol.ComputeNativeDigest(magic, txHash, SignatureScheme.MlDsa65);
-            Assert.AreEqual(domains.GetProperty("Dnative").GetProperty("digestHex").GetString(),
-                Convert.ToHexString(dnative).ToLowerInvariant());
-
             // 2. DsaTx
             byte[] dsatx = SmartAccountProtocol.ComputeTxDigest(magic, NativeContract.SmartAccount.Hash, accountId, 1UL, 0UL, txHash);
             Assert.AreEqual(domains.GetProperty("DsaTx").GetProperty("digestHex").GetString(),
                 Convert.ToHexString(dsatx).ToLowerInvariant());
+            CheckSigningDomainBoundaries(accountId);
 
             // 3. DsaAdmin Rotate
             byte[] newKeyHash7 = CryptoLib.ComputeKeyHash(SignatureScheme.SlhDsaSha2128s, Enumerable.Repeat((byte)0x77, 32).ToArray());
@@ -303,6 +286,13 @@ namespace Neo.UnitTests.SmartContract.Native
                 Convert.ToHexString(propPayload).ToLowerInvariant());
             Assert.AreEqual(domains.GetProperty("DsaAdminProposeThreshold").GetProperty("ridHex").GetString(),
                 Convert.ToHexString(rid32).ToLowerInvariant());
+
+            var exit = domains.GetProperty("DsaAdminReturnToSingle");
+            byte[] returnPayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(expiry, 0, [keyHash]);
+            byte[] returnRid = SmartAccountProtocol.ComputeAdminDigest(magic, NativeContract.SmartAccount.Hash, accountId, 2UL, 1UL,
+                SmartAccountProtocol.AdminActionProposeThreshold, returnPayload);
+            Assert.AreEqual(exit.GetProperty("payloadHashHex").GetString(), Convert.ToHexStringLower(returnPayload));
+            Assert.AreEqual(exit.GetProperty("ridHex").GetString(), Convert.ToHexStringLower(returnRid));
 
             // 5. DsaAdmin CancelThreshold
             byte[] cancelDigest = SmartAccountProtocol.ComputeAdminDigest(magic, NativeContract.SmartAccount.Hash, accountId, 2UL, 1UL,
@@ -368,6 +358,38 @@ namespace Neo.UnitTests.SmartContract.Native
                 Convert.ToHexString(revokeAllDigest).ToLowerInvariant());
         }
 
+        private static void CheckSigningDomainBoundaries(UInt160 accountId)
+        {
+            // Independent hashes computed from the protocol with Python struct.pack and the JS SDK.
+            const uint network = 0x89abcdef;
+            const ulong epoch = 0x0123456789abcdef, generation = 0xfedcba9876543210;
+            var core = NativeContract.SmartAccount.Hash;
+            byte[] domain = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray();
+            byte[] payload = domain[..32];
+            byte[] Tx(byte[] hash) => SmartAccountProtocol.ComputeTxDigest(network, core, accountId, epoch, generation, hash);
+            byte[] Admin(byte[] hash) => SmartAccountProtocol.ComputeAdminDigest(network, core, accountId, epoch, generation,
+                SmartAccountProtocol.AdminActionRevokeAllSessions, hash);
+            byte[] Guardian(byte[] hash) => SmartAccountProtocol.ComputeGuardianDigest(network, core, accountId, epoch, generation,
+                SmartAccountProtocol.GuardianActionInitiateRecovery, hash);
+            byte[] Message(byte[] app, byte[] hash) => SmartAccountProtocol.ComputeMessageDigest(
+                network, core, accountId, epoch, generation, app, hash);
+
+            Assert.AreEqual("b64cfcef5cb68bfa5bba5d7a0e29ca1253e76af6118914ac15de00b6626ce7fb", Convert.ToHexStringLower(Tx(payload)));
+            Assert.AreEqual("73b4979668fcbc468e41442eca75e9bc71319dbedba4071eb5c19f5fd2d5dec6", Convert.ToHexStringLower(Admin(payload)));
+            Assert.AreEqual("de942b33a651dafca877d0175a41679b4eceb06b9877785b8ef4dffe34939983", Convert.ToHexStringLower(Guardian(payload)));
+            Assert.AreEqual("5063257404adec70b4a45964b9c7499cb7e650fc6cbdc267406c44857b4c286d", Convert.ToHexStringLower(Message(domain, payload)));
+            Assert.HasCount(32, Message([0], payload));
+            Assert.ThrowsExactly<FormatException>(() => Message([], payload));
+            Assert.ThrowsExactly<FormatException>(() => Message(new byte[257], payload));
+            foreach (var wrong in new[] { domain[..31], domain[..33] })
+            {
+                Assert.ThrowsExactly<FormatException>(() => Tx(wrong));
+                Assert.ThrowsExactly<FormatException>(() => Admin(wrong));
+                Assert.ThrowsExactly<FormatException>(() => Guardian(wrong));
+                Assert.ThrowsExactly<FormatException>(() => Message(domain, wrong));
+            }
+        }
+
         [TestMethod]
         public void CompiledManifestMatchesClosedAbiExactly()
         {
@@ -381,6 +403,38 @@ namespace Neo.UnitTests.SmartContract.Native
             JObject extra = (JObject)manifest.Extra!["smartAccount"]!;
             Assert.AreEqual(1, (int)extra["abiVersion"]!.AsNumber());
             Assert.AreEqual(SmartAccountProtocol.ProfileDigestHex, extra["profileParameterDigest"]!.AsString());
+
+            // The signature registry may activate before the account service or run without it.
+            var settings = SmartAccountTestSupport.SaSettings;
+            var delayed = settings with
+            {
+                Hardforks = settings.Hardforks.SetItem(Hardfork.HF_PostQuantum, 2),
+                SmartAccountActivationHeight = 4
+            };
+            for (uint height = 1; height <= 5; height++)
+                AssertKeyAbi(delayed, height, registryActive: height >= 2, serviceActive: height >= 4);
+            AssertKeyAbi(delayed with { SmartAccountEnabled = false, SmartAccountActivationHeight = null },
+                5, registryActive: true, serviceActive: false);
+
+            static void AssertKeyAbi(ProtocolSettings network, uint height, bool registryActive, bool serviceActive)
+            {
+                var crypto = NativeContract.CryptoLib.GetContractState(network, height).Manifest.Abi;
+                var account = NativeContract.SmartAccount.GetContractState(network, height).Manifest.Abi;
+                string context = $"Height {height}, SmartAccountEnabled={network.SmartAccountEnabled}";
+                Assert.DoesNotContain(e => e.Name == "KeyRegistered", crypto.Events, context);
+                Assert.IsNull(crypto.GetMethod("registerKey", -1), context);
+                Assert.IsNull(crypto.GetMethod("getKey", -1), context);
+                Assert.AreEqual(serviceActive ? 1 : 0, account.Events.Count(e => e.Name == "KeyRegistered"), context);
+                Assert.AreEqual(serviceActive, account.GetMethod("registerKey", 2) is not null, context);
+                Assert.AreEqual(serviceActive, account.GetMethod("getKey", 1) is not null, context);
+                var verifier = crypto.GetMethod("verifyByKeyHash", 3);
+                Assert.AreEqual(registryActive, verifier is not null, context);
+                if (registryActive)
+                {
+                    Assert.IsTrue(verifier.Safe, context);
+                    Assert.AreEqual(ContractParameterType.Boolean, verifier.ReturnType, context);
+                }
+            }
 
             // Exact method parity
             JsonElement expectedMethods = expected.GetProperty("methods");

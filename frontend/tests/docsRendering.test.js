@@ -56,14 +56,14 @@ test('the docs registry renders the overview and can load every referenced Markd
   assert.match(help('repo-readme'), /protocol\/NEO_SmartAccount_Protocol\.md/);
 });
 
-test('rendered lifecycle distinguishes tracks, bootstrap, M-of-N threshold delay and PQ completeness', () => {
+test('rendered lifecycle distinguishes account identity, bootstrap, M-of-N threshold delay and PQ completeness', () => {
   const flow = help('workflow');
-  for (const bit of [/Track A/i, /Track B/i, /bootstrapPrefixScript/i, /40,320/, /Transaction\.Nonce/]) {
+  for (const bit of [/60 B/i, /SmartAccount/i, /bootstrapPrefixScript/i, /40,320/, /Transaction\.Nonce/]) {
     assert.match(flow, bit);
   }
   assert.match(help('guide'), /never silently downgrade/i);
   assert.match(help('workspace'), /read-only/i);
-  assert.match(help('workspace'), /CheckSigGeneric|proxyScript/i);
+  assert.match(help('workspace'), /proxyScript/i);
 });
 
 test('the reader shows the current native SDK surface, not arbitrary addresses', () => {
@@ -75,16 +75,16 @@ test('the reader shows the current native SDK surface, not arbitrary addresses',
   assert.doesNotMatch(sdk, /discoverV5|prepareCustodyRotation|signCustodyRotation|executeUserOp/);
 });
 
-test('the rendered architecture keeps Record Schema 1, two tracks, and 40,320-block delay distinct', () => {
+test('the rendered architecture keeps Record Schema 1, the shared 60 B entry point, and the 40,320-block delay distinct', () => {
   const architecture = help('architecture');
-  for (const bit of [/record schema \*\*1\*\*/i, /Track A/i, /Track B/i, /DsaTx/i, /DsaAdmin/i, /40,320/]) {
+  for (const bit of [/record schema \*\*1\*\*/i, /60 B/i, /SmartAccount/i, /DsaTx/i, /DsaAdmin/i, /40,320/]) {
     assert.match(architecture, bit);
   }
   const storage = help('data-flow');
   for (const bit of [/Record Schema 1/i, /0x11/, /0x51/, /0x57/, /0x58/, /0x60/]) {
     assert.match(storage, bit);
   }
-  assert.doesNotMatch(architecture, /executeUnified|validateUserOp|executeUserOp/);
+  assert.doesNotMatch(architecture, /executeUnified|validateUserOp|executeUserOp|CheckSigGeneric|39 B|two tracks/i);
 });
 
 test('quickstart points at runnable sources and explicitly open release conditions', () => {

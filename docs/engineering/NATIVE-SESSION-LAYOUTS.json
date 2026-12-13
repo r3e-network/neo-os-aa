@@ -1,0 +1,1649 @@
+{
+  "sourceHash": "a746980ac8bbf2aeb0661173e8c3ce5b44773b74089f7a221f849ce7d1efbe3b",
+  "compiler": "Neo.Compiler.CSharp 3.9.1\u002B5fa9566e5165ede2165a9be1f4a0120c176...",
+  "storagePrice": 100000,
+  "maxTTL": 604800000,
+  "feePerByte": 1000,
+  "pqOwner": {
+    "compared": 240,
+    "extraBytes": 3248,
+    "extraNetwork": 10129280,
+    "extraSystem": 0
+  },
+  "baseline": [
+    {
+      "scheme": 1,
+      "registered": false,
+      "rows": [
+        {
+          "bytes": 362,
+          "network": 3311642,
+          "system": 22533621
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        }
+      ],
+      "advance": [
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        }
+      ],
+      "read": {
+        "bytes": 352,
+        "network": 3301642,
+        "system": 3933148
+      },
+      "batch": {
+        "bytes": 1565,
+        "network": 4514642,
+        "system": 31465177
+      },
+      "grantTotal": 66247445
+    },
+    {
+      "scheme": 1,
+      "registered": true,
+      "rows": [
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 13467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        }
+      ],
+      "advance": [
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        }
+      ],
+      "read": {
+        "bytes": 352,
+        "network": 3301642,
+        "system": 3933148
+      },
+      "batch": {
+        "bytes": 1565,
+        "network": 4514642,
+        "system": 31465177
+      },
+      "grantTotal": 57135879
+    },
+    {
+      "scheme": 4,
+      "registered": false,
+      "rows": [
+        {
+          "bytes": 2284,
+          "network": 5233642,
+          "system": 214433621
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        }
+      ],
+      "advance": [
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        }
+      ],
+      "read": {
+        "bytes": 352,
+        "network": 3301642,
+        "system": 3933148
+      },
+      "batch": {
+        "bytes": 1565,
+        "network": 4514642,
+        "system": 31465177
+      },
+      "grantTotal": 260069445
+    },
+    {
+      "scheme": 4,
+      "registered": true,
+      "rows": [
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 13467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        },
+        {
+          "bytes": 317,
+          "network": 3266642,
+          "system": 3467055
+        }
+      ],
+      "advance": [
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        },
+        {
+          "bytes": 254,
+          "network": 3203642,
+          "system": 3666691
+        }
+      ],
+      "read": {
+        "bytes": 352,
+        "network": 3301642,
+        "system": 3933148
+      },
+      "batch": {
+        "bytes": 1565,
+        "network": 4514642,
+        "system": 31465177
+      },
+      "grantTotal": 57135879
+    }
+  ],
+  "series": [
+    {
+      "scheme": 1,
+      "gap": 0,
+      "layout": 1,
+      "live": 264,
+      "interim": 59,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 13660051
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 7191028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31486671
+      },
+      "grantTotal": 79756713,
+      "readTotal": 50102332
+    },
+    {
+      "scheme": 1,
+      "gap": 0,
+      "layout": 2,
+      "live": 272,
+      "interim": 272,
+      "clean": 100,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 17431307
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31509645
+      },
+      "grantTotal": 76703551,
+      "readTotal": 50122436
+    },
+    {
+      "scheme": 1,
+      "gap": 0,
+      "layout": 3,
+      "live": 362,
+      "interim": 231,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 17963922
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 62964784
+      },
+      "grantTotal": 95371862,
+      "readTotal": 77645680
+    },
+    {
+      "scheme": 1,
+      "gap": 1,
+      "layout": 1,
+      "live": 264,
+      "interim": 59,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 13660051
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 8261028
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31486671
+      },
+      "grantTotal": 86176713,
+      "readTotal": 50102332
+    },
+    {
+      "scheme": 1,
+      "gap": 1,
+      "layout": 2,
+      "live": 272,
+      "interim": 272,
+      "clean": 100,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 17431307
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3938706
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31509645
+      },
+      "grantTotal": 76703551,
+      "readTotal": 50122436
+    },
+    {
+      "scheme": 1,
+      "gap": 1,
+      "layout": 3,
+      "live": 362,
+      "interim": 231,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 329,
+            "network": 3278642,
+            "system": 17963922
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7870598
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 62964784
+      },
+      "grantTotal": 99031862,
+      "readTotal": 77645680
+    },
+    {
+      "scheme": 4,
+      "gap": 0,
+      "layout": 1,
+      "live": 2183,
+      "interim": 59,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 32850512
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 11991489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31486671
+      },
+      "grantTotal": 141203940,
+      "readTotal": 50102332
+    },
+    {
+      "scheme": 4,
+      "gap": 0,
+      "layout": 2,
+      "live": 2191,
+      "interim": 2191,
+      "clean": 100,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 36621307
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31519778
+      },
+      "grantTotal": 97815551,
+      "readTotal": 50131305
+    },
+    {
+      "scheme": 4,
+      "gap": 0,
+      "layout": 3,
+      "live": 2281,
+      "interim": 2150,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 37153922
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 43200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 86400000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 129600000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 172800000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 216000000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 259200000,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9078241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 62974916
+      },
+      "grantTotal": 116483862,
+      "readTotal": 77654549
+    },
+    {
+      "scheme": 4,
+      "gap": 1,
+      "layout": 1,
+      "live": 2183,
+      "interim": 59,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 32850512
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 27451489
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3935834
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31486671
+      },
+      "grantTotal": 233963940,
+      "readTotal": 50102332
+    },
+    {
+      "scheme": 4,
+      "gap": 1,
+      "layout": 2,
+      "live": 2191,
+      "interim": 2191,
+      "clean": 100,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 36621307
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 6055625
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 3939973
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 31519778
+      },
+      "grantTotal": 97815551,
+      "readTotal": 50131305
+    },
+    {
+      "scheme": 4,
+      "gap": 1,
+      "layout": 3,
+      "live": 2281,
+      "interim": 2150,
+      "clean": 59,
+      "rows": [
+        {
+          "atMs": 0,
+          "grant": {
+            "bytes": 2251,
+            "network": 5200642,
+            "system": 37153922
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 43200001,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 86400002,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 129600003,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 172800004,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 216000005,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        },
+        {
+          "atMs": 259200006,
+          "grant": {
+            "bytes": 327,
+            "network": 3276642,
+            "system": 9688241
+          },
+          "read": {
+            "bytes": 272,
+            "network": 3221642,
+            "system": 7871865
+          }
+        }
+      ],
+      "batch": {
+        "bytes": 925,
+        "network": 3874642,
+        "system": 62974916
+      },
+      "grantTotal": 120143862,
+      "readTotal": 77654549
+    }
+  ]
+}

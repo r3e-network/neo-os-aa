@@ -84,7 +84,6 @@ test('the real npm tarball is a self-contained, reproducible production package'
       assert.equal(sdk.proxyAddress(accountId).length, 20);
       assert.equal(sdk.bootstrapPrefixScript(accountId).length, 70);
       const txHash = new Uint8Array(32).fill(7);
-      assert.equal(sdk.nativeDigest(860833102, txHash, 4).length, 32);
       assert.equal(sdk.txDigest(860833102, accountId, 1n, 0n, txHash).length, 32);
       for (const [key, value] of Object.entries(sdk)) assert.notEqual(value, undefined, key);
       process.stdout.write(JSON.stringify(Object.keys(sdk).sort()));
@@ -103,13 +102,13 @@ test('the real npm tarball is a self-contained, reproducible production package'
     `], consumer);
   });
 
-  await t.test('installed package builds Track A, bootstrap, rotation, and threshold proofs offline', () => {
+  await t.test('installed package builds bootstrap, rotation, and threshold proofs offline', () => {
     run(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import { p256 } from '@noble/curves/nist.js';
       import {
-        keyHash, accountIdFromKeyHash, proxyAddress, resolveAccountIdentity, nativeUnifiedScript, nativeUnifiedInvocation,
-        nativeDigest, txDigest, rotateDigest, proposeThresholdDigest, cancelThresholdDigest,
+        keyHash, accountIdFromKeyHash, proxyAddress, resolveAccountIdentity,
+        txDigest, rotateDigest, proposeThresholdDigest, cancelThresholdDigest,
         buildSingleProof, buildBootstrapProof, buildThresholdProof, smartAccountInvocation,
         checkPqQuorumCompleteness, verifySignature, parseThresholdProof,
       } from '@r3e-network/neo-smart-account/native';
@@ -120,13 +119,8 @@ test('the real npm tarball is a self-contained, reproducible production package'
       const accountId = accountIdFromKeyHash(kh);
       assert.deepEqual(resolveAccountIdentity({ accountId }).receivingAddress, proxyAddress(accountId));
       assert.equal(proxyAddress(accountId).length, 20);
-      assert.equal(nativeUnifiedScript(new Uint8Array(32).fill(1)).length, 39);
 
       const txHash = new Uint8Array(32).fill(9);
-      const dNat = nativeDigest(42, txHash, 1);
-      const sigNat = p256.sign(dNat, sk, { prehash: false });
-      assert.equal(verifySignature(1, dNat, sigNat, pk), true);
-      assert.equal(nativeUnifiedInvocation(1, pk, sigNat).length, 102);
 
       const dBoot = txDigest(42, accountId, 0n, 0n, txHash);
       const sigBoot = p256.sign(dBoot, sk, { prehash: false });
@@ -141,6 +135,9 @@ test('the real npm tarball is a self-contained, reproducible production package'
       const rot = rotateDigest(42, accountId, 1n, 0n, 4, m1, 500);
       const prop = proposeThresholdDigest(42, accountId, 1n, 0n, 500, 2, [m2, m1]);
       const canc = cancelThresholdDigest(42, accountId, 1n, 0n, prop);
+      const exit = proposeThresholdDigest(42, accountId, 2n, 1n, 500, 0, [kh]);
+      assert.equal(exit.length, 32);
+      assert.throws(() => proposeThresholdDigest(42, accountId, 2n, 1n, 500, 0, []));
       assert.notDeepEqual(rot, prop);
       assert.notDeepEqual(prop, canc);
 

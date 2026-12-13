@@ -6,7 +6,7 @@
 
 ## 账户身份与日常密钥
 
-传统账户的 40 B 单签脚本内嵌 P-256 公钥。原生后量子账户使用 39 B 通用脚本承诺算法和公钥。两者都能直接付款，换钥会改变地址。SmartAccount 的 60 B 代理脚本绑定账户标识，也可从开户就用 ML-DSA-65，换钥保留地址。三类账户均可作为 `Signers[0]` 自付 GAS。
+传统账户的 40 B 单签脚本内嵌 P-256 公钥。后量子账户从首次付款起就使用 60 B SmartAccount 脚本。更换密钥或算法时，原账户标识和收款地址保持不变。
 
 新单钥账户可选择 `neo-sa-origin/v1`。钱包用专用 ML-DSA-65 子密钥开户，在同一笔交易中换入独立的日常密钥。确认交易成功和当前权限后再收款。助记词与附加口令可用于定位账户，不能代替独立签名器。换到同算法的另一把密钥也不能消除该算法整体失效的影响。
 
@@ -14,7 +14,7 @@
 
 ### 换钥前的确认
 
-以 ML-DSA-65 为例，原生付款的完整见证是 5,311 B，单钥 SmartAccount 开户为 5,330 B，日常付款为 3,377 B。换钥会取消待处理的门限提案和恢复请求。执行门限或完成恢复会取消另一项。详见[状态转换](NEO_SmartAccount_Protocol.md#45-规范性多维账户状态机与并发干扰矩阵req-sa-sa-004)和[钱包确认说明](../docs/SA-WALLET-EXPERIENCE.zh-CN.md)。
+ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,953 B 正好是一把公钥和一个算法号。两者都包含脚本长度前缀。存储、执行和交易字节费应分别估算。
 
 ## 为什么 Witness-First 真正扎根于 Neo N3
 
@@ -35,7 +35,7 @@
 | 防重放 | 链上 `0x56 ‖ a20 ‖ ns32` 存储表（付 GAS） | 原生 `Transaction.Nonce` + `ValidUntilBlock`（**免除链上存储费、无账户级顺序 nonce 依赖**） |
 | ML-DSA 门限上限 | **4-of-10**（被 16 KiB 序列化卡死） | **10-of-10**（33,096 B / 0.806 GAS < 1.5 GAS `MaxVerificationGas`） |
 | SLH-DSA 门限上限 | 放不下 2-of-3 | **8-of-10**（62,854 B / 1.278 GAS < 67,072 B 见证上限） |
-| 签名域 | 9 + 1（`Dnative5`） | **5 个**（`Dnative`、`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`） |
+| 签名域 | 旧草案 | **4**（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`） |
 | Native ABI | 19 方法 / 7 事件 / 19 字段发布表 | **23 方法 / 13 事件** / 双模式 AI 会话 + `getTxSessionKey` + `revokeAllSessions` + 社交恢复 + `verifyMessage` + `getAccount` / `getProtocolInfo` |
 | 操作解码费 | 每次入口额外收 `4,096` CPU | **0** 额外解码费 |
 
@@ -45,6 +45,6 @@
 - [`profile.json`](profile.json) — 机器可读参数表（`JCS = 1,627 B`，`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`）。
 - [`smartaccount-native.abi.json`](smartaccount-native.abi.json) — 封闭的 23 方法 / 13 事件原生 ABI。
 - [`requirements.json`](requirements.json) — 稳定需求注册表（`16` 个域共 `55` 条需求）。
-- [`gen_vectors.py`](gen_vectors.py) 与 [`vectors.json`](vectors.json) — 确定性黄金向量生成器与向量表。
+- [`gen_vectors.py`](gen_vectors.py) 与 [`vectors.json`](vectors.json) 覆盖代理脚本、四个签名域、证明大小与钱包样例。
 - [`verify_protocol.py`](verify_protocol.py) — 独立离线校验套件（RFC 8785 指纹、NeoVM 字节码、向量复算、ABI 一致性、需求锚点与 NEP-1 合规检查）。
 - [八份 NEP 草案](neps/README.md)已分别提交独立讨论与草案 PR，见[上游评审索引 #245](https://github.com/neo-project/proposals/issues/245)。运行 `python -X utf8 -B -m unittest protocol.test_nep_publication` 核对本地提案。

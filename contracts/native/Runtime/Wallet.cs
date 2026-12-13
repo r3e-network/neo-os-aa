@@ -696,6 +696,46 @@ namespace Neo.Wallets
             }
             throw new InvalidOperationException("Insufficient GAS balance to cover system and network fees. Please ensure your account has enough GAS to pay for transaction fees.");
         }
+        private bool TrySignSingleAccount(ContractParametersContext context, Transaction tx, UInt160 id,
+            KeyPair key, out byte[] proof)
+        {
+            proof = [];
+            var snapshot = context.SnapshotCache;
+            uint height = ContractManagement.NextBlockIndex(snapshot);
+            if (!ProtocolSettings.IsSmartAccountEnabled(height)
+                || NativeContract.ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash) is null)
+                return false;
+
+            var status = CryptoLib.GetSchemeStatus(ProtocolSettings, height, key.SchemeId);
+            var storageKey = StorageKey.Create(NativeContract.SmartAccount.Id, SmartAccountProtocol.PrefixAccountControl, id);
+            bool opening = !snapshot.TryGet(storageKey, out var item);
+            ulong epoch = 0, roster = 0;
+            if (opening)
+            {
+                if (status != SignatureSchemeStatus.Active
+                    || SmartAccountProtocol.GetAccountIdFromKeyHash(key.KeyHash) != id
+                    || !SmartAccountProtocol.TryReadBootstrapPrefix(tx.Script, out var target) || target != id)
+                    return false;
+            }
+            else
+            {
+                if (item is null || status is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
+                    return false;
+                var control = SmartAccountRecordCodec.DecodeControl(item.Value);
+                if (control.Mode != SmartAccountProtocol.ModeSingleKey || control.CustodySchemeId != key.SchemeId
+                    || !control.CustodyKeyHash.AsSpan().SequenceEqual(key.KeyHash))
+                    return false;
+                epoch = control.AuthorityEpoch;
+                roster = control.RosterGen;
+            }
+            var digest = SmartAccountProtocol.ComputeTxDigest(context.Network, NativeContract.SmartAccount.Hash,
+                id, epoch, roster, tx.Hash.GetSpan());
+            var signature = key.Sign(digest);
+            proof = opening
+                ? [SmartAccountProtocol.ProofTagBootstrap, key.SchemeId, .. key.PublicKeyBytes, .. signature]
+                : [SmartAccountProtocol.ProofTagSingle, .. signature];
+            return true;
+        }
 
         /// <summary>
         /// Signs the <see cref="IVerifiable"/> in the specified <see cref="ContractParametersContext"/> with the wallet.
@@ -740,17 +780,10 @@ namespace Neo.Wallets
                     else if (account.HasKey)
                     {
                         var key = account.GetKey()!;
-                        if (account.Contract != null && IsUnifiedSignatureContract(account.Contract.Script))
+                        if (account.Contract != null && SmartAccountProtocol.IsProxyVerificationScript(account.Contract.Script, out var id))
                         {
-                            if (context.Verifiable is Transaction unifiedTx)
-                            {
-                                byte[] dnative = SmartAccountProtocol.ComputeNativeDigest(context.Network, unifiedTx.Hash.GetSpan(), key.SchemeId);
-                                byte[] sig = key.Sign(dnative);
-                                Contract unifiedContract = Contract.Create(
-                                    [ContractParameterType.ByteArray, ContractParameterType.ByteArray, ContractParameterType.Integer],
-                                    account.Contract.Script);
-                                fSuccess |= context.Add(unifiedContract, sig, key.PublicKeyBytes, (BigInteger)key.SchemeId);
-                            }
+                            if (context.Verifiable is Transaction tx && TrySignSingleAccount(context, tx, id, key, out var proof))
+                                fSuccess |= context.Add(Contract.Create([ContractParameterType.ByteArray], account.Contract.Script), proof);
                             continue;
                         }
                         // Try to sign with regular accounts (Secp256r1 classic redeem scripts only)

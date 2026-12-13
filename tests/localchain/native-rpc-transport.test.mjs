@@ -6,7 +6,7 @@ import test from 'node:test';
 import { apiFetch } from '../../frontend/api/outboundFetch.js';
 import { createNativeAccountInspector } from '../../frontend/src/features/native/nativeWorkspace.js';
 import { fetchWithTimeout } from '../../frontend/src/utils/fetchWithTimeout.js';
-import { A, I, N, accountId, accountLookupScript, createNativeFixture, protocolScript, trust } from '../../frontend/tests/fixtures/nativeRpcFixture.js';
+import { A, I, N, accountId, accountLookupScript, createNativeFixture, memberClassicKeyHash, protocolScript, trust } from '../../frontend/tests/fixtures/nativeRpcFixture.js';
 
 async function loopback(t, respond) {
   const requests = [];
@@ -116,8 +116,17 @@ test('native account inspector rejects credentials, queries and fragments before
 test('discoverAccount getAccountWithPqStatus and verifyOffchainLogin enforce live authority and network pinning over loopback JSON-RPC', async (t) => {
   const nativeSdk = createRequire(import.meta.url)('../../sdk/js/src/native/smartAccount.js');
   const fixture = createNativeFixture();
+  fixture.state.recovery = A([I(0), I(0), A([]), N]);
   const baseSend = fixture.send;
   fixture.send = (method, params) => {
+    if (method === 'invokescript') {
+      const script = Buffer.from(params[0], 'base64');
+      if (script.includes('getRecovery')) {
+        const { recovery, protocol, proxy, account } = fixture.state;
+        const stack = script.includes('getAccountAddress') ? [recovery, protocol, proxy, account] : [recovery, protocol, account];
+        return { state: 'HALT', stack };
+      }
+    }
     if (method === 'invokefunction') {
       const fnName = params[1];
       const args = params[2] ?? [];
@@ -147,14 +156,31 @@ test('discoverAccount getAccountWithPqStatus and verifyOffchainLogin enforce liv
     method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'unsupported', params: [] }),
   });
   assert.equal(unsupported.status, 500);
-  const chain = await nativeSdk.discoverAccount(rpcTransport, {
+  const network = {
     networkMagic: Number(trust.magic),
     genesisHash: `0x${trust.genesis}`,
     activationHeight: Number(trust.activation),
-  });
+  };
+  const chain = await nativeSdk.discoverAccount(rpcTransport, network);
   const accWire = nativeSdk.fromDisplayHash160(`0x${accountId}`);
   const statusBundle = await chain.getAccountWithPqStatus(accWire);
   assert.equal(statusBundle.pqStatus.pqProtected, true);
+
+  await t.test('mixed roster and address-only rebinding preserve the live epoch over HTTP', async () => {
+    const grouped = await nativeSdk.discoverAccount(rpcTransport, network, { batchAccountReads: true });
+    const start = source.requests.length;
+    assert.deepEqual(await grouped.getAccountWithPqStatus(accWire), statusBundle);
+    const binding = await nativeSdk.verifySpareDeviceRebinding(grouped, {
+      receivingAddress: fixture.address,
+      candidateSchemeId: 1,
+      candidateKeyHash: nativeSdk.fromHex(memberClassicKeyHash, 32),
+    });
+    assert.equal(binding.role, 'threshold-member');
+    assert.equal(binding.epoch, 9007199254740993n);
+    assert.deepEqual(binding.pqStatus, statusBundle.pqStatus);
+    assert.deepEqual(source.requests.slice(start).map(r => JSON.parse(r.body).method),
+      ['invokescript', 'invokescript', 'getstorage', 'invokescript', 'invokescript']);
+  });
 
   // Missing expectedEpoch/expectedRosterGen fails closed unless allowUnpinnedAuthority: true
   await assert.rejects(

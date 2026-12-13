@@ -32,15 +32,10 @@ namespace Neo.UnitTests.SmartContract.Native
                 .SetItem(Hardfork.HF_PostQuantum, 0)
         };
 
-        internal static ProtocolSettings SaAndNativeWitnessSettings => SaSettings with
-        {
-            PostQuantumWitnessHeight = 0
-        };
-
         internal static DataCache CreateSnapshot(ProtocolSettings settings = null)
         {
             var snapshot = TestBlockchain.GetTestSnapshotCache();
-            var effective = settings ?? SaAndNativeWitnessSettings;
+            var effective = settings ?? SaSettings;
             foreach (NativeContract contract in NativeContract.Contracts)
                 Persist(snapshot, contract, effective);
             return snapshot;
@@ -87,9 +82,6 @@ namespace Neo.UnitTests.SmartContract.Native
             internal UInt160 AccountId { get; }
             internal byte[] ProxyScript { get; }
             internal UInt160 ProxyAddress { get; }
-            internal byte[] NativeCommitment { get; }
-            internal byte[] NativeVerifScript { get; }
-            internal UInt160 NativeAddress { get; }
             private readonly Func<byte[], byte[]> _signDigest;
 
             private TestSignerKey(byte schemeId, byte[] publicKey, Func<byte[], byte[]> signDigest)
@@ -100,9 +92,6 @@ namespace Neo.UnitTests.SmartContract.Native
                 AccountId = SmartAccountProtocol.GetAccountIdFromKeyHash(KeyHash);
                 ProxyScript = SmartAccountProtocol.CreateProxyScript(AccountId);
                 ProxyAddress = ProxyScript.ToScriptHash();
-                NativeCommitment = KeyHash;
-                NativeVerifScript = Contract.CreateUnifiedSignatureRedeemScript(NativeCommitment);
-                NativeAddress = NativeVerifScript.ToScriptHash();
                 _signDigest = signDigest;
             }
 
@@ -188,14 +177,11 @@ namespace Neo.UnitTests.SmartContract.Native
             return sb.ToArray();
         }
 
-        internal static byte[] BuildNativeUnifiedInvocation(byte schemeId, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
-        {
-            using ScriptBuilder sb = new();
-            sb.EmitPush((int)schemeId);
-            sb.EmitPush(publicKey.ToArray());
-            sb.EmitPush(signature.ToArray());
-            return sb.ToArray();
-        }
+        internal static byte[] SingleDigest(TestSignerKey key, ProtocolSettings settings, Transaction tx) =>
+            SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash, key.AccountId, 1, 0, tx.Hash.GetSpan());
+
+        internal static Witness PaymentWitness(TestSignerKey key, ProtocolSettings settings, Transaction tx) =>
+            new() { InvocationScript = PushMinimal(BuildSingleProofBlob(key.Sign(SingleDigest(key, settings, tx)))), VerificationScript = key.ProxyScript };
 
         internal static byte[] BuildSingleProofBlob(ReadOnlySpan<byte> signature)
         {

@@ -23,9 +23,30 @@ namespace Neo.UnitTests.SmartContract.Native
     public class UT_SmartAccount_BootstrapAndVerify
     {
         [TestMethod]
+        public void FundingAndWitnessCountKeepTheirNativeValidationOrder()
+        {
+            var settings = SaSettings;
+            var snapshot = CreateSnapshot(settings);
+            var payer = TestSignerKey.CreateEcdsa(0x41);
+            var tx = new Transaction
+            {
+                Signers = [new Signer { Account = payer.ProxyAddress, Scopes = WitnessScope.None }],
+                NetworkFee = 1_000_000, ValidUntilBlock = 12,
+                Attributes = [], Script = new byte[] { (byte)OpCode.RET }, Witnesses = []
+            };
+            VerifyResult CheckState() => tx.VerifyStateDependent(settings, snapshot, new TransactionVerificationContext(), []);
+            Assert.AreEqual(VerifyResult.Invalid, tx.Verify(settings, snapshot, new TransactionVerificationContext(), []));
+            Assert.AreEqual(VerifyResult.InsufficientFunds, CheckState());
+            MintGas(snapshot, settings, payer.ProxyAddress, tx.NetworkFee);
+            Assert.AreEqual(VerifyResult.Invalid, CheckState());
+            tx.Signers = [];
+            Assert.AreEqual(VerifyResult.Invalid, CheckState());
+        }
+
+        [TestMethod]
         public void KeyRegistrationLeavesUninitializedAccountTupleUnchanged()
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             var key = TestSignerKey.CreateMlDsa65(0x64);
             Assert.IsTrue(InvokeReadOnly(snapshot, settings, "getKey", key.KeyHash).IsNull);
@@ -51,7 +72,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void SchemeDiscoveryDistinguishesUnsupportedAndKnownIdentifiers()
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             Assert.AreEqual(SignatureScheme.MlDsa65, CryptoLib.RequireSchemeId(SignatureScheme.MlDsa65));
             foreach (int id in new[] { 0, 256 })
@@ -65,7 +86,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void WitnessPricingUsesTheParentHeightSchedule()
         {
-            var defaults = SaAndNativeWitnessSettings;
+            var defaults = SaSettings;
             var settings = defaults with
             {
                 Hardforks = defaults.Hardforks.SetItem(Hardfork.HF_Huyao, 10).SetItem(Hardfork.HF_Faun, 20)
@@ -74,25 +95,21 @@ namespace Neo.UnitTests.SmartContract.Native
             const uint before = 9, atHuyao = 10;
             long cpu = CryptoLib.VerificationCpuUnits(SignatureScheme.MlDsa65);
             var prices = ApplicationEngine.OpCodePriceTable;
-            long unified = cpu + prices[(byte)OpCode.PUSHDATA2] * 2L + prices[(byte)OpCode.PUSHDATA1]
-                + prices[(byte)OpCode.PUSH4] + prices[(byte)OpCode.SYSCALL];
             long proxy = cpu + prices[(byte)OpCode.PUSHDATA2] + SmartAccountProtocol.PreHuyaoProxyOpcodeCpuUnits
                 + ApplicationEngine.System_Contract_Call.FixedPrice + SmartAccountProtocol.BaseCpuUnits;
-            Assert.AreEqual(NativeContract.Policy.GetWitnessFee(settings, snapshot, before, unified),
-                SmartAccountProtocol.ComputeUnifiedWitnessFee(settings, snapshot, before, 1952, 3309, cpu, SignatureScheme.MlDsa65));
             Assert.AreEqual(NativeContract.Policy.GetWitnessFee(settings, snapshot, before, proxy),
                 SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, before, 3310, cpu));
             long factor = NativeContract.Policy.GetExecFeeFactor(settings, snapshot, atHuyao);
             long multiplier = ApplicationEngine.OpcodePriceMultiplier;
-            long scaled = cpu * multiplier + SmartAccountProtocol.HuyaoUnifiedOpcodeFemtoUnits;
+            long scaled = (cpu + ApplicationEngine.System_Contract_Call.FixedPrice + SmartAccountProtocol.BaseCpuUnits) * multiplier + SmartAccountProtocol.HuyaoProxyOpcodeFemtoUnits;
             Assert.AreEqual((scaled * factor + multiplier - 1) / multiplier,
-                SmartAccountProtocol.ComputeUnifiedWitnessFee(settings, snapshot, atHuyao, 1952, 3309, cpu, SignatureScheme.MlDsa65));
+                SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, atHuyao, 3310, cpu));
         }
 
         [TestMethod]
         public void RegisterKeyIdempotenceAnd37ByteKeyBilling()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var key = TestSignerKey.CreateMlDsa65(0x11);
 
@@ -131,25 +148,38 @@ namespace Neo.UnitTests.SmartContract.Native
         }
 
         [TestMethod]
+        public void ProxyContractAndWalletUseOneProofParameter()
+        {
+            foreach (var scheme in new[] { SignatureScheme.MlDsa65, SignatureScheme.Secp256k1Sha256 })
+            {
+                var key = new Neo.Wallets.KeyPair(Enumerable.Repeat((byte)0x62, 32).ToArray(), scheme);
+                var contract = Neo.Wallets.Helper.CreateWalletContract(scheme, key.PublicKeyBytes);
+                var expected = SmartAccountProtocol.CreateProxyScript(SmartAccountProtocol.GetAccountIdFromKeyHash(key.KeyHash));
+                Assert.AreSequenceEqual(expected, key.VerificationScript);
+                Assert.AreSequenceEqual(expected, contract.Script);
+                Assert.AreSequenceEqual(new[] { ContractParameterType.ByteArray }, contract.ParameterList);
+            }
+        }
+
+        [TestMethod]
         public void DiscoveryQueriesGetProtocolInfoAndGetAccountMatchContractState()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             Array proto = (Array)InvokeReadOnly(snapshot, settings, "getProtocolInfo");
-            Assert.AreEqual(10, proto.Count);
+            Assert.AreEqual(9, proto.Count);
             Assert.AreEqual((BigInteger)1, proto[0].GetInteger());
             Assert.AreEqual((BigInteger)settings.Network, proto[1].GetInteger());
             Assert.AreSequenceEqual(NativeContract.SmartAccount.Hash.ToArray(), proto[3].GetSpan().ToArray());
             Assert.AreSequenceEqual(SmartAccountProtocol.ProfileDigestBytes, proto[4].GetSpan().ToArray());
             Assert.AreEqual((BigInteger)0, proto[5].GetInteger());
-            Assert.AreEqual((BigInteger)0, proto[6].GetInteger());
-            Array statuses = (Array)proto[7];
+            Array statuses = (Array)proto[6];
             Assert.AreEqual(7, statuses.Count);
             Assert.AreEqual((BigInteger)1, ((Array)statuses[3])[1].GetInteger()); // scheme 04 = Active
             Assert.AreEqual((BigInteger)0, ((Array)statuses[6])[1].GetInteger()); // scheme 07 = Reserved
-            Assert.AreEqual((BigInteger)100_000, proto[8].GetInteger());
-            Assert.AreEqual((BigInteger)32768, proto[9].GetInteger());
+            Assert.AreEqual((BigInteger)100_000, proto[7].GetInteger());
+            Assert.AreEqual((BigInteger)32768, proto[8].GetInteger());
         }
 
         [TestMethod]
@@ -159,7 +189,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 System.IO.Path.Combine(AppContext.BaseDirectory, "sa-registered-key.json")));
             var root = vector.RootElement;
             byte[] Field(string name) => Convert.FromHexString(root.GetProperty(name).GetString()!);
-            var settings = SaAndNativeWitnessSettings with { Network = root.GetProperty("networkMagic").GetUInt32() };
+            var settings = SaSettings with { Network = root.GetProperty("networkMagic").GetUInt32() };
             var snapshot = CreateSnapshot(settings);
             var id = Field("accountId");
             var kh = Field("keyHash");
@@ -167,7 +197,7 @@ namespace Neo.UnitTests.SmartContract.Native
             var script = SmartAccountProtocol.CreateProxyScript(new UInt160(id));
             var execution = new Neo.Json.JObject();
             var payer = new UInt160(proxy);
-            var recipient = Contract.CreateUnifiedSignatureRedeemScript(kh).ToScriptHash();
+            var recipient = new UInt160(Field("recipient"));
             Assert.AreNotEqual(payer, recipient);
             const long initialBalance = 50_00000000, paymentAmount = 1_00000000;
             MintGas(snapshot, settings, payer, initialBalance);
@@ -281,7 +311,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void WalletOriginScriptActivatesDailyKeyInOneTransaction()
         {
-            var settings = SaAndNativeWitnessSettings with { Network = 860833102 };
+            var settings = SaSettings with { Network = 860833102 };
             var snapshot = CreateSnapshot(settings);
             using var vector = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(
                 System.IO.Path.Combine(AppContext.BaseDirectory, "sa-origin-v1.json")));
@@ -314,10 +344,39 @@ namespace Neo.UnitTests.SmartContract.Native
                 InvokeReadOnly(snapshot, settings, "getAccountAddress", origin.AccountId.ToArray()).GetSpan().ToArray());
         }
 
+        private static void AssertOpeningLiveness(ProtocolSettings settings, DataCache snapshot, Transaction tx,
+            UInt160 accountId, int slot, byte tag, bool registered)
+        {
+            using var app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot.CloneCache(), MakeBlock(1), settings, 1_000_000_000);
+            bool IsLive(bool oracle) => NativeContract.SmartAccount.IsProxyWitnessLiveInSnapshot(app, tx, oracle, slot, accountId);
+            long before = app.FeeConsumed;
+            Assert.IsFalse(app.TryGetProxyWitnessCache(slot, accountId, 0, 0, tag, out _));
+            Assert.IsTrue(IsLive(oracle: false));
+            Assert.IsTrue(app.TryGetProxyWitnessCache(slot, accountId, 0, 0, tag, out bool valid));
+            Assert.IsTrue(valid);
+            // An earlier successful check cannot substitute for the Oracle's control record.
+            Assert.AreEqual(registered, IsLive(oracle: true));
+            Assert.IsTrue(IsLive(oracle: false));
+            if (registered)
+            {
+                var key = StorageKey.Create(NativeContract.SmartAccount.Id, SmartAccountProtocol.PrefixAccountControl, accountId);
+                var item = app.SnapshotCache.GetAndChange(key);
+                var control = SmartAccountRecordCodec.DecodeControl(item.Value);
+                control.AuthorityEpoch++;
+                item.Value = SmartAccountRecordCodec.EncodeControl(control);
+                Assert.IsFalse(IsLive(oracle: false));
+                // Keep the reverse index in the isolated copy. The identity is still occupied.
+                app.SnapshotCache.Delete(key);
+                Assert.IsTrue(SmartAccount.AccountExists(app.SnapshotCache, accountId));
+                Assert.IsFalse(IsLive(oracle: false));
+            }
+            Assert.AreEqual(before, app.FeeConsumed);
+        }
+
         [TestMethod]
         public void BootstrapAccountPlusTrailingCompoundCallExecutesAtomicallyAndPreservesWitnessScope()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var key = TestSignerKey.CreateMlDsa65(0x21);
             var sponsor = TestSignerKey.CreateEcdsa(0x99);
@@ -333,7 +392,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 compoundScript = sb.ToArray();
             }
 
-            // Build sponsored Transaction: Signers[0]=sponsor(None), Signers[1]=proxy(CalledByEntry)
+            BootstrapAccountOnChain(snapshot, settings, sponsor);
             var tx = new Transaction
             {
                 Version = 0,
@@ -344,23 +403,23 @@ namespace Neo.UnitTests.SmartContract.Native
                 Attributes = [],
                 Signers =
                 [
-                    new Signer { Account = sponsor.NativeAddress, Scopes = WitnessScope.None },
+                    new Signer { Account = sponsor.ProxyAddress, Scopes = WitnessScope.None },
                     new Signer { Account = key.ProxyAddress, Scopes = WitnessScope.CalledByEntry }
                 ],
                 Script = compoundScript,
                 Witnesses = []
             };
-            byte[] dnativeSponsor = SmartAccountProtocol.ComputeNativeDigest(settings.Network, tx.Hash.GetSpan(), sponsor.SchemeId);
             byte[] dsatx0 = SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash, key.AccountId, 0UL, 0UL, tx.Hash.GetSpan());
             byte[] bootstrapProof = BuildBootstrapProofBlob(key.SchemeId, key.PublicKey, key.Sign(dsatx0));
             tx.Witnesses =
             [
-                new Witness { InvocationScript = BuildNativeUnifiedInvocation(sponsor.SchemeId, sponsor.PublicKey, sponsor.Sign(dnativeSponsor)), VerificationScript = sponsor.NativeVerifScript },
+                PaymentWitness(sponsor, settings, tx),
                 new Witness { InvocationScript = PushMinimal(bootstrapProof), VerificationScript = key.ProxyScript }
             ];
 
             // Verify TriggerType.Verification passes!
             Assert.IsTrue(tx.VerifyWitnesses(settings, snapshot, 60_000_000));
+            AssertOpeningLiveness(settings, snapshot, tx, key.AccountId, 1, SmartAccountProtocol.ProofTagBootstrap, registered: false);
 
             // Execute TriggerType.Application with the compound script!
             using (ApplicationEngine app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot, MakeBlock(1), settings, 1_000_000_000))
@@ -371,6 +430,7 @@ namespace Neo.UnitTests.SmartContract.Native
             }
 
             // Read account state in one single getAccount call
+            AssertOpeningLiveness(settings, snapshot, tx, key.AccountId, 1, SmartAccountProtocol.ProofTagBootstrap, registered: true);
             Array state = (Array)InvokeReadOnly(snapshot, settings, "getAccount", key.AccountId.ToArray());
             Assert.AreEqual(10, state.Count);
             Assert.IsTrue(state[0].GetBoolean());
@@ -424,7 +484,7 @@ namespace Neo.UnitTests.SmartContract.Native
         public void BootstrapApplicationReverificationRejectsForgedBypass()
         {
             // Even if tx.Signers does not put proxy witness properly verified, Application bootstrapAccount refuses to write!
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var key = TestSignerKey.CreateMlDsa65(0x25);
             var attacker = TestSignerKey.CreateEcdsa(0x88);
@@ -455,11 +515,9 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void NonZeroHardforkActivationBlockPersistAndDispatchSucceedsAtExactHsa()
         {
-            // Configure HF_PostQuantum = 1 (non-zero upgrade height!) and PostQuantumWitnessHeight = 2
             ProtocolSettings settings = TestProtocolSettings.Default with
             {
                 Hardforks = TestProtocolSettings.Default.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1),
-                PostQuantumWitnessHeight = 2,
             };
             DataCache snapshot = TestBlockchain.GetTestSnapshotCache();
             Assert.AreEqual(0u, NativeContract.Ledger.CurrentIndex(snapshot));
@@ -513,29 +571,10 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.AreEqual(VMState.HALT, rpcAtTip0.Execute(), rpcAtTip0.FaultException?.ToString());
                 var infoTuple = (Neo.VM.Types.Array)rpcAtTip0.ResultStack.Pop();
                 Assert.AreEqual(1, (int)infoTuple[5].GetInteger()); // activationHeight == 1
-                Assert.AreEqual(2, (int)infoTuple[6].GetInteger()); // pqWitnessHeight == 2
+                Assert.HasCount(9, infoTuple);
             }
 
-            // Track A unified witness is STILL disabled at NextBlockIndex == 1 (< PostQuantumWitnessHeight == 2)
-            var trackATx = new Transaction
-            {
-                Version = 0,
-                Nonce = 77,
-                SystemFee = 0,
-                NetworkFee = 0,
-                ValidUntilBlock = 50,
-                Attributes = [],
-                Signers = [new Signer { Account = key.NativeAddress, Scopes = WitnessScope.CalledByEntry }],
-                Script = new byte[] { (byte)OpCode.RET },
-                Witnesses = [new Witness
-                {
-                    InvocationScript = BuildNativeUnifiedInvocation(key.SchemeId, key.PublicKey, new byte[3309]),
-                    VerificationScript = key.NativeVerifScript,
-                }],
-            };
-            Assert.ThrowsExactly<ArgumentException>(() => Neo.Wallets.Helper.CalculateNetworkFee(trackATx, snapshot, settings));
-
-            // 3. Commit NativePostPersist for block 1 -> CurrentIndex advances to 1, NextBlockIndex becomes 2 == PostQuantumWitnessHeight
+            // Advance beyond the activation block.
             byte[] postPersistScript;
             using (var sb = new ScriptBuilder())
             {
@@ -550,17 +589,7 @@ namespace Neo.UnitTests.SmartContract.Native
             }
             Assert.AreEqual(1u, NativeContract.Ledger.CurrentIndex(snapshot));
 
-            // Track A unified witness quote & verification now succeed at NextBlockIndex == 2!
-            long quotedTrackAFee = Neo.Wallets.Helper.CalculateNetworkFee(trackATx, snapshot, settings);
-            Assert.IsGreaterThan(7_864_538L, quotedTrackAFee);
-            trackATx.NetworkFee = quotedTrackAFee;
-            byte[] dnative = SmartAccountProtocol.ComputeNativeDigest(settings.Network, trackATx.Hash.GetSpan(), key.SchemeId);
-            trackATx.Witnesses = [new Witness
-            {
-                InvocationScript = BuildNativeUnifiedInvocation(key.SchemeId, key.PublicKey, key.Sign(dnative)),
-                VerificationScript = key.NativeVerifScript,
-            }];
-            Assert.IsTrue(trackATx.VerifyWitnesses(settings, snapshot, quotedTrackAFee));
+            Assert.IsTrue(settings.IsSmartAccountEnabled(2));
         }
 
         [TestMethod]
@@ -569,7 +598,6 @@ namespace Neo.UnitTests.SmartContract.Native
             ProtocolSettings settings = TestProtocolSettings.Default with
             {
                 Hardforks = TestProtocolSettings.Default.Hardforks.SetItem(Hardfork.HF_PostQuantum, 5),
-                PostQuantumWitnessHeight = 5,
             };
             DataCache snapshot = TestBlockchain.GetTestSnapshotCache();
 
@@ -685,15 +713,15 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void DirectThresholdGenesis0x04InitializesMode1AtomicallyAndEnforcesRules()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var k1 = TestSignerKey.CreateMlDsa65(0x31);
-            var k2 = TestSignerKey.CreateMlDsa65(0x32);
+            var k2 = TestSignerKey.CreateEcdsa(0x32);
             var k3 = TestSignerKey.CreateEcdsa(0x33, SignatureScheme.Secp256k1Sha256);
             var roster = new[] { k1, k2, k3 }.OrderBy(k => k.KeyHash, System.Collections.Generic.Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))).ToArray();
             byte[][] sortedHashes = roster.Select(k => k.KeyHash).ToArray();
-            UInt160 accountId = SmartAccountProtocol.ComputeThresholdGenesisAccountId(2, sortedHashes, out _);
+            UInt160 accountId = SmartAccountProtocol.ComputeThresholdGenesisAccountId(2, sortedHashes, out byte[] genesisRid);
             byte[] proxyScript = SmartAccountProtocol.CreateProxyScript(accountId);
             UInt160 proxyAddress = proxyScript.ToScriptHash();
             MintGas(snapshot, settings, proxyAddress, 200_00000000);
@@ -724,18 +752,37 @@ namespace Neo.UnitTests.SmartContract.Native
             byte[] thGenesisProof = BuildThresholdBootstrapProofBlob(2, roster, [(roster[0], roster[0].Sign(dsatx0)), (roster[1], roster[1].Sign(dsatx0))]);
             tx.Witnesses = [new Witness { InvocationScript = PushMinimal(thGenesisProof), VerificationScript = proxyScript }];
 
+            AssertOpeningLiveness(settings, snapshot, tx, accountId, 0, SmartAccountProtocol.ProofTagBootstrapThreshold, registered: false);
             Assert.AreEqual(VerifyResult.Succeed, tx.VerifyStateDependent(settings, snapshot, new TransactionVerificationContext(), []));
             Assert.IsTrue(tx.VerifyWitnesses(settings, snapshot, 50_000_000));
             using (ApplicationEngine app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot, MakeBlock(1), settings, 1_000_000_000))
             {
                 app.LoadScript(compoundScript);
                 Assert.AreEqual(VMState.HALT, app.Execute(), app.FaultException?.ToString());
-                Assert.Contains(n => n.EventName == SmartAccountProtocol.EventThresholdApplied, app.Notifications);
-                Assert.Contains(n => n.EventName == SmartAccountProtocol.EventGuardiansUpdated, app.Notifications);
+                var events = app.Notifications.Where(n => n.ScriptHash == NativeContract.SmartAccount.Hash).ToArray();
+                Assert.AreSequenceEqual(new[]
+                {
+                    SmartAccountProtocol.EventKeyRegistered, SmartAccountProtocol.EventKeyRegistered,
+                    SmartAccountProtocol.EventKeyRegistered, SmartAccountProtocol.EventAccountCreated,
+                    SmartAccountProtocol.EventThresholdApplied, SmartAccountProtocol.EventGuardiansUpdated
+                }, events.Select(n => n.EventName).ToArray());
+                for (int i = 0; i < roster.Length; i++)
+                {
+                    Assert.AreSequenceEqual(roster[i].KeyHash, events[i].State[0].GetSpan().ToArray());
+                    Assert.AreEqual((BigInteger)roster[i].SchemeId, events[i].State[1].GetInteger());
+                }
+                var applied = events[roster.Length + 1].State;
+                Assert.AreSequenceEqual(accountId.ToArray(), applied[0].GetSpan().ToArray());
+                Assert.HasCount(32, genesisRid);
+                Assert.AreSequenceEqual(genesisRid, applied[1].GetSpan().ToArray());
+                Assert.AreEqual(BigInteger.One, applied[2].GetInteger());
+                Assert.AreEqual(BigInteger.One, applied[3].GetInteger());
+                Assert.AreEqual((BigInteger)2, applied[4].GetInteger());
                 app.SnapshotCache.Commit();
             }
 
             // Starts immediately in ModeThreshold (epoch=1, rosterGen=1) with 0 waiting delay!
+            AssertOpeningLiveness(settings, snapshot, tx, accountId, 0, SmartAccountProtocol.ProofTagBootstrapThreshold, registered: true);
             Array acct = (Array)InvokeReadOnly(snapshot, settings, "getAccount", accountId.ToArray());
             Assert.IsTrue(acct[0].GetBoolean());
             Assert.AreEqual((BigInteger)1, acct[3].GetInteger()); // ModeThreshold
@@ -764,12 +811,50 @@ namespace Neo.UnitTests.SmartContract.Native
                 Script = checkScript,
                 Witnesses = [new Witness { InvocationScript = ReadOnlyMemory<byte>.Empty, VerificationScript = proxyScript }],
             };
-            long estimatedFee = Neo.Wallets.Helper.CalculateNetworkFee(spendTx, snapshot, settings);
-            Assert.IsGreaterThan(15_000_000L, estimatedFee);
+            long Quote(DataCache state) => Neo.Wallets.Helper.CalculateNetworkFee(spendTx, state, settings);
+            long estimatedFee = Quote(snapshot);
             byte[] dsatx11 = SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash, accountId, 1UL, 1UL, spendTx.Hash.GetSpan());
             byte[] proof02 = BuildThresholdProofBlob(roster, [(roster[0], roster[0].Sign(dsatx11)), (roster[2], roster[2].Sign(dsatx11))]);
             spendTx.Witnesses[0].InvocationScript = PushMinimal(proof02);
             Assert.IsTrue(spendTx.VerifyWitnesses(settings, snapshot, 60_000_000));
+
+            // Retiring keys remain usable for existing accounts. Once retired, only the two ECDSA members can sign.
+            var mixed = PushMinimal(BuildThresholdProofBlob(roster, [(k1, k1.Sign(dsatx11)), (k2, k2.Sign(dsatx11))]));
+            var classic = PushMinimal(BuildThresholdProofBlob(roster, [(k2, k2.Sign(dsatx11)), (k3, k3.Sign(dsatx11))]));
+            try
+            {
+                CryptoLib.SchemeStatusOverride = sid => sid == k1.SchemeId ? SignatureSchemeStatus.Retiring : null;
+                spendTx.Witnesses[0].InvocationScript = mixed;
+                Assert.AreEqual(estimatedFee, Quote(snapshot));
+                spendTx.Witnesses[0].InvocationScript = ReadOnlyMemory<byte>.Empty;
+                Assert.AreEqual(estimatedFee, Quote(snapshot));
+
+                CryptoLib.SchemeStatusOverride = sid => sid == k1.SchemeId ? SignatureSchemeStatus.ReservedOrInactive : null;
+                spendTx.Witnesses[0].InvocationScript = mixed;
+                Assert.ThrowsExactly<ArgumentException>(() => Quote(snapshot));
+                spendTx.Witnesses[0].InvocationScript = classic;
+                Assert.IsTrue(spendTx.VerifyWitnesses(settings, snapshot, spendTx.NetworkFee));
+                long eligibleFee = Quote(snapshot);
+                Assert.IsGreaterThan(eligibleFee, estimatedFee);
+                spendTx.Witnesses[0].InvocationScript = ReadOnlyMemory<byte>.Empty;
+                Assert.AreEqual(eligibleFee, Quote(snapshot));
+
+                var keySlot = StorageKey.Create(NativeContract.SmartAccount.Id, SmartAccountProtocol.PrefixKeyRegistry, k1.KeyHash);
+                var missing = snapshot.CloneCache();
+                missing.Delete(keySlot);
+                Assert.ThrowsExactly<ArgumentException>(() => Quote(missing));
+                var malformed = snapshot.CloneCache();
+                malformed.GetAndChange(keySlot).Value = new byte[] { k1.SchemeId };
+                Assert.ThrowsExactly<FormatException>(() => Quote(malformed));
+
+                CryptoLib.SchemeStatusOverride = sid => sid == k1.SchemeId || sid == k2.SchemeId
+                    ? SignatureSchemeStatus.ReservedOrInactive : null;
+                Assert.ThrowsExactly<ArgumentException>(() => Quote(snapshot));
+            }
+            finally
+            {
+                CryptoLib.SchemeStatusOverride = null;
+            }
 
             // Single-key 0x00 proof MUST fail on threshold-genesis account
             spendTx.Witnesses[0].InvocationScript = PushMinimal(BuildSingleProofBlob(roster[0].Sign(dsatx11)));
@@ -866,7 +951,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void SponsoredWitnessFirstGovernanceAndNativeNeoInteropWorkEndToEnd()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var user = TestSignerKey.CreateMlDsa65(0x71);
             var sponsor = TestSignerKey.CreateEcdsa(0x72);
@@ -876,7 +961,8 @@ namespace Neo.UnitTests.SmartContract.Native
             BootstrapAccountOnChain(snapshot, settings, user, blockIndex: 1);
             RegisterKeyOnChain(snapshot, settings, agent, blockIndex: 1);
             RegisterKeyOnChain(snapshot, settings, rotated, blockIndex: 1);
-            MintGas(snapshot, settings, sponsor.NativeAddress, 500_00000000);
+            BootstrapAccountOnChain(snapshot, settings, sponsor);
+            MintGas(snapshot, settings, sponsor.ProxyAddress, 500_00000000);
             // Proxy holds ZERO GAS initially; sponsor funds GAS, and we also mint NEO (integer asset) to proxy to test NEO.Vote + passive GAS claim!
             using (ApplicationEngine neoMint = ApplicationEngine.Create(TriggerType.All, null, snapshot, persistingBlock: MakeBlock(1), settings: settings, gas: 10_000_000_000))
             {
@@ -908,7 +994,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Attributes = [],
                 Signers =
                 [
-                    new Signer { Account = sponsor.NativeAddress, Scopes = WitnessScope.None },
+                    new Signer { Account = sponsor.ProxyAddress, Scopes = WitnessScope.None },
                     new Signer { Account = user.ProxyAddress, Scopes = WitnessScope.CalledByEntry }
                 ],
                 Script = govScript,
@@ -916,7 +1002,7 @@ namespace Neo.UnitTests.SmartContract.Native
             };
             govTx.Witnesses =
             [
-                new Witness { InvocationScript = BuildNativeUnifiedInvocation(sponsor.SchemeId, sponsor.PublicKey, sponsor.Sign(SmartAccountProtocol.ComputeNativeDigest(settings.Network, govTx.Hash.GetSpan(), sponsor.SchemeId))), VerificationScript = sponsor.NativeVerifScript },
+                PaymentWitness(sponsor, settings, govTx),
                 new Witness { InvocationScript = PushMinimal(BuildSingleProofBlob(user.Sign(SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash, user.AccountId, 1UL, 0UL, govTx.Hash.GetSpan())))), VerificationScript = user.ProxyScript },
             ];
             Assert.IsTrue(govTx.VerifyWitnesses(settings, snapshot, 50_000_000));

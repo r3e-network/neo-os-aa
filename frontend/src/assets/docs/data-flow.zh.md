@@ -12,7 +12,7 @@ SmartAccount Record Schema 1 在原生 `SmartAccount` 合约 ID（`core20 = 0x39
 - `0x5B ‖ accountId20` → **90 B 定长** `PendingRecoveryRecord`（`U8(1) ‖ rid ‖ U8(targetSchemeId) ‖ targetKeyHash32 ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(guardianGen)`）。
 - `0x60 ‖ keyHash32` → `U8(schemeId) ‖ publicKey`（全局公钥登记表，按真实 37 B 数据库键计费 `(37 + 1 + len(pk)) * StoragePrice`）。
 
-无状态轨道 A（`System.Crypto.CheckSigGeneric`）绝不读取 `0x60`；主权限、门限与待处理提案通过单次调用 `getAccount(accountId)` 返回，守护人与社交恢复状态通过 `getRecovery(accountId)` 返回（仅账户不存在返回 `Null`，已建户且已清空守护人仍返回 `[0, guardianGen, [], Null]`）。
+用 `getAccount` 获取当前权限和待处理门限提案。原生账户服务从 `0x60` 读取授权算法和公钥。
 
 ## 会话到期后还能查到吗？
 

@@ -1,0 +1,977 @@
+{
+  "rows": [
+    {
+      "m": 2,
+      "n": 3,
+      "pq": 3,
+      "count": 1,
+      "baseline": {
+        "bytes": 12669,
+        "invocation": 12485,
+        "network": 30364242,
+        "system": 441795186,
+        "verification": 17695242,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 10750,
+        "invocation": 10566,
+        "network": 29428282,
+        "system": 441795186,
+        "verification": 18678282,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 6766,
+        "invocation": 6624,
+        "network": 24461242,
+        "system": 30829,
+        "verification": 17695242,
+        "events": []
+      }
+    },
+    {
+      "m": 2,
+      "n": 3,
+      "pq": 3,
+      "count": 3,
+      "baseline": {
+        "bytes": 12669,
+        "invocation": 12485,
+        "network": 30364242,
+        "system": 43795186,
+        "verification": 17695242,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 6912,
+        "invocation": 6728,
+        "network": 27556362,
+        "system": 43795186,
+        "verification": 20644362,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 6766,
+        "invocation": 6624,
+        "network": 24461242,
+        "system": 30829,
+        "verification": 17695242,
+        "events": []
+      }
+    },
+    {
+      "m": 2,
+      "n": 3,
+      "pq": 2,
+      "count": 1,
+      "baseline": {
+        "bytes": 7505,
+        "invocation": 7321,
+        "network": 18318962,
+        "system": 243013906,
+        "verification": 10813962,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 5586,
+        "invocation": 5402,
+        "network": 17383002,
+        "system": 243013906,
+        "verification": 11797002,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 3521,
+        "invocation": 3379,
+        "network": 14334962,
+        "system": 30829,
+        "verification": 10813962,
+        "events": []
+      }
+    },
+    {
+      "m": 2,
+      "n": 3,
+      "pq": 2,
+      "count": 2,
+      "baseline": {
+        "bytes": 7505,
+        "invocation": 7321,
+        "network": 18318962,
+        "system": 44013906,
+        "verification": 10813962,
+        "events": [
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 3667,
+        "invocation": 3483,
+        "network": 16447042,
+        "system": 44013906,
+        "verification": 12780042,
+        "events": [
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 3521,
+        "invocation": 3379,
+        "network": 14334962,
+        "system": 30829,
+        "verification": 10813962,
+        "events": []
+      }
+    },
+    {
+      "m": 10,
+      "n": 10,
+      "pq": 10,
+      "count": 1,
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1920109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 50893,
+        "invocation": 50709,
+        "network": 132485842,
+        "system": 1920109746,
+        "verification": 81592842,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      }
+    },
+    {
+      "m": 10,
+      "n": 10,
+      "pq": 10,
+      "count": 5,
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1124109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 43217,
+        "invocation": 43033,
+        "network": 128742002,
+        "system": 1124109746,
+        "verification": 85525002,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      }
+    },
+    {
+      "m": 10,
+      "n": 10,
+      "pq": 10,
+      "count": 10,
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 129109746,
+        "verification": 80609802,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 33622,
+        "invocation": 33438,
+        "network": 124062202,
+        "system": 129109746,
+        "verification": 90440202,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      }
+    }
+  ],
+  "staged": [
+    {
+      "k": 0,
+      "fits": false,
+      "registrations": [],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 2119109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 2119109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2366410179,
+      "compactTotal": 2366410179
+    },
+    {
+      "k": 1,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 2181,
+          "invocation": 67,
+          "network": 5130642,
+          "system": 200966665,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1920109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 50893,
+        "invocation": 50709,
+        "network": 132485842,
+        "system": 1920109746,
+        "verification": 81592842,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2373507486,
+      "compactTotal": 2372571526
+    },
+    {
+      "k": 2,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 4181,
+          "invocation": 67,
+          "network": 7130642,
+          "system": 401933329,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1721109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 48974,
+        "invocation": 48790,
+        "network": 131549882,
+        "system": 1721109746,
+        "verification": 82575882,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2377474150,
+      "compactTotal": 2375602230
+    },
+    {
+      "k": 3,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 6181,
+          "invocation": 67,
+          "network": 9130642,
+          "system": 602899993,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1522109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 47055,
+        "invocation": 46871,
+        "network": 130613922,
+        "system": 1522109746,
+        "verification": 83558922,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2381440814,
+      "compactTotal": 2378632934
+    },
+    {
+      "k": 4,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 8181,
+          "invocation": 67,
+          "network": 11130642,
+          "system": 803866657,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1323109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 45136,
+        "invocation": 44952,
+        "network": 129677962,
+        "system": 1323109746,
+        "verification": 84541962,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2385407478,
+      "compactTotal": 2381663638
+    },
+    {
+      "k": 5,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 10181,
+          "invocation": 67,
+          "network": 13130642,
+          "system": 1004833321,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 1124109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 43217,
+        "invocation": 43033,
+        "network": 128742002,
+        "system": 1124109746,
+        "verification": 85525002,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2389374142,
+      "compactTotal": 2384694342
+    },
+    {
+      "k": 6,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 12181,
+          "invocation": 67,
+          "network": 15130642,
+          "system": 1205799985,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 925109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 41298,
+        "invocation": 41114,
+        "network": 127806042,
+        "system": 925109746,
+        "verification": 86508042,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2393340806,
+      "compactTotal": 2387725046
+    },
+    {
+      "k": 7,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 14181,
+          "invocation": 67,
+          "network": 17130642,
+          "system": 1406766649,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 726109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 39379,
+        "invocation": 39195,
+        "network": 126870082,
+        "system": 726109746,
+        "verification": 87491082,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2397307470,
+      "compactTotal": 2390755750
+    },
+    {
+      "k": 8,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 16181,
+          "invocation": 67,
+          "network": 19130642,
+          "system": 1607733313,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 527109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 37460,
+        "invocation": 37276,
+        "network": 125934122,
+        "system": 527109746,
+        "verification": 88474122,
+        "events": [
+          "KeyRegistered",
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2401274134,
+      "compactTotal": 2393786454
+    },
+    {
+      "k": 9,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 18181,
+          "invocation": 67,
+          "network": 21130642,
+          "system": 1808699977,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 328109746,
+        "verification": 80609802,
+        "events": [
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 35541,
+        "invocation": 35357,
+        "network": 124998162,
+        "system": 328109746,
+        "verification": 89457162,
+        "events": [
+          "KeyRegistered",
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2405240798,
+      "compactTotal": 2396817158
+    },
+    {
+      "k": 10,
+      "fits": true,
+      "registrations": [
+        {
+          "bytes": 18181,
+          "invocation": 67,
+          "network": 21130642,
+          "system": 1808699977,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered",
+            "KeyRegistered"
+          ]
+        },
+        {
+          "bytes": 2181,
+          "invocation": 67,
+          "network": 5130642,
+          "system": 200966665,
+          "verification": 2949642,
+          "events": [
+            "KeyRegistered"
+          ]
+        }
+      ],
+      "baseline": {
+        "bytes": 52812,
+        "invocation": 52628,
+        "network": 133421802,
+        "system": 129109746,
+        "verification": 80609802,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "candidate": {
+        "bytes": 33622,
+        "invocation": 33438,
+        "network": 124062202,
+        "system": 129109746,
+        "verification": 90440202,
+        "events": [
+          "AccountCreated",
+          "ThresholdApplied"
+        ]
+      },
+      "daily": {
+        "bytes": 33238,
+        "invocation": 33096,
+        "network": 113847802,
+        "system": 30829,
+        "verification": 80609802,
+        "events": []
+      },
+      "fullTotal": 2412338105,
+      "compactTotal": 2402978505
+    }
+  ]
+}

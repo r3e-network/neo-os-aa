@@ -14,7 +14,7 @@
 |---|---|
 | 换钥成功后仅开户子密钥泄露 | 不能对已经存在的账户再次开户。核对该密钥是否仍在托管、门限、守护人或有效会话中。若已完全退出，原身份的可推导性不授予签名权。 |
 | 助记词或根种子泄露 | 同根派生的其他凭据也应纳入处置范围。迁移至独立的可信根或设备，核对所有角色与备份。 |
-| ML-DSA-65 整体失去可信性 | 暂停依赖它的新开户和授权。清点原生后量子账户以及账户当前托管、门限、守护人和会话。换成同算法的另一把密钥不能消除依赖。仅作为历史开户凭据使用，与仍可单独授权的风险不同。 |
+| ML-DSA-65 整体失去可信性 | 暂停依赖它的新开户和授权。清点账户当前托管、门限、守护人和会话。换成同算法的另一把密钥不能消除依赖。仅作为历史开户凭据使用，与仍可单独授权的风险不同。 |
 
 `Retiring` 用于有序迁移，仍允许已有凭据在规定范围内验签。它不提供紧急冻结。若现有权限已无法可信地区分合法签名，不能保证事后换钥或社会恢复成功。彻底停用、历史验证及受影响账户的处置需要协调网络决策。方案 `03`、`06`、`07` 在基线中为保留状态。不能把它们当成已可用的后量子替代方案。
 
@@ -30,7 +30,7 @@ SmartAccount 在 Layer 1 彻底清除模块回调攻击面。原址换钥（`rot
 
 遵循 [PQ Keystore 标准](../protocol/neps/nep-pq-keystore.md) 与 [客户端互操作标准](../protocol/neps/nep-smartaccount-client-interop.md)：
 - **Keystore 与 KDF：** `neo-pq-keystore` 采用 Argon2id（桌面 `m=2 GiB,t=1,p=4`、移动 `m=64 MiB,t=3,p=4`、最低 `m=19 MiB,t=2,p=1`）配 AES-256-GCM；严禁将抗量子种子放入 NEP-2，也严禁由口令直接派生种子；节点侧不保留 PQ 密钥库。
-- **丢种子与换钥后恢复：** 轨道 A 原生账户无链上恢复（丢种子即永久失控）。轨道 B 钱包在每次 `bootstrapAccount` / `rotateCustody` 后必须提示备份 `(accountId, receivingAddress)`（以 `getAccount` 核验）；链下登录后端必须实时查 `getAccount` 并绑定 `(networkMagic, accountId, epoch, rosterGen)`；一旦存在经典成员或经典守护人凑够门限（$N_{\text{classic}} \ge M$、$N_{\text{classic,guardian}} \ge M_{\text{guardian}}$）或 `custody` 为经典密钥，客户端必须显式告警。会话交易通过 `session.MaxFeePerTx` 严格封顶单笔 `SystemFee + NetworkFee`。
+- 钱包在每次 `bootstrapAccount` / `rotateCustody` 后必须提示备份 `(accountId, receivingAddress)`（以 `getAccount` 核验）；链下登录后端必须实时查 `getAccount` 并绑定 `(networkMagic, accountId, epoch, rosterGen)`；一旦存在经典成员或经典守护人凑够门限（$N_{\text{classic}} \ge M$、$N_{\text{classic,guardian}} \ge M_{\text{guardian}}$）或 `custody` 为经典密钥，客户端必须显式告警。会话交易通过 `session.MaxFeePerTx` 严格封顶单笔 `SystemFee + NetworkFee`。
 
 ## 验收边界
 

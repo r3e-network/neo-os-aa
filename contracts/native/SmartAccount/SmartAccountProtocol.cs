@@ -144,10 +144,10 @@ namespace Neo.SmartContract.Native
         internal const int ProxyScriptLength = 60;
         internal const int BootstrapPrefixLength = 70;
 
-        private static readonly byte[] TxDomainPrefix = "NeoSA/Tx"u8.ToArray();
-        private static readonly byte[] AdminDomainPrefix = "NeoSA/Admin"u8.ToArray();
-        private static readonly byte[] MsgDomainPrefix = "NeoSA/Msg"u8.ToArray();
-        private static readonly byte[] GuardianDomainPrefix = "NeoSA/Guardian"u8.ToArray();
+        private const int SigningContextSize =
+            sizeof(byte) + sizeof(uint)  // version and network
+            + 2 * UInt160.Length        // contract and account
+            + 2 * sizeof(ulong);        // epoch and domain-specific generation
 
         private static byte[] BuildCallTail(int argCount, CallFlags flags, string method)
         {
@@ -310,85 +310,7 @@ namespace Neo.SmartContract.Native
         private const byte PushInt8Code = 0x00;
         private const byte PushInt16Code = 0x01;
 
-        /// <summary>
-        /// Minimal byte length required to push <paramref name="schemeId"/> onto the NeoVM stack
-        /// (<c>PUSH1..PUSH16</c> for <c>1..16</c>, <c>PUSHINT8</c> for <c>17..127</c>, <c>PUSHINT16</c> for <c>128..255</c>).
-        /// </summary>
-        internal static int GetMinimalSchemePushSize(byte schemeId)
-        {
-            if (schemeId == 0)
-                throw new FormatException(CryptoLib.ErrorSchemeInvalid);
-            if (schemeId <= 16) return 1;
-            if (schemeId <= 127) return 2;
-            return 3;
-        }
-
-        /// <summary>
-        /// Reads one minimal canonical positive integer (<c>schemeId ∈ 1..255</c>) at the front of
-        /// <paramref name="program"/>: <c>PUSH1..16</c> (<c>1..16</c>), <c>PUSHINT8</c> (<c>17..127</c>), or
-        /// <c>PUSHINT16</c> (<c>128..255</c>). Rejects non-minimal, zero, negative, or out-of-range encodings.
-        /// </summary>
-        internal static bool TryTakeMinimalSchemeId(ref ReadOnlyMemory<byte> program, out byte schemeId)
-        {
-            schemeId = 0;
-            ReadOnlySpan<byte> span = program.Span;
-            if (span.IsEmpty)
-                return false;
-            byte pushOp = span[0];
-            if (pushOp >= Push1 && pushOp <= Push16)
-            {
-                schemeId = (byte)(pushOp - Push0);
-                program = program[1..];
-                return true;
-            }
-            if (pushOp == PushInt8Code)
-            {
-                if (span.Length < 2)
-                    return false;
-                byte val = span[1];
-                if (val < 17 || val > 127)
-                    return false;
-                schemeId = val;
-                program = program[2..];
-                return true;
-            }
-            if (pushOp == PushInt16Code)
-            {
-                if (span.Length < 3 || span[2] != 0x00)
-                    return false;
-                byte lo = span[1];
-                if (lo < 128)
-                    return false;
-                schemeId = lo;
-                program = program[3..];
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>
-        /// Decodes the exact 3-item Track A unified witness invocation:
-        /// <c>MinimalPushInt(schemeId) || P(publicKey) || P(rawSignature)</c>, with zero trailing bytes.
-        /// </summary>
-        internal static bool TryReadNativeUnifiedInvocation(ReadOnlyMemory<byte> invocationScript, int maxBytes,
-            out byte schemeId, out ReadOnlyMemory<byte> publicKey, out ReadOnlyMemory<byte> signature)
-        {
-            schemeId = 0;
-            publicKey = default;
-            signature = default;
-            if (invocationScript.IsEmpty || invocationScript.Length > maxBytes)
-                return false;
-            ReadOnlyMemory<byte> cursor = invocationScript;
-            if (!TryTakeMinimalSchemeId(ref cursor, out schemeId))
-                return false;
-            if (!TryTakeMinimalPush(ref cursor, maxBytes, out publicKey) || publicKey.IsEmpty)
-                return false;
-            if (!TryTakeMinimalPush(ref cursor, maxBytes, out signature) || signature.IsEmpty)
-                return false;
-            return cursor.IsEmpty;
-        }
-
-        // ==================================================================== Signing domains (5 total)
+        // ==================================================================== Account verification fees
 
         private const byte Push2 = 0x12;
         private const byte Push5 = 0x15;
@@ -413,53 +335,8 @@ namespace Neo.SmartContract.Native
         /// </summary>
         internal const long HuyaoProxyOpcodeFemtoUnits = 17_381L;
 
-        /// <summary>
-        /// Exact Huyao+ opcode femto-price units for one 39-byte Track A unified witness execution with <c>schemeId ∈ 1..16</c>:
-        /// PUSHn(schemeId) (2187) + PUSHDATA{1,2,4}(pk) (1685) + PUSHDATA{1,2}(sig) (1685) + PUSHDATA1(C32) (1685) + SYSCALL (0) = 7,242.
-        /// </summary>
-        internal const long HuyaoUnifiedOpcodeFemtoUnits = 7_242L;
-
-        /// <summary>
-        /// Exact Huyao+ opcode femto-price units for one 39-byte Track A unified witness with <c>PUSHINT8</c> (<c>schemeId ∈ 17..127</c>):
-        /// PUSHINT8 (2798) + 3 * 1685 = 7,853.
-        /// </summary>
-        internal const long HuyaoUnifiedPushInt8FemtoUnits = 7853L;
-
-        /// <summary>
-        /// Exact Huyao+ opcode femto-price units for one 39-byte Track A unified witness with <c>PUSHINT16</c> (<c>schemeId ∈ 128..255</c>):
-        /// PUSHINT16 (2845) + 3 * 1685 = 7,900.
-        /// </summary>
-        internal const long HuyaoUnifiedPushInt16FemtoUnits = 7900L;
-
-        internal static long GetHuyaoUnifiedOpcodeFemtoUnits(byte schemeId)
-            => schemeId <= 16 ? HuyaoUnifiedOpcodeFemtoUnits
-                : schemeId <= 127 ? HuyaoUnifiedPushInt8FemtoUnits
-                : HuyaoUnifiedPushInt16FemtoUnits;
-
         internal static long PushDataCpuUnits(int dataLength) =>
             ApplicationEngine.OpCodePriceTable[dataLength <= byte.MaxValue ? PushData1 : dataLength <= ushort.MaxValue ? PushData2 : PushData4];
-
-        /// <summary>
-        /// Computes exact NeoVM verification fee (in datoshi) for a 39-byte Track A unified witness,
-        /// accounting for scheme <paramref name="signatureCpuUnits"/> and all 5 NeoVM opcodes.
-        /// </summary>
-        internal static long ComputeUnifiedWitnessFee(ProtocolSettings settings, IReadOnlyStore snapshot,
-            uint parentHeight, int publicKeySize, int signatureSize, long signatureCpuUnits, byte schemeId = 1)
-        {
-            if (!settings.IsHardforkEnabled(Hardfork.HF_Huyao, parentHeight))
-            {
-                byte schemePushCode = schemeId <= 16 ? Push1 : schemeId <= 127 ? PushInt8Code : PushInt16Code;
-                long preHuyaoOpcodes = ApplicationEngine.OpCodePriceTable[PushData1]
-                    + ApplicationEngine.OpCodePriceTable[schemePushCode]
-                    + PushDataCpuUnits(publicKeySize)
-                    + PushDataCpuUnits(signatureSize)
-                    + ApplicationEngine.OpCodePriceTable[0x41]; // SYSCALL
-                return NativeContract.Policy.GetWitnessFee(settings, snapshot, parentHeight, checked(preHuyaoOpcodes + signatureCpuUnits));
-            }
-
-            long cpuScaled = checked(signatureCpuUnits * ApplicationEngine.OpcodePriceMultiplier + GetHuyaoUnifiedOpcodeFemtoUnits(schemeId));
-            return ScaleFemtoCpuToDatoshi(settings, snapshot, parentHeight, cpuScaled);
-        }
 
         /// <summary>
         /// Computes exact NeoVM verification fee (in datoshi) for a <c>proxyScript</c> witness,
@@ -505,16 +382,19 @@ namespace Neo.SmartContract.Native
             return checked((long)((totalFemto + denom - 1) / denom));
         }
 
-        /// <summary>Dnative (37 B preimage): <c>SHA256(LE32(networkMagic) || raw32(tx.Hash) || U8(schemeId))</c>.</summary>
-        internal static byte[] ComputeNativeDigest(uint network, ReadOnlySpan<byte> rawTxHash, byte schemeId)
+        // The final counter is guardianGen for guardian actions and rosterGen in the other domains.
+        private static Span<byte> WriteSigningContext(Span<byte> preimage, ReadOnlySpan<byte> domain,
+            uint network, UInt160 coreHash, UInt160 accountId, ulong epoch, ulong generation)
         {
-            if (rawTxHash.Length != UInt256.Length)
-                throw new FormatException("Transaction hash must be 32 bytes.");
-            Span<byte> preimage = stackalloc byte[37];
-            BinaryPrimitives.WriteUInt32LittleEndian(preimage[..4], network);
-            rawTxHash.CopyTo(preimage.Slice(4, 32));
-            preimage[36] = schemeId;
-            return SHA256.HashData(preimage);
+            domain.CopyTo(preimage);
+            int o = domain.Length;
+            preimage[o++] = ProtocolVersion;
+            BinaryPrimitives.WriteUInt32LittleEndian(preimage[o..], network); o += sizeof(uint);
+            coreHash.GetSpan().CopyTo(preimage[o..]); o += UInt160.Length;
+            accountId.GetSpan().CopyTo(preimage[o..]); o += UInt160.Length;
+            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], epoch); o += sizeof(ulong);
+            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], generation);
+            return preimage[(o + sizeof(ulong))..];
         }
 
         /// <summary>
@@ -526,50 +406,36 @@ namespace Neo.SmartContract.Native
         {
             if (rawTxHash.Length != UInt256.Length)
                 throw new FormatException("Transaction hash must be 32 bytes.");
-            Span<byte> preimage = stackalloc byte[101];
-            int o = 0;
-            TxDomainPrefix.CopyTo(preimage[o..]); o += TxDomainPrefix.Length; // 8
-            preimage[o++] = ProtocolVersion;                                 // 1
-            BinaryPrimitives.WriteUInt32LittleEndian(preimage[o..], network); o += 4;
-            coreHash.GetSpan().CopyTo(preimage[o..]); o += 20;
-            accountId.GetSpan().CopyTo(preimage[o..]); o += 20;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], epoch); o += 8;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], rosterGen); o += 8;
-            rawTxHash.CopyTo(preimage[o..]);
+            ReadOnlySpan<byte> domain = "NeoSA/Tx"u8;
+            Span<byte> preimage = stackalloc byte[domain.Length + SigningContextSize + UInt256.Length];
+            rawTxHash.CopyTo(WriteSigningContext(preimage, domain, network, coreHash, accountId, epoch, rosterGen));
             return SHA256.HashData(preimage);
         }
 
         /// <summary>
         /// Shared domain-separated action digest:
-        /// <c>SHA256(prefix || 0x01 || LE32(network) || core20 || accountId20 || BE64(counterA) || BE64(counterB) || U8(actionTag) || payloadHash32)</c>.
+        /// <c>SHA256(prefix || 0x01 || LE32(network) || core20 || accountId20 || BE64(epoch) || BE64(generation) || U8(actionTag) || payloadHash32)</c>.
         /// Produces DsaAdmin (105 B preimage) and DsaGuardian (108 B preimage).
         /// </summary>
         private static byte[] ComputeScopedActionDigest(ReadOnlySpan<byte> domainPrefix, uint network, UInt160 coreHash,
-            UInt160 accountId, ulong counterA, ulong counterB, byte actionTag, ReadOnlySpan<byte> payloadHash32)
+            UInt160 accountId, ulong epoch, ulong generation, byte actionTag, ReadOnlySpan<byte> payloadHash32)
         {
-            if (payloadHash32.Length != 32)
+            if (payloadHash32.Length != UInt256.Length)
                 throw new FormatException("Action payload hash must be 32 bytes.");
-            Span<byte> preimage = stackalloc byte[domainPrefix.Length + 94];
-            int o = 0;
-            domainPrefix.CopyTo(preimage[o..]); o += domainPrefix.Length;
-            preimage[o++] = ProtocolVersion;
-            BinaryPrimitives.WriteUInt32LittleEndian(preimage[o..], network); o += 4;
-            coreHash.GetSpan().CopyTo(preimage[o..]); o += 20;
-            accountId.GetSpan().CopyTo(preimage[o..]); o += 20;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], counterA); o += 8;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], counterB); o += 8;
-            preimage[o++] = actionTag;
-            payloadHash32.CopyTo(preimage[o..]);
+            Span<byte> preimage = stackalloc byte[domainPrefix.Length + SigningContextSize + 1 + UInt256.Length];
+            Span<byte> tail = WriteSigningContext(preimage, domainPrefix, network, coreHash, accountId, epoch, generation);
+            tail[0] = actionTag;
+            payloadHash32.CopyTo(tail[1..]);
             return SHA256.HashData(preimage);
         }
 
         internal static byte[] ComputeAdminDigest(uint network, UInt160 coreHash, UInt160 accountId,
             ulong epoch, ulong rosterGen, byte actionTag, ReadOnlySpan<byte> payloadHash32)
-            => ComputeScopedActionDigest(AdminDomainPrefix, network, coreHash, accountId, epoch, rosterGen, actionTag, payloadHash32);
+            => ComputeScopedActionDigest("NeoSA/Admin"u8, network, coreHash, accountId, epoch, rosterGen, actionTag, payloadHash32);
 
         internal static byte[] ComputeGuardianDigest(uint network, UInt160 coreHash, UInt160 accountId,
             ulong epoch, ulong guardianGen, byte actionTag, ReadOnlySpan<byte> payloadHash32)
-            => ComputeScopedActionDigest(GuardianDomainPrefix, network, coreHash, accountId, epoch, guardianGen, actionTag, payloadHash32);
+            => ComputeScopedActionDigest("NeoSA/Guardian"u8, network, coreHash, accountId, epoch, guardianGen, actionTag, payloadHash32);
 
         private static byte[] ComputeSchemeKeyExpiryPayloadHash(byte schemeId, ReadOnlySpan<byte> keyHash, uint expiryBlock)
         {
@@ -624,19 +490,13 @@ namespace Neo.SmartContract.Native
         {
             if (appDomain.IsEmpty || appDomain.Length > AppDomainMaxBytes)
                 throw new FormatException("Message appDomain must be 1..256 bytes.");
-            if (payloadHash32.Length != KeyHashSize)
+            if (payloadHash32.Length != UInt256.Length)
                 throw new FormatException("Message payload hash must be 32 bytes.");
-            Span<byte> preimage = stackalloc byte[134];
-            int o = 0;
-            MsgDomainPrefix.CopyTo(preimage[o..]); o += MsgDomainPrefix.Length; // 9
-            preimage[o++] = ProtocolVersion;                                   // 1
-            BinaryPrimitives.WriteUInt32LittleEndian(preimage[o..], network); o += 4;
-            coreHash.GetSpan().CopyTo(preimage[o..]); o += 20;
-            accountId.GetSpan().CopyTo(preimage[o..]); o += 20;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], epoch); o += 8;
-            BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], rosterGen); o += 8;
-            SHA256.HashData(appDomain, preimage.Slice(o, 32)); o += 32;
-            payloadHash32.CopyTo(preimage[o..]);
+            ReadOnlySpan<byte> domain = "NeoSA/Msg"u8;
+            Span<byte> preimage = stackalloc byte[domain.Length + SigningContextSize + 2 * UInt256.Length];
+            Span<byte> tail = WriteSigningContext(preimage, domain, network, coreHash, accountId, epoch, rosterGen);
+            SHA256.HashData(appDomain, tail[..UInt256.Length]);
+            payloadHash32.CopyTo(tail[UInt256.Length..]);
             return SHA256.HashData(preimage);
         }
 
@@ -685,15 +545,14 @@ namespace Neo.SmartContract.Native
         }
 
         internal static bool TryParseBootstrapProof(ReadOnlySpan<byte> proof,
-            out byte schemeId, out ReadOnlySpan<byte> publicKey, out ReadOnlySpan<byte> rawSig)
+            out CryptoLib.SignatureSchemeInfo info, out ReadOnlySpan<byte> publicKey, out ReadOnlySpan<byte> rawSig)
         {
-            schemeId = 0;
+            info = default;
             publicKey = default;
             rawSig = default;
             if (proof.Length < 2 || proof[0] != ProofTagBootstrap)
                 return false;
-            schemeId = proof[1];
-            if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
+            if (!CryptoLib.TryGetScheme(proof[1], out info)
                 || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen)
                 return false;
             if (proof.Length != 2 + pkLen + sigLen)
@@ -716,23 +575,22 @@ namespace Neo.SmartContract.Native
             (mask >> n) == 0 && BitOperations.PopCount(mask) == m;
 
         private static bool TryReadRegisteredSignature(IReadOnlyStore snapshot, ReadOnlySpan<byte> keyHash,
-            ReadOnlyMemory<byte> remaining, Func<byte, SignatureSchemeStatus> statusLookup,
+            ReadOnlyMemory<byte> remaining, ProtocolSettings settings, uint height,
             out RegisteredSignature entry)
         {
             entry = default;
-            if (!SmartAccount.TryResolveRegisteredKey(snapshot, keyHash, out byte schemeId, out var publicKey)
-                || statusLookup(schemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
-                || !CryptoLib.TryGetScheme(schemeId, out var info)
+            if (!SmartAccount.TryResolveRegisteredKey(snapshot, keyHash, out var info, out var publicKey)
+                || CryptoLib.GetVisibleSchemeStatus(settings, height, info) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
                 || info.SignatureSize is not { } size || info.VerificationCpuUnits is not { } cpu
                 || remaining.Length < size)
                 return false;
-            entry = new RegisteredSignature(schemeId, publicKey, remaining[..size], cpu);
+            entry = new RegisteredSignature(info.Id, publicKey, remaining[..size], cpu);
             return true;
         }
 
         /// <summary>Parse in ascending bit order. An empty destination requests only the selected signers' cost.</summary>
         internal static bool TryParseThresholdProof(IReadOnlyStore snapshot, ReadOnlyMemory<byte> proof, int expectedM,
-            IReadOnlyList<byte[]> committedRoster, Func<byte, SignatureSchemeStatus> statusLookup,
+            IReadOnlyList<byte[]> committedRoster, ProtocolSettings settings, uint height,
             Span<RegisteredSignature> entries, out long signerCpuSum)
         {
             signerCpuSum = 0;
@@ -750,7 +608,7 @@ namespace Neo.SmartContract.Native
             for (int i = 0; i < n; i++)
             {
                 if ((mask & (1 << i)) == 0) continue;
-                if (!TryReadRegisteredSignature(snapshot, committedRoster[i], remaining, statusLookup, out var entry))
+                if (!TryReadRegisteredSignature(snapshot, committedRoster[i], remaining, settings, height, out var entry))
                     return false;
                 remaining = remaining[entry.Signature.Length..];
                 if (!entries.IsEmpty) entries[pos++] = entry;
@@ -762,14 +620,14 @@ namespace Neo.SmartContract.Native
         }
 
         internal static bool TryParseSessionProof(IReadOnlyStore snapshot, ReadOnlyMemory<byte> proof,
-            Func<byte, SignatureSchemeStatus> statusLookup, out ReadOnlyMemory<byte> sessionKeyHash, out RegisteredSignature entry)
+            ProtocolSettings settings, uint height, out ReadOnlyMemory<byte> sessionKeyHash, out RegisteredSignature entry)
         {
             sessionKeyHash = default;
             entry = default;
             if (proof.Length <= 1 + KeyHashSize || proof.Span[0] != ProofTagSession) return false;
             var keyHash = proof.Slice(1, KeyHashSize);
             var signature = proof[(1 + KeyHashSize)..];
-            if (!TryReadRegisteredSignature(snapshot, keyHash.Span, signature, statusLookup, out var parsed)
+            if (!TryReadRegisteredSignature(snapshot, keyHash.Span, signature, settings, height, out var parsed)
                 || signature.Length != parsed.Signature.Length)
                 return false;
             sessionKeyHash = keyHash;
@@ -857,7 +715,8 @@ namespace Neo.SmartContract.Native
             byte SchemeId, byte[] KeyHash, ReadOnlyMemory<byte> PublicKey, bool IsSigner,
             ReadOnlyMemory<byte> Signature, long CpuUnits, int SignatureSize);
 
-        internal static bool TryParseBootstrapThresholdProof(ReadOnlyMemory<byte> proof, Func<byte, SignatureSchemeStatus> statusLookup,
+        // Only the state-independent transaction check lacks an inclusion height. Zero denotes genesis.
+        internal static bool TryParseBootstrapThresholdProof(ReadOnlyMemory<byte> proof, ProtocolSettings settings, uint? inclusionHeight,
             out byte thresholdM, out byte[][] sortedKeyHashes, out BootstrapThresholdMember[] members, out long signerCpuSum)
         {
             thresholdM = 0;
@@ -879,9 +738,8 @@ namespace Neo.SmartContract.Native
             {
                 if (offset >= span.Length) return false;
                 byte sid = span[offset++];
-                if (statusLookup(sid) != SignatureSchemeStatus.Active)
-                    return false;
                 if (!CryptoLib.TryGetScheme(sid, out CryptoLib.SignatureSchemeInfo info)
+                    || (inclusionHeight is uint height && CryptoLib.GetVisibleSchemeStatus(settings, height, info) != SignatureSchemeStatus.Active)
                     || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen || info.VerificationCpuUnits is not { } cpu)
                     return false;
                 if (offset + pkLen > span.Length)

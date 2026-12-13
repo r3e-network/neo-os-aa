@@ -16,7 +16,6 @@ VECTORS_PATH = ROOT / "vectors.json"
 STORAGE_PRICE_DATOSHI = 100_000
 EXAMPLE_EXEC_FACTOR_PICO = 300_000
 MAX_VERIFICATION_GAS_DATOSHI = 150_000_000
-HUYAO_UNIFIED_OPCODE_FEMTO = 7_242
 HUYAO_PROXY_OPCODE_FEMTO = 17_381
 BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -83,7 +82,6 @@ def main():
     core20_display = "0x" + core20_wire[::-1].hex()
 
     # Interop hashes
-    check_sig_generic = sha256(b"System.Crypto.CheckSigGeneric")[:4]
     contract_call = sha256(b"System.Contract.Call")[:4]
 
     # Sample inputs for deterministic golden vectors
@@ -95,13 +93,7 @@ def main():
     sample_key_hash_04 = sha256(bytes([0x04]) + sample_pk_04)
     account_id_wire = sample_key_hash_04[:20]
 
-    # Track A native unified template (39 B) - unified keyHash = SHA256(U8(schemeId) || pk)
-    commitment_c = sample_key_hash_04
-    native_verif_script = push_bytes(commitment_c) + bytes([0x41]) + check_sig_generic
-    assert len(native_verif_script) == 39
-    native_address_wire = hash160(native_verif_script)
-
-    # Track B direct Threshold Genesis derivation (tag 0x04 / domain prefix 0x02)
+    # direct Threshold Genesis derivation (tag 0x04 / domain prefix 0x02)
     threshold_genesis_m = 2
     threshold_genesis_members = sorted([
         sample_key_hash_04,
@@ -126,7 +118,7 @@ def main():
     assert len(threshold_genesis_proxy_script) == 60
     threshold_genesis_proxy_address_wire = hash160(threshold_genesis_proxy_script)
 
-    # Track B SmartAccount proxy script (60 B)
+    # SmartAccount proxy script (60 B)
     # Invocation pushes proofBlob; proxyScript pushes accountId -> PUSH2 PACK -> [accountId, proofBlob]
     proxy_script = (
         push_bytes(account_id_wire)
@@ -141,12 +133,7 @@ def main():
     assert len(proxy_script) == 60
     proxy_address_wire = hash160(proxy_script)
 
-    # Signing domains (5 total: Dnative, DsaTx, DsaAdmin, DsaGuardian, DsaMsg)
-    # 1. Dnative (37 B)
-    dnative_pre = struct.pack("<I", magic_mainnet) + tx_hash_wire + bytes([0x04])
-    assert len(dnative_pre) == 37
-    dnative_digest = sha256(dnative_pre)
-
+    # Account signing domains
     # 2. DsaTx (101 B)
     epoch = 1
     roster_gen = 0
@@ -200,6 +187,14 @@ def main():
     )
     assert len(dsaadmin_propose_pre) == 105
     rid32 = sha256(dsaadmin_propose_pre)
+
+    # Return from the applied roster to its saved custody, using the same proposal action.
+    return_payload = sha256(struct.pack("<I", expiry_block) + bytes([0, 1]) + sample_key_hash_04)
+    return_pre = (
+        b"NeoSA/Admin" + bytes([0x01]) + struct.pack("<I", magic_mainnet)
+        + core20_wire + account_id_wire + struct.pack(">QQ", epoch + 1, roster_gen + 1)
+        + bytes([0x02]) + return_payload
+    )
 
     dsaadmin_cancel_pre = (
         b"NeoSA/Admin"
@@ -392,10 +387,7 @@ def main():
                 "signatureBytes": None,
             })
             continue
-        push_pk = len(push_bytes(bytes(pk_b)))
-        push_sig = len(push_bytes(bytes(sig_b)))
-        native_inv = 1 + push_pk + push_sig
-        native_gas = ((cpu * 1000 + HUYAO_UNIFIED_OPCODE_FEMTO) * EXAMPLE_EXEC_FACTOR_PICO + 9_999_999) // 10_000_000
+        opening_inv = len(push_bytes(bytes(2 + pk_b + sig_b)))
         db_row_bytes = 37 + 1 + pk_b
         storage_fee_datoshi = db_row_bytes * STORAGE_PRICE_DATOSHI
         sa_single_proof = 1 + sig_b
@@ -429,8 +421,7 @@ def main():
             "keyBytes": pk_b,
             "signatureBytes": sig_b,
             "verificationCpuUnits": cpu,
-            "nativeUnifiedInvocationBytes": native_inv,
-            "nativeUnifiedGasAtF300k": native_gas,
+            "smartAccountOpeningInvocationBytes": opening_inv,
             "dbKeyRowBytes": db_row_bytes,
             "storageFeeDatoshiAt100k": storage_fee_datoshi,
             "storageFeeGasAt100k": f"{storage_fee_datoshi / 1e8:.3f}",
@@ -449,7 +440,6 @@ def main():
         "profileJcsBytes": len(jcs_bytes),
         "profileSha256": sha256(PROFILE_PATH.read_bytes()).hex(),
         "interop4": {
-            "CheckSigGeneric": check_sig_generic.hex(),
             "ContractCall": contract_call.hex(),
         },
         "core": {
@@ -464,11 +454,6 @@ def main():
             "txHashWireHex": tx_hash_wire.hex(),
             "sampleKeyHash04Hex": sample_key_hash_04.hex(),
             "sampleAccountIdWireHex": account_id_wire.hex(),
-            "nativeUnifiedCommitmentCHex": commitment_c.hex(),
-            "nativeUnifiedVerifScriptHex": native_verif_script.hex(),
-            "nativeUnifiedVerifScriptBytes": len(native_verif_script),
-            "nativeUnifiedAddressWireHex": native_address_wire.hex(),
-            "nativeUnifiedAddressBase58": neo_address(native_address_wire),
             "smartAccountProxyScriptHex": proxy_script.hex(),
             "smartAccountProxyScriptBytes": len(proxy_script),
             "smartAccountProxyAddressWireHex": proxy_address_wire.hex(),
@@ -484,11 +469,6 @@ def main():
             },
         },
         "signingDomains": {
-            "Dnative": {
-                "preimageBytes": len(dnative_pre),
-                "preimageHex": dnative_pre.hex(),
-                "digestHex": dnative_digest.hex(),
-            },
             "DsaTx": {
                 "preimageBytes": len(dsatx_pre),
                 "preimageHex": dsatx_pre.hex(),
@@ -503,6 +483,12 @@ def main():
                 "preimageBytes": len(dsaadmin_propose_pre),
                 "payloadHashHex": propose_payload_hash.hex(),
                 "ridHex": rid32.hex(),
+            },
+            "DsaAdminReturnToSingle": {
+                "preimageBytes": len(return_pre),
+                "targetKeyHashHex": sample_key_hash_04.hex(),
+                "payloadHashHex": return_payload.hex(),
+                "ridHex": sha256(return_pre).hex(),
             },
             "DsaAdminCancelThreshold": {
                 "preimageBytes": len(dsaadmin_cancel_pre),
@@ -567,7 +553,7 @@ def main():
             },
         },
         "schemeMetrics": scheme_metrics,
-        "layer2Vectors": build_layer2_vectors(check_sig_generic),
+        "layer2Vectors": build_layer2_vectors(proxy_script[22:]),
     }
     VECTORS_PATH.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     print("PROFILE_DIGEST =", profile_digest)
@@ -577,7 +563,7 @@ def main():
         if m["keyBytes"] is not None:
             print(
                 f"  scheme {m['id']:02d} ({m['launchStatus']:8s}): "
-                f"nativeInv={m['nativeUnifiedInvocationBytes']:5d} B | "
+                f"openingInv={m['smartAccountOpeningInvocationBytes']:5d} B | "
                 f"dbRow={m['dbKeyRowBytes']:5d} B ({m['storageFeeGasAt100k']} GAS) | "
                 f"saSingleInv={m['smartAccountSingleInvocationBytes']:4d} B | "
                 f"maxM={m['maxThresholdM_under67kAnd150M']:2d}-of-10 "
@@ -598,22 +584,7 @@ def derive_pq_xi(root_seed: bytes, scheme_id: int, account: int, index: int) -> 
     return hashlib.shake_256(pre).digest(32)
 
 
-def dmsg_digest(network_magic: int, scheme_id: int, app_id: str, message: str) -> tuple[bytes, bytes]:
-    app_bytes = app_id.encode("utf-8")
-    msg_bytes = message.encode("utf-8")
-    assert 1 <= len(app_bytes) <= 256
-    pre = (
-        struct.pack("<I", network_magic)
-        + b"\x11neo-native-msg/v1"
-        + bytes([scheme_id])
-        + struct.pack(">I", len(app_bytes))
-        + app_bytes
-        + msg_bytes
-    )
-    return pre, sha256(pre)
-
-
-def build_layer2_vectors(check_sig_generic: bytes) -> dict:
+def build_layer2_vectors(proxy_tail: bytes) -> dict:
     abandon12 = ("abandon " * 11) + "about"
     zoo24 = ("zoo " * 23) + "vote"
     zoo_root = bip39_root_seed(zoo24, "")
@@ -632,26 +603,19 @@ def build_layer2_vectors(check_sig_generic: bytes) -> dict:
 
     mldsa_xi04_pk_sha256 = bytes.fromhex("5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61")
     mldsa_xi04_key_hash = bytes.fromhex("67b8303b3b2d6d36a3a7a7d3ab39c4e35e575b1432d841a4990fb9f84f773fc7")
-    mldsa_xi04_track_a_addr = neo_address(hash160(push_bytes(mldsa_xi04_key_hash) + b"\x41" + check_sig_generic))
+    ml_address = neo_address(hash160(push_bytes(mldsa_xi04_key_hash[:20]) + proxy_tail))
     watch_only_pk01 = bytes.fromhex("036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296")
     watch_only_kh01 = sha256(b"\x01" + watch_only_pk01)
-    watch_only_addr01 = neo_address(hash160(push_bytes(watch_only_kh01) + b"\x41" + check_sig_generic))
-
-    dmsg_app = "wallet.example.org"
-    dmsg_msg = "Sign in to Example: nonce=8f3a2b, expires=2026-12-11T12:00:00Z"
-    pre_t04, dig_t04 = dmsg_digest(168496141, 4, dmsg_app, dmsg_msg)
-    pre_t01, dig_t01 = dmsg_digest(168496141, 1, dmsg_app, dmsg_msg)
-    pre_m04, dig_m04 = dmsg_digest(860833102, 4, dmsg_app, dmsg_msg)
-    assert len(pre_t04) == 107 and len(pre_t01) == 107 and len(pre_m04) == 107
+    watch_only_addr01 = neo_address(hash160(push_bytes(watch_only_kh01[:20]) + proxy_tail))
 
     usable = {"HID": 48, "APDU": 239, "BLE": 228, "QR": 224}
     chunk_matrix = {}
     for label, total_b in [
-        ("trackANative04_5268", 5268),
+        ("smartAccountOpening04_5266", 5266),
         ("smartAccountSingle04_3313", 3313),
         ("rawMldsa65Sig_3309", 3309),
-        ("trackANative07_7894", 7894),
-        ("uovNativePk03_66576", 66576),
+        ("smartAccountOpening07_7893", 7893),
+        ("uovPk03_66576", 66576),
     ]:
         chunk_matrix[label] = {
             "totalBytes": total_b,
@@ -671,18 +635,10 @@ def build_layer2_vectors(check_sig_generic: bytes) -> dict:
             "slh128sExpanded48Hex": slh_material_48.hex(),
             "mldsa65Xi04_0_0PkSha256Hex": mldsa_xi04_pk_sha256.hex(),
             "mldsa65Xi04_0_0KeyHashHex": mldsa_xi04_key_hash.hex(),
-            "mldsa65Xi04_0_0TrackAAddress": mldsa_xi04_track_a_addr,
+            "mldsa65Xi04_0_0ProxyAddress": ml_address,
             "watchOnlyP256PublicKeyHex": watch_only_pk01.hex(),
             "watchOnlyP256KeyHashHex": watch_only_kh01.hex(),
-            "watchOnlyP256TrackAAddress": watch_only_addr01,
-        },
-        "dmsg": {
-            "appId": dmsg_app,
-            "message": dmsg_msg,
-            "preimageBytes": 107,
-            "testMagic168496141Scheme04DigestHex": dig_t04.hex(),
-            "testMagic168496141Scheme01DigestHex": dig_t01.hex(),
-            "mainnet860833102Scheme04DigestHex": dig_m04.hex(),
+            "watchOnlyP256ProxyAddress": watch_only_addr01,
         },
         "hardwareSigner": {
             "frameMagicAscii": "SA",

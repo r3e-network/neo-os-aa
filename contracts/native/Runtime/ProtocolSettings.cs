@@ -103,8 +103,6 @@ namespace Neo
         /// </summary>
         public ulong TemporaryStorageMaxTTL { get; init; }
 
-        public uint? PostQuantumWitnessHeight { get; init; }
-
         public bool SmartAccountEnabled { get; init; } = true;
 
         public uint? SmartAccountActivationHeight { get; init; }
@@ -243,9 +241,6 @@ namespace Neo
                 MaxValidUntilBlockIncrement = section.GetValue("MaxValidUntilBlockIncrement", Default.MaxValidUntilBlockIncrement),
                 TemporaryStorageMaxTTL = section.GetValue("TemporaryStorageMaxTTL", Default.TemporaryStorageMaxTTL),
                 InitialGasDistribution = section.GetValue("InitialGasDistribution", Default.InitialGasDistribution),
-                PostQuantumWitnessHeight = section.GetSection("PostQuantumWitnessHeight") is { } pqSec && pqSec.Exists()
-                    ? uint.Parse(pqSec.Value ?? throw new FormatException("PostQuantumWitnessHeight must be a UInt32 scalar."), System.Globalization.CultureInfo.InvariantCulture)
-                    : null,
                 SmartAccountEnabled = section.GetValue("SmartAccountEnabled", Default.SmartAccountEnabled),
                 SmartAccountActivationHeight = section.GetSection("SmartAccountActivationHeight") is { } saSec && saSec.Exists()
                     ? uint.Parse(saSec.Value ?? throw new FormatException("SmartAccountActivationHeight must be a UInt32 scalar."), System.Globalization.CultureInfo.InvariantCulture)
@@ -327,11 +322,6 @@ namespace Neo
                     throw new ArgumentException($"Invalid hardfork configuration: {sortedHardforks[i]} is configured to activate at block {settings.Hardforks[sortedHardforks[i]]}, which is greater than {sortedHardforks[i + 1]} at block {settings.Hardforks[sortedHardforks[i + 1]]}. Earlier hardforks must activate at lower block numbers than later hardforks.");
                 }
             }
-            if (settings.PostQuantumWitnessHeight is { } witnessHeight)
-            {
-                if (!settings.Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight) || witnessHeight < pqHeight)
-                    throw new ArgumentException("PostQuantumWitnessHeight must be >= HF_PostQuantum (Layer-0) activation height.");
-            }
             if (!settings.SmartAccountEnabled && settings.SmartAccountActivationHeight is not null)
             {
                 throw new ArgumentException("SmartAccountActivationHeight cannot be configured when SmartAccountEnabled is false.");
@@ -343,14 +333,7 @@ namespace Neo
             }
         }
 
-        /// <summary>Checks whether Track A native unified post-quantum witnesses are enabled at <paramref name="index"/>.</summary>
-        public bool IsPostQuantumWitnessEnabled(uint index) =>
-            PostQuantumWitnessHeight is { } wHeight
-            && Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight)
-            && wHeight >= pqHeight
-            && index >= wHeight;
-
-        /// <summary>Resolves the effective activation height for Track B <see cref="Native.SmartAccount"/> when enabled.</summary>
+        /// <summary>Resolves the effective activation height for <see cref="Native.SmartAccount"/> when enabled.</summary>
         public bool TryGetSmartAccountActivationHeight(out uint height)
         {
             if (SmartAccountEnabled && Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight))
@@ -362,7 +345,7 @@ namespace Neo
             return false;
         }
 
-        /// <summary>Checks whether Track B <see cref="Native.SmartAccount"/> is active at <paramref name="index"/>.</summary>
+        /// <summary>Checks whether <see cref="Native.SmartAccount"/> is active at <paramref name="index"/>.</summary>
         public bool IsSmartAccountEnabled(uint index) =>
             TryGetSmartAccountActivationHeight(out uint saHeight) && index >= saHeight;
 

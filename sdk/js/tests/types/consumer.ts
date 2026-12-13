@@ -8,9 +8,6 @@ import sdk, {
   proxyAddress,
   thresholdGenesisHash,
   thresholdGenesisAccountId,
-  nativeUnifiedScript,
-  nativeUnifiedAddress,
-  nativeDigest,
   txDigest,
   rotateDigest,
   proposeThresholdDigest,
@@ -47,7 +44,7 @@ async function inspectAndSign(rpc: RpcTransport, accountId: Uint8Array, custodyP
   const chain = await discoverAccount(rpc, {
     networkMagic: 860833102,
     genesisHash: '0x' + '11'.repeat(32),
-  });
+  }, { batchAccountReads: true });
   const account: AccountState = await chain.getAccount(accountId);
   const { pqStatus } = await chain.getAccountWithPqStatus(accountId);
   const keyHash = sdk.keyHash(4, custodyPk);
@@ -70,9 +67,6 @@ const mlDsa: SchemeId = 4;
 const slhDsa: SchemeId = 7;
 const futureScheme: SchemeId = 18;
 const commitment = new Uint8Array(32).fill(0x11);
-const nativeScript = nativeUnifiedScript(commitment);
-const nativeAddr = nativeUnifiedAddress(commitment, true);
-const nativeDig = nativeDigest(860833102, new Uint8Array(32), mlDsa);
 
 // @ts-expect-error Scheme 'bad' is invalid.
 const invalidSchemeType: SchemeId = 'bad';
@@ -96,9 +90,6 @@ void buildBootstrapProof;
 void buildThresholdProof;
 void checkPqQuorumCompleteness;
 void slhDsa;
-void nativeScript;
-void nativeAddr;
-void nativeDig;
 void thresholdGenesisHash;
 void thresholdGenesisAccountId;
 void buildThresholdBootstrapProof;

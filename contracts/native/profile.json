@@ -10,11 +10,11 @@
   "protocolParameters": "protocol/profile.json",
   "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
   "normativeParameters": "protocol/profile.json",
-  "description": "SmartAccount Witness-First protocol: Neo N3 Layer-0 PQ scheme registry (HF_PostQuantum), independent native unified post-quantum witness (Track A with unified keyHash commitment), native proxy account abstraction with direct 0x04 threshold genesis, compact bitmask M-of-N key threshold, separated 4-timelock height delays/windows, dual-mode scoped delegation & PolicyGuard (+ maxFeePerTx + revokeAllSessions), native non-reentrant social recovery, and verifyMessage (Track B), JS SDK, and read-only explorer.",
+  "description": "SmartAccount Witness-First protocol: Neo N3 Layer-0 PQ scheme registry (HF_PostQuantum), single 60-byte SmartAccount proxy account abstraction with direct 0x04 threshold genesis, compact bitmask M-of-N key threshold, separated 4-timelock height delays/windows, dual-mode scoped delegation & PolicyGuard (+ maxFeePerTx + revokeAllSessions), native non-reentrant social recovery, and verifyMessage, JS SDK, and read-only explorer.",
   "targetGeneration": {
     "hardfork": "HF_PostQuantum",
     "preferredPqcSchemeId": 4,
-    "postQuantum": "Track A (System.Crypto.CheckSigGeneric) and Track B (SmartAccount) share active schemes 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65); schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) start Reserved and require a coordinated hardfork plus 4-part cryptographic review."
+    "postQuantum": "SmartAccount supports active schemes 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65); schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) start Reserved and require a coordinated hardfork plus 4-part cryptographic review."
   },
   "canonicalSourceRoots": [
     "protocol",
@@ -77,12 +77,12 @@
     {
       "id": "PUBLIC-HARDFORK-ACTIVATION",
       "owner": "external",
-      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, Track A PostQuantumWitnessHeight >= HF_PostQuantum, and Track B SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
+      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, and SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
     },
     {
       "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
       "owner": "external",
-      "evidence": "Independent public-network RPC readback verifying getcontractstate manifest abiVersion=1, profileParameterDigest, and getProtocolInfo() 10-element tuple against reviewed node binaries."
+      "evidence": "Independent public-network RPC readback verifying getcontractstate manifest abiVersion=1, profileParameterDigest, and getProtocolInfo() 9-element tuple [1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits] against reviewed node binaries."
     },
     {
       "id": "FORMAL-NEOVM-COMPILER-REFINEMENT",
@@ -92,7 +92,7 @@
     {
       "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
       "owner": "repo",
-      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering CheckSigGeneric, SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
+      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
     },
     {
       "id": "MULTI-VALIDATOR-TESTNET-DRILLS",
@@ -102,7 +102,7 @@
     {
       "id": "HARDWARE-WALLET-PQ-SIGNING",
       "owner": "external",
-      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over Dnative/DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
+      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
     },
     {
       "id": "POST-QUANTUM-SCHEME-ACTIVATION-BACKLOG",

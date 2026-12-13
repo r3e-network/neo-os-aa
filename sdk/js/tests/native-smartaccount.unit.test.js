@@ -130,11 +130,56 @@ const manifestFixture = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests/fi
 const hex = (buf) => Buffer.from(buf).toString('hex');
 const fromHex = (s) => Uint8Array.from(Buffer.from(s, 'hex'));
 
+test('threshold exit commits the same explicit custody key in a transaction and on a hardware signer', () => {
+  const accountId = fromHex(vectors.fixtures.sampleAccountIdWireHex);
+  const networkMagic = vectors.fixtures.networkMagicMainnet;
+  const target = sdk.keyHash(4, new Uint8Array(1952).fill(0x42));
+  const request = {
+    domain: 'DsaAdmin', schemeId: 4, networkMagic, accountId, epoch: 2n, rosterGen: 1n,
+    actionTag: sdk.ACTION_PROPOSE_THRESHOLD, expiryBlock: 0x01020304, thresholdM: 0, members: [target],
+  };
+  const expectedPayload = sha256(Uint8Array.of(4, 3, 2, 1, 0, 1, ...target));
+  assert.deepEqual(sdk.proposeThresholdPayloadHash(request.expiryBlock, 0, [target]), expectedPayload);
+  const packet = sdk.buildClearSigningPacket(request);
+  assert.deepEqual(packet.preimage.slice(-32), expectedPayload);
+  assert.equal(packet.displayFields.actionName, 'ProposeThreshold');
+  assert.equal(packet.displayFields.targetCustodyKeyHash, hex(target));
+  assert.deepEqual(packet.displayFields.members, [hex(target)]);
+  assert.deepEqual(packet.signingDigest,
+    sdk.proposeThresholdDigest(networkMagic, accountId, 2n, 1n, request.expiryBlock, 0, [target]));
+  assert.deepEqual(sdk.proposeThresholdScript(accountId, request.expiryBlock, 0, [target]),
+    sdk.contractCallScript(sdk.CORE_HASH, 'proposeThreshold', [accountId, request.expiryBlock, 0, [target], new Uint8Array()]));
+  const alternate = sdk.keyHash(4, new Uint8Array(1952).fill(0x43));
+  assert.notDeepEqual(sdk.proposeThresholdPayloadHash(request.expiryBlock, 0, [alternate]), expectedPayload);
+  const normal = sdk.buildClearSigningPacket({ ...request, thresholdM: 1 });
+  assert.equal(Object.hasOwn(normal.displayFields, 'targetCustodyKeyHash'), false);
+  assert.notDeepEqual(normal.signingDigest, packet.signingDigest);
+});
+
+test('threshold exit rejects implicit targets without changing genesis or guardian clearing', () => {
+  const accountId = fromHex(vectors.fixtures.sampleAccountIdWireHex);
+  const target = sdk.keyHash(4, new Uint8Array(1952).fill(0x44));
+  for (const members of [[], [target, target], [target.subarray(1)], null]) {
+    assert.throws(() => sdk.proposeThresholdPayloadHash(500, 0, members));
+    assert.throws(() => sdk.proposeThresholdScript(accountId, 500, 0, members));
+    assert.throws(() => sdk.buildClearSigningPacket({
+      domain: 'DsaAdmin', schemeId: 4, networkMagic: 123, accountId, epoch: 2n, rosterGen: 1n,
+      actionTag: sdk.ACTION_PROPOSE_THRESHOLD, expiryBlock: 500, thresholdM: 0, members,
+    }));
+  }
+  assert.throws(() => sdk.thresholdGenesisHash(0, [target]));
+  assert.throws(() => sdk.thresholdGenesisAccountId(0, []));
+  assert.equal(sdk.checkRosterExpressibility(0, []).expressible, true);
+  assert.throws(() => sdk.setGuardiansScript(accountId, 500, 0, [target]));
+  assert.throws(() => sdk.setGuardiansPayloadHash(500, 1n, 0, [target]));
+  assert.deepEqual(sdk.setGuardiansScript(accountId, 500, 0, []),
+    sdk.contractCallScript(sdk.CORE_HASH, 'setGuardians', [accountId, 500, 0, [], new Uint8Array()]));
+});
+
 test('normative golden vectors match sdk/js byte-for-byte', () => {
   assert.equal(sdk.CORE_HASH, vectors.core.displayHex);
   assert.equal(sdk.PROFILE_DIGEST, vectors.profileDigest);
   assert.deepEqual(sdk.fromDisplayHash160(sdk.CORE_HASH), fromHex(vectors.core.wireHex));
-  assert.equal(sdk.CHECKSIG_GENERIC_INTEROP, vectors.interop4.CheckSigGeneric);
   assert.equal(sdk.CONTRACT_CALL_INTEROP, vectors.interop4.ContractCall);
 
   const samplePk04 = Uint8Array.from([
@@ -148,26 +193,16 @@ test('normative golden vectors match sdk/js byte-for-byte', () => {
   const accountId = sdk.accountIdFromKeyHash(keyHash04);
   assert.equal(hex(accountId), vectors.fixtures.sampleAccountIdWireHex);
 
-  const commitment = sdk.computeCommitment(4, samplePk04);
-  assert.equal(hex(commitment), vectors.fixtures.nativeUnifiedCommitmentCHex);
-
-  const nativeScript = sdk.nativeUnifiedScript(commitment);
-  assert.equal(nativeScript.length, vectors.fixtures.nativeUnifiedVerifScriptBytes);
-  assert.equal(hex(nativeScript), vectors.fixtures.nativeUnifiedVerifScriptHex);
-  assert.equal(hex(sdk.nativeUnifiedAddress(4, samplePk04)), vectors.fixtures.nativeUnifiedAddressWireHex);
 
   const proxy = sdk.proxyScript(accountId);
   assert.equal(proxy.length, vectors.fixtures.smartAccountProxyScriptBytes);
   assert.equal(hex(proxy), vectors.fixtures.smartAccountProxyScriptHex);
   assert.equal(hex(sdk.proxyAddress(accountId)), vectors.fixtures.smartAccountProxyAddressWireHex);
-  assert.equal(sdk.toNeoAddress(sdk.nativeUnifiedAddress(4, samplePk04)), vectors.fixtures.nativeUnifiedAddressBase58);
   assert.equal(sdk.toNeoAddress(sdk.proxyAddress(accountId)), vectors.fixtures.smartAccountProxyAddressBase58);
-  assert.deepEqual(sdk.fromNeoAddress(vectors.fixtures.nativeUnifiedAddressBase58), sdk.nativeUnifiedAddress(4, samplePk04));
   assert.deepEqual(sdk.fromNeoAddress(vectors.fixtures.smartAccountProxyAddressBase58), sdk.proxyAddress(accountId));
 
   const magic = vectors.fixtures.networkMagicMainnet;
   const txHash = fromHex(vectors.fixtures.txHashWireHex);
-  assert.equal(hex(sdk.nativeDigest(magic, txHash, 4)), vectors.signingDomains.Dnative.digestHex);
   assert.equal(hex(sdk.txDigest(magic, accountId, 1n, 0n, txHash)), vectors.signingDomains.DsaTx.digestHex);
 
   const newKeyHash07 = sdk.keyHash(7, new Uint8Array(32).fill(0x77));
@@ -184,6 +219,18 @@ test('normative golden vectors match sdk/js byte-for-byte', () => {
   assert.equal(hex(proposePayload), vectors.signingDomains.DsaAdminProposeThreshold.payloadHashHex);
   const rid = sdk.proposeThresholdDigest(magic, accountId, 1n, 0n, 1_234_567, 2, members);
   assert.equal(hex(rid), vectors.signingDomains.DsaAdminProposeThreshold.ridHex);
+
+  const exit = vectors.signingDomains.DsaAdminReturnToSingle;
+  const target = [fromHex(exit.targetKeyHashHex)];
+  assert.equal(hex(sdk.proposeThresholdPayloadHash(1_234_567, 0, target)), exit.payloadHashHex);
+  assert.equal(hex(sdk.proposeThresholdDigest(magic, accountId, 2n, 1n, 1_234_567, 0, target)), exit.ridHex);
+  const exitPacket = sdk.buildClearSigningPacket({
+    domain: 'DsaAdmin', schemeId: 4, networkMagic: magic, accountId, epoch: 2n, rosterGen: 1n,
+    actionTag: sdk.ACTION_PROPOSE_THRESHOLD, expiryBlock: 1_234_567, thresholdM: 0, members: target,
+  });
+  assert.equal(exitPacket.preimageBytes, exit.preimageBytes);
+  assert.equal(hex(exitPacket.signingDigest), exit.ridHex);
+  assert.equal(exitPacket.displayFields.targetCustodyKeyHash, exit.targetKeyHashHex);
 
   const cancelDigest = sdk.cancelThresholdDigest(magic, accountId, 2n, 1n, rid);
   assert.equal(hex(cancelDigest), vectors.signingDomains.DsaAdminCancelThreshold.digestHex);
@@ -279,7 +326,6 @@ test('single-key sizing matches independent Neon witness serialization and actua
     const { keyBytes, signatureBytes } = sdk.schemeProfile(id, options?.schemes);
     const key = new Uint8Array(keyBytes).fill(1);
     const signature = new Uint8Array(signatureBytes).fill(2);
-    const generic = sdk.nativeUnifiedScript(new Uint8Array(32));
     const proxy = sdk.proxyScript(new Uint8Array(20).fill(1));
     const measured = sdk.measureSingleKeyWitnesses(id, options);
     function actual(invocation, verification) {
@@ -290,7 +336,6 @@ test('single-key sizing matches independent Neon witness serialization and actua
       return { invocationBytes: invocation.length, verificationBytes: verification.length,
         witnessBytes: witness.serialize().length / 2 };
     }
-    assert.deepEqual(measured.native, actual(sdk.nativeUnifiedInvocation(id, key, signature, options), generic));
     assert.deepEqual(measured.opening, actual(sdk.smartAccountInvocation(sdk.buildBootstrapProof(id, key, signature, options)), proxy));
     assert.deepEqual(measured.payment, actual(sdk.smartAccountInvocation(sdk.buildSingleProof(signature, id, options)), proxy));
     assert.equal(BigInt(measured.registrationBytes), sdk.estimateRegisterKeyFee(id, 1n, options));
@@ -307,7 +352,6 @@ test('single-key sizing matches independent Neon witness serialization and actua
 
 test('sizing distinguishes unsupported descriptors from an over-limit path', () => {
   assert.deepEqual(sdk.measureSingleKeyWitnesses(4), {
-    native: { invocationBytes: 5268, verificationBytes: 39, witnessBytes: 5311 },
     opening: { invocationBytes: 5266, verificationBytes: 60, witnessBytes: 5330 },
     payment: { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 },
     registrationBytes: 1990,
@@ -317,8 +361,6 @@ test('sizing distinguishes unsupported descriptors from an over-limit path', () 
     { id: 8, name: 'boundary', keyBytes: 1, signatureBytes },
   ]) });
   const max = sdk.WITNESS_INVOCATION_MAX_BYTES;
-  assert.equal(size(max - 9).native.invocationBytes, max);
-  assert.equal(size(max - 8).native, null);
   assert.equal(size(max - 8).opening.invocationBytes, max);
   assert.equal(size(max - 7).opening, null);
   assert.equal(size(max - 6).payment.invocationBytes, max);
@@ -337,14 +379,14 @@ test('scheme sizes and witness ceilings match profile.json metrics', () => {
     }
     const pk = new Uint8Array(row.keyBytes).fill(1);
     const sig = new Uint8Array(row.signatureBytes).fill(2);
-    assert.equal(sdk.nativeUnifiedInvocation(row.id, pk, sig).length, row.nativeUnifiedInvocationBytes);
+    assert.equal(sdk.smartAccountInvocation(sdk.buildBootstrapProof(row.id, pk, sig)).length, row.smartAccountOpeningInvocationBytes);
     const singleBlob = sdk.buildSingleProof(sig, row.id);
     assert.equal(singleBlob.length, row.smartAccountSingleProofBytes);
     assert.equal(sdk.smartAccountInvocation(singleBlob).length, row.smartAccountSingleInvocationBytes);
   }
 });
 
-test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatures round-trip across Track A & B', () => {
+test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatures round-trip across B', () => {
   const magic = 860833102;
   const txHash = new Uint8Array(32).fill(0x5a);
   const adapters = {
@@ -364,24 +406,21 @@ test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatu
   const slhKh = sdk.keyHash(7, slh.publicKey);
   const accountId = sdk.accountIdFromKeyHash(mlKh);
 
-  // Track A Native Unified Witnesses
   for (const [id, pk, signFn] of [
     [1, p256Pk, (d) => p256.sign(d, p256Sk, { prehash: false })],
     [2, k1Pk, (d) => secp256k1.sign(d, k1Sk, { prehash: false })],
     [4, ml.publicKey, (d) => ml_dsa65.sign(d, ml.secretKey)],
     [7, slh.publicKey, (d) => slh_dsa_sha2_128s.sign(d, slh.secretKey)],
   ]) {
-    const dNat = sdk.nativeDigest(magic, txHash, id);
+    const dNat = sdk.txDigest(magic, accountId, 2n, 1n, txHash);
     const sig = signFn(dNat);
     assert.equal(sdk.verifySignature(id, dNat, sig, pk, adapters), true);
     const wrong = dNat.slice();
     wrong[0] ^= 0xff;
     assert.equal(sdk.verifySignature(id, wrong, sig, pk, adapters), false);
-    const inv = sdk.nativeUnifiedInvocation(id, pk, sig);
-    assert.ok(inv.length <= sdk.WITNESS_INVOCATION_MAX_BYTES);
   }
 
-  // Track B Heterogeneous 2-of-3 Bitmask Threshold Proof (ECDSA + ML-DSA-65)
+  // Heterogeneous 2-of-3 Bitmask Threshold Proof (ECDSA + ML-DSA-65)
   const dTx = sdk.txDigest(magic, accountId, 2n, 1n, txHash);
   const sigMl = ml_dsa65.sign(dTx, ml.secretKey);
   const sigP256 = p256.sign(dTx, p256Sk, { prehash: false });
@@ -402,7 +441,7 @@ test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatu
     assert.equal(sdk.verifySignature(entry.schemeId, dTx, entry.signature, pk, adapters), true);
   }
 
-  // Track B 10-of-10 ML-DSA-65 bitmask proof fits well inside 67,072 B witness limit (33,096 B)
+  // 10-of-10 ML-DSA-65 bitmask proof fits well inside 67,072 B witness limit (33,096 B)
   const tenEntries = Array.from({ length: 10 }, (_, idx) => {
     const kh = new Uint8Array(32).fill(0);
     kh[0] = idx + 1;
@@ -412,7 +451,7 @@ test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatu
   const tenInv = sdk.smartAccountInvocation(sdk.buildThresholdProof(tenEntries, tenRoster));
   assert.equal(tenInv.length, 33096);
 
-  // Track B Scoped Session Proof (0x03 || sessionKeyHash || rawSig) round-trip + DsaMsg verifyMessage digest
+  // Scoped Session Proof (0x03 || sessionKeyHash || rawSig) round-trip + DsaMsg verifyMessage digest
   const sessBlob = sdk.buildSessionProof(mlKh, sigMl, 4);
   const sessParsed = sdk.parseSessionProof(sessBlob, 3309);
   assert.deepEqual(sessParsed.sessionKeyHash, mlKh);
@@ -437,7 +476,7 @@ test('assertManifest accepts the compiled native SmartAccount manifest and rejec
   assert.throws(() => sdk.assertManifest(badDigest), /wrong manifest identity/);
 });
 
-test('discoverAccount verifies network identity, 10-element getProtocolInfo, 10-element getAccount, getKey SHA-256, and PQ status', async () => {
+test('discoverAccount verifies network identity, 9-element getProtocolInfo, 10-element getAccount, getKey SHA-256, and PQ status', async () => {
   const networkMagic = 860833102;
   const genesisHash = '0x' + 'aa'.repeat(32);
   const ml = ml_dsa65.keygen(new Uint8Array(32).fill(0x71));
@@ -470,7 +509,6 @@ test('discoverAccount verifies network identity, 10-element getProtocolInfo, 10-
             B(Buffer.from(genesisHash.slice(2), 'hex').reverse()),
             B(sdk.fromDisplayHash160(sdk.CORE_HASH)),
             B(fromHex(sdk.PROFILE_DIGEST)),
-            I(10),
             I(10),
             A(...profile.scheme.map((s) => A(I(s.id), I(s.launchStatus === 'Active' ? 1 : 0)))),
             I(100000),
@@ -602,7 +640,7 @@ test('discoverAccount verifies network identity, 10-element getProtocolInfo, 10-
     await assert.rejects(confirm(receipt, changed), /custody|opening/);
   }
   await assert.rejects(confirm(receipt, opened, nil), /registered|opening/);
-  const recipient = sdk.nativeUnifiedAddress(4, ml.publicKey);
+  const recipient = sdk.proxyAddress(new Uint8Array(20).fill(2));
   const gasTransfer = {
     contract: '0x' + require('@cityofzion/neon-js').CONST.NATIVE_CONTRACT_HASH.GasToken, eventname: 'Transfer',
     state: A(B(proxy), B(recipient), I(100)),
@@ -634,25 +672,17 @@ test('discoverAccount verifies network identity, 10-element getProtocolInfo, 10-
   }
   await assert.rejects(confirm(logWith({ vmstate: 'FAULT' }), opened, undefined, later), /application/i);
 
-  assert.equal(chain.pqWitnessHeight, 10);
-  // Track A and Track B are independently scheduled above HF_PostQuantum.
-  const scheduled = (activation, witness) => async (method, params) => {
+  const scheduled = activation => async (method, params) => {
     const result = await rpc(method, params);
     if (params[1] === 'getProtocolInfo') {
       result.stack[0].value[5] = I(activation);
-      result.stack[0].value[6] = witness === null ? nil : I(witness);
     }
     return result;
   };
   const trustSchedule = { networkMagic, genesisHash, activationHeight: 100 };
-  for (const witness of [0, 50, 100, 150, null]) {
-    const independent = await sdk.discoverAccount(scheduled(100, witness), trustSchedule);
-    assert.equal(independent.pqWitnessHeight, witness);
-    assert.equal(independent.activationHeight, 100);
-  }
-  await assert.rejects(sdk.discoverAccount(scheduled(-1, 50), trustSchedule), /SmartAccount.*disabled/i);
-  await assert.rejects(sdk.discoverAccount(scheduled(100, -1), trustSchedule), /pqWitnessHeight/);
-  await assert.rejects(sdk.discoverAccount(scheduled(99, 50), trustSchedule), /trusted activationHeight/);
+  assert.equal((await sdk.discoverAccount(scheduled(100), trustSchedule)).activationHeight, 100);
+  await assert.rejects(sdk.discoverAccount(scheduled(-1), trustSchedule), /SmartAccount.*disabled/i);
+  await assert.rejects(sdk.discoverAccount(scheduled(99), trustSchedule), /trusted activationHeight/);
   assert.equal(chain.storagePrice, 100000n);
   assert.equal(chain.schemeStatuses[4], 1);
   assert.equal(chain.schemeStatuses[7], 0);
@@ -735,17 +765,7 @@ test('REQ-SA-GATE-001 Drill 3: spare-device seed re-derives ML-DSA-65 custody ke
   assert.equal(sdk.verifySignature(4, dTxEpoch2, ml_dsa65.sign(dTxEpoch1, deviceBMl.secretKey), deviceBMl.publicKey, adapters), false);
 });
 
-test('nativeMessageDigest matches KATs and checkRosterExpressibility enforces exact NeoVM proxy gas ceilings', () => {
-  const msg = 'Sign in to Example: nonce=8f3a2b, expires=2026-12-11T12:00:00Z';
-  assert.equal(hex(sdk.nativeMessageDigest(168496141, 4, 'wallet.example.org', msg)), 'ae80040defee06041b260051e7942f888096b85bc3e20daf9b578ec93ce8b34d');
-  assert.equal(hex(sdk.nativeMessageDigest(168496141, 1, 'wallet.example.org', msg)), 'f071f737f38baf0affe2a4347d1028987188ec9c7e825bf15563b80ff98a76a9');
-  assert.equal(hex(sdk.nativeMessageDigest(860833102, 4, 'wallet.example.org', msg)), '7608bf95fe2bb0a694e89fccbd57a258e164ba2803ce26abd5d3c28b49ed73bd');
-  assert.throws(() => sdk.nativeMessageDigest(860833102, 4, '', msg), /1\.\.256/);
-
-  // Exact NeoVM FeeConsumed parity on Track A unified witness & Track B 1x ML-DSA-65 single witness
-  assert.equal(sdk.estimateUnifiedWitnessFee(32768n, 300000n), 983258n);
-  assert.equal(sdk.estimateUnifiedWitnessFee(262144n, 300000n), 7864538n);
-  assert.equal(sdk.estimateUnifiedWitnessFee(524288n, 300000n), 15728858n);
+test('checkRosterExpressibility enforces exact proxy gas ceilings', () => {
   assert.equal(sdk.estimateProxyWitnessFee(262144n, 300000n), 9830922n);
 
   // Roster expressibility at default F=300,000 vs elevated F=354,000
@@ -814,8 +834,9 @@ test('nep-pq-keystore TC-1/TC-2/TC-3 KATs and low-S / security guards enforce fa
   assert.equal(hex(mlFromXi.publicKey.subarray(0, 32)), '55a7128b697017918bdfc2430d8e5e292138abf0ea62c75f58938cafee5ae3d5');
   assert.equal(hex(sha256(mlFromXi.publicKey)), '5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61');
   assert.equal(hex(sdk.computeCommitment(4, mlFromXi.publicKey)), '67b8303b3b2d6d36a3a7a7d3ab39c4e35e575b1432d841a4990fb9f84f773fc7');
-  const addr04 = sdk.toNeoAddress(sdk.nativeUnifiedAddress(4, mlFromXi.publicKey));
-  assert.equal(addr04, 'NYu4LAN2eQexnjDUbVqMYLizhdqJjLhNt6');
+  const kh04 = sdk.keyHash(4, mlFromXi.publicKey);
+  const addr04 = sdk.toNeoAddress(sdk.proxyAddress(sdk.accountIdFromKeyHash(kh04)));
+  assert.equal(addr04, vectors.layer2Vectors.pqSeedV1.mldsa65Xi04_0_0ProxyAddress);
 
   const slhSeed48 = sdk.expandSlhDsa128sSeed(xi07);
   const slhFromXi = slh_dsa_sha2_128s.keygen(slhSeed48);
@@ -825,7 +846,6 @@ test('nep-pq-keystore TC-1/TC-2/TC-3 KATs and low-S / security guards enforce fa
   const password = 'correct horse battery staple';
   const salt16 = Uint8Array.from({ length: 16 }, (_, i) => i);
   const nonce12 = Uint8Array.from({ length: 12 }, (_, i) => i);
-  const kh04 = sdk.keyHash(4, mlFromXi.publicKey);
   const seedKs = await sdk.encryptPqKeystore({
     schemeId: 4,
     mode: 'seed',
@@ -835,7 +855,7 @@ test('nep-pq-keystore TC-1/TC-2/TC-3 KATs and low-S / security guards enforce fa
     nonce12,
     params: sdk.ARGON2ID_PROFILES.minimum,
     addressHint: addr04,
-    meta: { publicKey: hex(mlFromXi.publicKey), keyHash: hex(kh04), label: 'ML-DSA-65 Track A' },
+    meta: { publicKey: hex(mlFromXi.publicKey), keyHash: hex(kh04), accountId: sdk.toDisplayHash160(sdk.accountIdFromKeyHash(kh04)), label: 'ML-DSA-65' },
   });
   assert.equal(
     sdk.validateNep6PqAccountEntry({
@@ -852,7 +872,7 @@ test('nep-pq-keystore TC-1/TC-2/TC-3 KATs and low-S / security guards enforce fa
   const decSeed = await sdk.decryptPqKeystore(seedKs, password);
   assert.deepEqual(decSeed.secretBytes, xi04);
 
-  // Track B SmartAccount keystore binding + sk / ref mode
+  // SmartAccount keystore binding + sk / ref mode
   const saAccId = sdk.accountIdFromKeyHash(kh04);
   const saAddr = sdk.toNeoAddress(sdk.proxyAddress(saAccId));
   const skKs = await sdk.encryptPqKeystore({
@@ -880,8 +900,8 @@ test('nep-pq-keystore TC-1/TC-2/TC-3 KATs and low-S / security guards enforce fa
   const p256G = '036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296';
   const woKs = sdk.createWatchOnlyPqKeystore({
     schemeId: 1,
-    addressHint: 'NQ47j3VVpUSUfXCL8c42RfKFQMCo7uUBgH',
-    meta: { publicKey: p256G, label: 'watch-only' },
+    addressHint: vectors.layer2Vectors.pqSeedV1.watchOnlyP256ProxyAddress,
+    meta: { publicKey: p256G, keyHash: hex(sdk.keyHash(1, fromHex(p256G))), accountId: sdk.toDisplayHash160(sdk.accountIdFromKeyHash(sdk.keyHash(1, fromHex(p256G)))), label: 'watch-only' },
   });
   assert.equal((await sdk.decryptPqKeystore(woKs)).mode, 'watch-only');
 
@@ -1126,9 +1146,8 @@ test('nep-pq-hardware-signer TC-1/TC-2/TC-3: capability rules, ML-DSA-65 firmwar
   assert.equal(validCap.downgradedToClassic, false);
   assert.deepEqual(validCap.effectiveSchemes, [1, 2, 4]);
 
-  // Dispatching 04 Track A (5,268 <= 6,144; P(sig) = 3,312 <= 4,096) & Track B single (3,313 <= 6,144) permitted
-  assert.equal(sdk.assertHardwareSigningPreflight(midTierCap, { schemeId: 4, track: 'A' }, { schemeStatuses: { 4: 1 } }).valid, true);
-  assert.equal(sdk.assertHardwareSigningPreflight(midTierCap, { schemeId: 4, track: 'B' }, { schemeStatuses: { 4: 1 } }).valid, true);
+  assert.equal(sdk.assertHardwareSigningPreflight(midTierCap, { schemeId: 4, intent: 'bootstrap' }, { schemeStatuses: { 4: 1 } }).valid, true);
+  assert.equal(sdk.assertHardwareSigningPreflight(midTierCap, { schemeId: 4, intent: 'spend' }, { schemeStatuses: { 4: 1 } }).valid, true);
 
   // Refused pre-flight: full 10-of-10 single-device witness (33,096 > 6,144), reserved live-chain status (0), or unauthenticated PQ session
   assert.throws(
@@ -1242,10 +1261,6 @@ test('nep-pq-hardware-signer TC-1/TC-2/TC-3: capability rules, ML-DSA-65 firmwar
 
   const txHash = fromHex(vectors.fixtures.txHashWireHex);
   assert.equal(
-    hex(sdk.buildClearSigningPacket({ domain: 'Dnative', schemeId: 4, networkMagic: magic, rawTxHash: txHash, scriptParsed: false }).signingDigest),
-    vectors.signingDomains.Dnative.digestHex,
-  );
-  assert.equal(
     hex(sdk.buildClearSigningPacket({ domain: 'DsaTx', schemeId: 4, networkMagic: magic, accountId, epoch: 1n, rosterGen: 0n, rawTxHash: txHash }).signingDigest),
     vectors.signingDomains.DsaTx.digestHex,
   );
@@ -1263,35 +1278,39 @@ test('nep-pq-hardware-signer TC-1/TC-2/TC-3: capability rules, ML-DSA-65 firmwar
     }).signingDigest),
     vectors.signingDomains.DsaGuardianInitiateRecovery.ridHex,
   );
-  assert.equal(
-    hex(sdk.buildClearSigningPacket({
-      domain: 'DsaMsg',
-      schemeId: 4,
-      networkMagic: magic,
-      accountId,
-      epoch: 1n,
-      rosterGen: 0n,
-      appDomain: vectors.signingDomains.DsaMsg.appDomain,
-      payloadHash: txHash,
-    }).signingDigest),
-    vectors.signingDomains.DsaMsg.digestHex,
-  );
-  assert.equal(
-    hex(sdk.buildClearSigningPacket({
-      domain: 'Dmsg',
-      schemeId: 4,
-      networkMagic: 168496141,
-      appId: 'wallet.example.org',
-      message: 'Sign in to Example: nonce=8f3a2b, expires=2026-12-11T12:00:00Z',
-    }).signingDigest),
-    'ae80040defee06041b260051e7942f888096b85bc3e20daf9b578ec93ce8b34d',
-  );
+  const clearMessage = (appDomain) => sdk.buildClearSigningPacket({
+    domain: 'DsaMsg', schemeId: 4, networkMagic: magic, accountId,
+    epoch: 1n, rosterGen: 0n, appDomain, payloadHash: txHash,
+  });
+  const messageVector = vectors.signingDomains.DsaMsg;
+  assert.equal(hex(clearMessage(messageVector.appDomain).signingDigest), messageVector.digestHex);
+  const utf8 = new TextEncoder();
+  const maxDomain = '\u{20000}'.repeat(64);
+  for (const text of ['neo.\u{20000}', 'neo.\u{1f40b}', maxDomain]) {
+    const encoded = utf8.encode(text);
+    const expected = sdk.messageDigest(magic, accountId, 1n, 0n, encoded, txHash);
+    for (const input of [text, encoded]) {
+      const packet = clearMessage(input);
+      assert.equal(packet.displayFields.appDomain, text);
+      assert.deepEqual(packet.signingDigest, expected);
+    }
+  }
+  assert.throws(() => clearMessage(maxDomain + 'a'), /1\.\.256 bytes/);
+  for (const text of ['neo.\ud800', 'neo.\udc00']) {
+    assert.throws(() => clearMessage(text), /lone UTF-16 surrogates/);
+  }
+  assert.throws(() => clearMessage(Uint8Array.of(0xed, 0xa0, 0x80)), TypeError);
+  for (const text of ['neo.\n', 'neo.\u0085', 'neo.\u202e', 'neo.\u2067']) {
+    for (const input of [text, utf8.encode(text)]) {
+      assert.throws(() => clearMessage(input), /forbidden control or bidirectional override/);
+    }
+  }
 
   // Exact NEP §3.1 chunk counts across HID (48 B), APDU (239 B), BLE (228 B), QR (224 B)
   for (const [byteLen, expectedCounts] of [
-    [5268, { HID: 110, APDU: 23, BLE: 24, QR: 24 }],
+    [5266, { HID: 110, APDU: 23, BLE: 24, QR: 24 }],
     [3313, { HID: 70, APDU: 14, BLE: 15, QR: 15 }],
-    [7894, { HID: 165, APDU: 34, BLE: 35, QR: 36 }],
+    [7893, { HID: 165, APDU: 34, BLE: 35, QR: 36 }],
     [66576, { HID: 1387, APDU: 279, BLE: 292, QR: 298 }],
   ]) {
     const sample = Uint8Array.from({ length: byteLen }, (_, idx) => (idx * 31 + 7) & 0xff);
@@ -1307,63 +1326,28 @@ test('nep-pq-hardware-signer TC-1/TC-2/TC-3: capability rules, ML-DSA-65 firmwar
   }
 
   // Dropping or corrupting chunk #12 of 23 APDU chunks MUST fail closed
-  const trackAWitness = sdk.nativeUnifiedInvocation(4, vendorMl.publicKey, firmwareSig);
-  assert.equal(trackAWitness.length, 5268);
-  const trackAHash = sha256(trackAWitness);
-  const apdu23 = sdk.encodeHardwareFrames(trackAWitness, { transport: 'APDU', sessionId: 77 });
+  const openingWitness = sdk.smartAccountInvocation(sdk.buildBootstrapProof(4, vendorMl.publicKey, firmwareSig));
+  assert.equal(openingWitness.length, 5266);
+  const openingHash = sha256(openingWitness);
+  const apdu23 = sdk.encodeHardwareFrames(openingWitness, { transport: 'APDU', sessionId: 77 });
   assert.equal(apdu23.length, 23);
-  assert.equal(apdu23[22].length, 16 + 10); // 22 * 239 + 10 = 5,268
+  assert.equal(apdu23[22].length, 16 + 8); // 22 * 239 + 8 = 5,266
   const dropped12 = apdu23.filter((_, idx) => idx !== 11);
-  assert.throws(() => sdk.decodeHardwareFrames(dropped12, trackAHash), /out-of-sequence/);
+  assert.throws(() => sdk.decodeHardwareFrames(dropped12, openingHash), /out-of-sequence/);
   const corrupted12 = apdu23.map((f, idx) => {
     if (idx !== 11) return f;
     const copy = f.slice();
     copy[20] ^= 0xff;
     return copy;
   });
-  assert.throws(() => sdk.decodeHardwareFrames(corrupted12, trackAHash), /SHA-256 checksum mismatch/);
+  assert.throws(() => sdk.decodeHardwareFrames(corrupted12, openingHash), /SHA-256 checksum mismatch/);
 });
 
 test('invocation minimal-push parsers, registerKey fee estimator, spare-device rebinding, and off-chain login helpers', async () => {
-  // 1. Minimal canonical push invocation parsers (Track A & Track B)
   const ecSk = new Uint8Array(32).fill(0x29);
   const ecPk = p256.getPublicKey(ecSk);
-  const dmsg = sdk.nativeMessageDigest(860833102, 1, 'dapp.neo.org', 'hello-neo');
+  const dmsg = sdk.messageDigest(860833102, new Uint8Array(20).fill(1), 1n, 0n, 'dapp.neo.org', sha256(Buffer.from('hello-neo')));
   const ecSig = p256.sign(dmsg, ecSk, { prehash: false });
-  assert.equal(
-    sdk.verifyNativeOffchainMessage({
-      networkMagic: 860833102,
-      schemeId: 1,
-      appId: 'dapp.neo.org',
-      message: 'hello-neo',
-      publicKey: ecPk,
-      signature: ecSig,
-      expectedAddress: sdk.nativeUnifiedAddress(1, ecPk),
-    }),
-    true,
-  );
-  assert.equal(
-    sdk.verifyNativeOffchainMessage({
-      networkMagic: 860833102,
-      schemeId: 1,
-      appId: 'dapp.neo.org',
-      message: 'hello-neo',
-      publicKey: ecPk,
-      signature: ecSig,
-      expectedAddress: new Uint8Array(20).fill(0x99),
-    }),
-    false,
-  );
-
-  const uInv = sdk.nativeUnifiedInvocation(1, ecPk, ecSig);
-  const uParsed = sdk.parseNativeUnifiedInvocation(uInv);
-  assert.equal(uParsed.schemeId, 1);
-  assert.deepEqual(uParsed.publicKey, ecPk);
-  assert.deepEqual(uParsed.signature, ecSig);
-
-  // Non-minimal PUSHDATA2 (0x0d 33 00) for 33-byte publicKey MUST fail closed (REQ-SA-ENC-002)
-  const nonMinimalTrackA = Uint8Array.of(0x11, 0x0d, 33, 0x00, ...ecPk, 0x0c, 64, ...ecSig);
-  assert.throws(() => sdk.parseNativeUnifiedInvocation(nonMinimalTrackA), /non-minimal PUSHDATA/);
 
   const saBlob = sdk.buildSingleProof(ecSig, 1);
   const saInv = sdk.smartAccountInvocation(saBlob);
@@ -1415,7 +1399,6 @@ test('invocation minimal-push parsers, registerKey fee estimator, spare-device r
           B(Buffer.from(genesisHash.slice(2), 'hex').reverse()),
           B(sdk.fromDisplayHash160(sdk.CORE_HASH)),
           B(fromHex(sdk.PROFILE_DIGEST)),
-          I(0),
           I(0),
           A(...profile.scheme.map((s) => A(I(s.id), I(s.launchStatus === 'Active' ? 1 : 0)))),
           I(100000),
@@ -1553,25 +1536,14 @@ test('scheme 0x01..0xFF agility: PUSHINT8/PUSHINT16, custom registry, keystore, 
   assert.deepEqual(Array.from(sdk.pushSchemeId(4)), [0x14]);
   assert.deepEqual(Array.from(sdk.pushSchemeId(18)), [0x00, 0x12]);
   assert.deepEqual(Array.from(sdk.pushSchemeId(128)), [0x01, 0x80, 0x00]);
-  assert.equal(sdk.HUYAO_UNIFIED_PUSHINT8_OPCODE_FEMTO_UNITS, 7853);
-  assert.equal(sdk.HUYAO_UNIFIED_PUSHINT16_OPCODE_FEMTO_UNITS, 7900);
-  assert.equal(sdk.estimateUnifiedWitnessFee(393216n, 300000n, 18), (393216n * 1000n + 7853n) * 300000n / 10000000n + 1n);
 
   const pk18 = new Uint8Array(64).fill(0x18);
   const sig18 = new Uint8Array(96).fill(0x81);
-  const inv18 = sdk.nativeUnifiedInvocation(18, pk18, sig18, { schemes: registry });
-  assert.equal(inv18[0], 0x00);
-  assert.equal(inv18[1], 0x12);
-  const dec18 = sdk.parseNativeUnifiedInvocation(inv18, { schemes: registry });
-  assert.equal(dec18.schemeId, 18);
-  assert.deepEqual(dec18.publicKey, pk18);
-  assert.deepEqual(dec18.signature, sig18);
-
-  // Reject non-minimal PUSHINT16 encoding of scheme 2 in parseNativeUnifiedInvocation
-  const ecPk = new Uint8Array(33).fill(0x02);
-  const ecSig = new Uint8Array(64).fill(0x33);
-  const nonMin = Uint8Array.from([0x01, 0x02, 0x00, ...sdk.pushBytes(ecPk), ...sdk.pushBytes(ecSig)]);
-  assert.throws(() => sdk.parseNativeUnifiedInvocation(nonMin), /non-minimal/);
+  const proof18 = sdk.buildBootstrapProof(18, pk18, sig18, { schemes: registry });
+  const inv18 = sdk.smartAccountInvocation(proof18);
+  assert.equal(proof18[1], 18);
+  assert.deepEqual(sdk.parseSmartAccountInvocation(inv18).proofBlob, proof18);
+  assert.throws(() => sdk.parseSmartAccountInvocation(Uint8Array.of(0x0d, proof18.length, 0, ...proof18)), /non-minimal/);
 
   // Keystore supports future PQ schemeId 18 (neo-pq-seed/v1 + Argon2id + AES-256-GCM)
   const mnemonic24 = sdk.entropyToMnemonic(new Uint8Array(32).fill(0x42));
@@ -1602,7 +1574,7 @@ test('scheme 0x01..0xFF agility: PUSHINT8/PUSHINT16, custom registry, keystore, 
     salt16: new Uint8Array(16).fill(0x21),
     nonce12: new Uint8Array(12).fill(0x22),
     params: sdk.ARGON2ID_PROFILES.minimum,
-    addressHint: sdk.toNeoAddress(sdk.nativeUnifiedAddress(kh18, true)),
+    addressHint: '',
     meta: { publicKey: hex(pk18), keyHash: hex(kh18) },
   });
   const decKs18 = await ksCrypto.decryptPqKeystore(enc18, 'agility-passphrase');
@@ -1631,7 +1603,6 @@ test('scheme 0x01..0xFF agility: PUSHINT8/PUSHINT16, custom registry, keystore, 
           B(genWire),
           B(sdk.fromDisplayHash160(sdk.CORE_HASH)),
           B(fromHex(sdk.PROFILE_DIGEST)),
-          I(0),
           I(0),
           A(...profile.scheme.map((s) => A(I(s.id), I(s.launchStatus === 'Active' ? 1 : 0))), A(I(18), I(1))),
           I(100000),
@@ -1830,9 +1801,8 @@ test('Step 4 security & parity hardenings: Witness-First authProof=[], keystore 
     verificationCpuUnits: 65536n,
     launchStatus: 'Active',
   }]);
-  const invBig = sdk.nativeUnifiedInvocation(0x30, new Uint8Array(66000).fill(0x12), new Uint8Array(64).fill(0x34), { schemes: bigSchemeReg });
-  const parsedBig = sdk.parseNativeUnifiedInvocation(invBig, { schemes: bigSchemeReg });
-  assert.equal(parsedBig.publicKey.length, 66000);
+  const bigProof = sdk.buildBootstrapProof(0x30, new Uint8Array(66000).fill(0x12), new Uint8Array(64).fill(1), { schemes: bigSchemeReg });
+  assert.deepEqual(sdk.parseSmartAccountInvocation(sdk.smartAccountInvocation(bigProof)).proofBlob, bigProof);
 
   // Zero hash inside Deny rule + deep-frozen extraRules immutability
   const proxyDisp = sdk.toDisplayHash160(sdk.proxyAddress(acc));
@@ -1883,11 +1853,11 @@ test('Step 4 security & parity hardenings: Witness-First authProof=[], keystore 
   // Clear-signing bidi spoof rejection + hardware frame trailing chunk invariant + firmware trustedVendorKeys & incomplete tuple
   assert.throws(
     () => sdk.buildClearSigningPacket({
-      domain: 'Dmsg',
+        domain: 'DsaMsg', accountId: new Uint8Array(20).fill(1), epoch: 1n, rosterGen: 0n,
       schemeId: 4,
       networkMagic: 860833102,
-      appId: 'evil\u202Eapp',
-      message: 'hello',
+        appDomain: 'evil\u202Eapp',
+        payloadHash: new Uint8Array(32),
     }),
     /bidirectional override/,
   );
@@ -1970,13 +1940,12 @@ test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=30000
   assert.equal(sdk.effectiveTimelockBlocks(sdk.THRESHOLD_DELAY_BLOCKS, 30000), 40320);
 
   // 2. F=300001 exact fee (7,864,564) and multi-witness 150,000,000 datoshi shared budget
-  assert.equal(sdk.estimateUnifiedWitnessFee(262144n, 300001n, 4), 7864564n);
   const okTxBudget = sdk.estimateTransactionVerificationFee([
-    { kind: 'unified', sigCpuUnits: 262144n, schemeId: 4 },
+    { kind: 'proxy', sigCpuUnits: 262144n },
     { kind: 'proxy', sigCpuUnits: 10n * 262144n },
   ], { execFeeFactor: 300000n });
   assert.equal(okTxBudget.witnessCount, 2);
-  assert.equal(okTxBudget.totalDatoshi, 7864538n + 80609802n);
+  assert.equal(okTxBudget.totalDatoshi, 9830922n + 80609802n);
   assert.equal(okTxBudget.withinBudget, true);
   const overTxBudget = sdk.estimateTransactionVerificationFee([
     { kind: 'proxy', sigCpuUnits: 10n * 262144n },
@@ -2003,16 +1972,22 @@ test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=30000
 
   // 4. Hardware preflight handles Retiring (2): permits spend/migrate with warning, blocks register/rotate_target
   const hwCap = { schemes: [1, 2, 4], maxWitnessBytes: 4096, maxInvocationBytes: 6144, maxPreimageBytes: 256, supportsStreamingHash: true, firmwarePqVerified: true };
+  for (const [id, limit, opening] of [[4, 3312, 5266], [3, 66581, 66679]]) {
+    const cap = { ...hwCap, schemes: [id], maxWitnessBytes: limit, maxInvocationBytes: opening };
+    sdk.validateHardwareSignerCapability(cap);
+    assert.throws(() => sdk.validateHardwareSignerCapability({ ...cap, maxWitnessBytes: limit - 1 }), /maxWitnessBytes/);
+    assert.throws(() => sdk.validateHardwareSignerCapability({ ...cap, maxInvocationBytes: opening - 1 }), /maxInvocationBytes/);
+  }
   const mig = sdk.assertHardwareSigningPreflight(
     hwCap,
-    { schemeId: 4, track: 'B', domain: 'DsaTx', intent: 'migrate' },
+    { schemeId: 4, domain: 'DsaTx', intent: 'migrate' },
     { schemeStatuses: { 1: 1, 2: 1, 4: 2 } },
   );
   assert.equal(mig.retiringWarning, 'RETIRING SCHEME — MIGRATE');
   assert.throws(
     () => sdk.assertHardwareSigningPreflight(
       hwCap,
-      { schemeId: 4, track: 'B', domain: 'DsaAdmin', intent: 'rotate_target' },
+      { schemeId: 4, domain: 'DsaAdmin', intent: 'rotate_target' },
       { schemeStatuses: { 1: 1, 2: 1, 4: 2 }, allowRetiring: true },
     ),
     /Retiring \(2\) and cannot be used for rotate_target/,
@@ -2067,7 +2042,7 @@ test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=30000
         stack: [A(
           I(1), I(magic), B(fromHex('22'.repeat(32)).reverse()),
           B(sdk.fromDisplayHash160(sdk.CORE_HASH)), B(fromHex(sdk.PROFILE_DIGEST)),
-          I(1), I(1), A(...profile.scheme.map((s) => A(I(s.id), I(s.launchStatus === 'Active' ? 1 : 0))), A(I(18), I(1))),
+          I(1), A(...profile.scheme.map((s) => A(I(s.id), I(s.launchStatus === 'Active' ? 1 : 0))), A(I(18), I(1))),
           I(100000), I(32768),
         )],
       };

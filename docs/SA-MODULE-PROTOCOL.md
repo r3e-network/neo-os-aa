@@ -14,7 +14,7 @@ SmartAccount Record Schema 1 maintains **eight logical storage prefixes** using 
 - `0x5B ‖ accountId20` -> Fixed **90 B** `PendingRecoveryRecord` (`U8(1) ‖ rid ‖ U8(targetSchemeId) ‖ targetKeyHash32 ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(guardianGen)`).
 - `0x60 ‖ keyHash32` -> `U8(schemeId) ‖ publicKey` (shared registry billed on true 37 B database key: `(37 + 1 + len(pk)) * StoragePrice`).
 
-Stateless Track A witnesses (`System.Crypto.CheckSigGeneric`) never read `0x60`. Account state, custody, threshold rosters, and pending transitions are read in one RPC call via `getAccount(accountId)`, and guardian/recovery state is read via `getRecovery(accountId)` (returning `Null` only when the account does not exist, and `[0, guardianGen, [], Null]` when guardians are unset or cleared on an existing account).
+Read the current authority and pending threshold through `getAccount`. The native account service resolves the authorized scheme and public key from `0x60`.
 
 ### Is an expired session still visible?
 

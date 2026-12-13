@@ -40,19 +40,47 @@ const address = sdk.toNeoAddress(saved.receivingAddress);
 
 Both calls return identical 60 B `verificationScript` values. The 20 B `receivingAddress` is a wire-order script hash. Back up the original ID and address together and compare them on restore. Never derive a replacement ID from the current signer. For direct threshold creation, pass the ID from `thresholdGenesisAccountId` to the same resolver.
 
+### Returning a threshold account to single-key custody
+
+Read the current account and confirm the full fallback key hash and scheme with the signers.
+The fallback can differ from every member of the active roster. A different recipient
+requires `rotateCustody` first, followed by a fresh account read and a new proposal.
+
+```js
+const account = await chain.getAccount(accountId);
+if (account.mode !== 1) throw new Error('A threshold account is required');
+const target = [account.custodyKeyHash];
+const script = sdk.proposeThresholdScript(accountId, expiryBlock, 0, target);
+const rid = sdk.proposeThresholdDigest(
+  networkMagic, accountId, account.epoch, account.rosterGen, expiryBlock, 0, target,
+);
+```
+
+The script uses the account's threshold transaction witness. A relayer can instead
+attach a quorum proof over `rid`. Both paths commit to the same 32-byte target.
+Rebuild old empty-list proposals before signing. The pending record contains
+`thresholdM = 0` and exactly one entry in `members`, equal to the current custody hash.
+The SDK rejects inconsistent records. The target must be Active or Retiring at
+proposal and execution. Only `applyThreshold` in the execution window changes control.
+The address stays fixed and the active single-key roster is empty. Clearing guardians
+still uses `setGuardiansScript(accountId, expiryBlock, 0, [])`.
+
 Offline computation makes no RPCs and cannot establish activation, registration or current authority. Use `prepareSingleKeyGasPayment` to check live state before signing. Conflicting inputs, a zero ID, invalid lengths and unrecognized key formats raise errors. The resolver never falls back to another address template.
 
 ### Quote public key storage
 
 When a trusted gateway supports `invokescript`, enable `batchSigningReads` at discovery. For known schemes, `chain.quoteRegisterKeyFee(schemeId, publicKey)` reads the live price and registry entry in one request. Pass the raw public key without a tag. With no key this estimates a new row. A matching registered key has no extra key storage charge. Account creation and other fees still apply.
 
+### Account reads
+
+Set `batchAccountReads: true` in the discovery options for a trusted gateway with `invokescript`. This opt-in applies to `getAccountWithPqStatus` and `verifySpareDeviceRebinding`. Both refresh account and recovery state on every call. Additional registered keys are checked in separate batches. A failed batch stops the operation. Keep the default for gateways that only support individual reads.
+
 ### Protocol primitives
 
-- **Optional Track A (registration-free witness)**: `nativeUnifiedScript(keyHash(schemeId, pk))` (39 B `CheckSigGeneric` script with unified `C = SHA256(U8(schemeId) || pk)`),
-  `nativeUnifiedAddress(schemeId, pk)`, `nativeUnifiedInvocation(schemeId, pk, sig)`, and `nativeDigest(networkMagic, rawTxHash, schemeId)` (37 B preimage).
-- **Track B (SmartAccount Proxy & NeoVM Builders)**: Fixed 60 B `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proofBlob)` (`0x00` single, `0x01` bootstrap, `0x02` bitmask M-of-N threshold, `0x03` dual-mode scoped delegation, `0x04` direct M-of-N threshold genesis) in `TriggerType.Verification`, 70 B `bootstrapPrefixScript(accountId, trailingScript?)`, `contractCallScript`, `buildLegacyAccountMigrationScript`, all 12 state-changing invocation builders (`registerKeyScript` .. `finalizeRecoveryScript`), `thresholdGenesisAccountId` / `buildThresholdBootstrapProof` / `parseThresholdBootstrapProof`, `estimateTimelockWindow`, `normalizeLowSEcdsa`, `txDigest` (101 B `NeoSA/Tx`), `adminDigest` (`NeoSA/Admin`: `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `cancelRecoveryDigest`), `guardianDigest` (108 B `NeoSA/Guardian`: `initiateRecoveryDigest`), `buildSessionSigner`, and `messageDigest` (134 B `NeoSA/Msg` for `verifyMessage`).
+New accounts use `proxyScript(accountId)`. The first `0x01` witness supplies a scheme ID, public key and signature. Verification is read-only. During Application the `bootstrapAccount` prefix registers the key and account. Confirm both execution and payment before reusing the account. Later single-key payments push `0x00 || rawSig`. The node resolves the scheme and key from current state. For ML-DSA-65 the invocation falls from 5,266 B to 3,313 B.
+- **(SmartAccount Proxy & NeoVM Builders)**: Fixed 60 B `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proofBlob)` (`0x00` single, `0x01` bootstrap, `0x02` bitmask M-of-N threshold, `0x03` dual-mode scoped delegation, `0x04` direct M-of-N threshold genesis) in `TriggerType.Verification`, 70 B `bootstrapPrefixScript(accountId, trailingScript?)`, `contractCallScript`, `buildLegacyAccountMigrationScript`, all 12 state-changing invocation builders (`registerKeyScript` .. `finalizeRecoveryScript`), `thresholdGenesisAccountId` / `buildThresholdBootstrapProof` / `parseThresholdBootstrapProof`, `estimateTimelockWindow`, `normalizeLowSEcdsa`, `txDigest` (101 B `NeoSA/Tx`), `adminDigest` (`NeoSA/Admin`: `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `cancelRecoveryDigest`), `guardianDigest` (108 B `NeoSA/Guardian`: `initiateRecoveryDigest`), `buildSessionSigner`, and `messageDigest` (134 B `NeoSA/Msg` for `verifyMessage`).
 - **Post-Quantum Keystore (`nep-pq-keystore` v1)**: `mnemonicToRootSeed` (2,048-word BIP-39 & SHA-256 checksum verified), `derivePqSeedXi`, `expandSlhDsa128sSeed`, `encryptPqKeystore`, `decryptPqKeystore`, `createRefPqKeystore`, `createWatchOnlyPqKeystore`, `validateKeystoreHeader`, `verifyKeystoreAddressBinding`, `validateNep6PqAccountEntry`, `assertNotNep2ForPq`, and `toNeoAddress` / `fromNeoAddress`.
-- **On-chain Discovery & PQ Completeness**: `discoverAccount(rpc, trust)` checks `assertManifest` (23 methods / 13 events, `abiVersion = 1`, `profileParameterDigest = 66d442ce...`), and `getProtocolInfo()` (10-element tuple with 7 to 255 entries in `schemeStatuses`). Refresh `storagePrice` for each quote. If the method is unavailable or a gateway reports `activationHeight = -1`, stop SmartAccount operations. Check Track A independently.
+Check `getversion`, `getblockhash(0)` and `getcontractstate` before calling `getProtocolInfo()`. The v1 result has nine fields. Read `schemeStatuses` (7 to 255 pairs) at index 6, `storagePrice` at index 7 and `baseCpuUnits` at index 8. Refresh the price for every quote. If discovery fails or a gateway reports `activationHeight = -1`, stop account operations.
 - **Live account state** supports single-call `getAccount(accountId)`, SHA-256-verified `getKey(keyHash)`, `getSchemeInfo(schemeId)`, `getSessionKey(accountId, sessionKeyHash)`, `getTxSessionKey(accountId)`, `getRecovery(accountId)`, `verifyMessage(accountId, appDomain, payloadHash, proof)`, and `checkPqQuorumCompleteness(...)` (with `hybridCoAuth` & 5-level `pqSecurityLevel`).
 
 ## Verify the package

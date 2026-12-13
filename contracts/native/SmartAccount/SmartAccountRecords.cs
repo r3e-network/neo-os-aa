@@ -169,7 +169,7 @@ namespace Neo.SmartContract.Native
                 throw new FormatException("Malformed threshold proposal record.");
             byte m = s[57];
             byte n = s[58];
-            if (n > SmartAccountProtocol.ThresholdRosterMax || (m == 0 && n != 0) || (m > 0 && m > n)
+            if (n > SmartAccountProtocol.ThresholdRosterMax || (m == 0 ? n != 1 : m > n)
                 || s.Length != ProposalHeader + n * SmartAccountProtocol.KeyHashSize)
                 throw new FormatException("Invalid threshold proposal parameters.");
             CheckMemberOrder(s[ProposalHeader..]);

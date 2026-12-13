@@ -4,16 +4,14 @@
 
 ## Goals and scope
 
-Neo N3 is upgrading signatures and authorization with two clean, non-conflicting tracks under `HF_PostQuantum`:
-1. **Track B — SmartAccount (`SmartAccount` Native Singleton):** Requires `SmartAccountEnabled` and `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum` with `H_SA >= HF_PostQuantum`. Enables `bootstrapAccount`, address-preserving `rotateCustody`, shared `0x60` key registry, and built-in M-of-N key threshold (`proposeThreshold` / `applyThreshold` / `cancelThreshold`, Policy-scaled delay of 40,320 blocks at 15 s or 201,600 at 3 s).
-2. **Track A — Native Unified PQ Witness (`System.Crypto.CheckSigGeneric`):** Gated by `PostQuantumWitnessHeight >= HF_PostQuantum`, letting ordinary Neo N3 accounts spend directly using 39-byte stateless scripts without opening a SmartAccount.
+A traditional account embeds a P-256 key in its 40 B single-signature script. A post-quantum account uses the 60 B SmartAccount script from its first payment. Its original account ID and receiving address stay fixed through key and algorithm changes.
+1. **SmartAccount (`SmartAccount` Native Singleton):** Requires `SmartAccountEnabled` and `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum` with `H_SA >= HF_PostQuantum`. Enables `bootstrapAccount`, address-preserving `rotateCustody`, shared `0x60` key registry, and built-in M-of-N key threshold (`proposeThreshold` / `applyThreshold` / `cancelThreshold`, Policy-scaled delay of 40,320 blocks at 15 s or 201,600 at 3 s).
 
 ## Signature and spending checks
 
-| Track | Verification checks | Application authority |
+| Account service | Verification checks | Application authority |
 |---|---|---|
-| Track A (`CheckSigGeneric`) | Reads `schemeId`, `publicKey`, `signature` from 3-item `InvocationScript`, checks `SHA256(U8(schemeId) ‖ pk) == commitment`, charges `VerificationCpuUnits(id)` BEFORE verify, verifies `Dnative` (37 B) | Normal N3 `WitnessScope` authorization |
-| Track B (`SmartAccount.verify`) | Enforces `EntryScriptHash == proxyAddress`, parses `0x00`/`0x01`/`0x02`/`0x03`/`0x04` `proofBlob` (dual-mode `DirectContract`/`CalledByGuard` + `maxFeePerTx`), charges scheme CPU units BEFORE verify, verifies `DsaTx` (101 B); `getTxSessionKey` introspects authenticated sessions; `verifyMessage` checks `DsaMsg` (134 B) | `bootstrapAccount` re-verifies `0x01` or `0x04`; admin methods (`rotateCustody`/`proposeThreshold`/`cancelThreshold`/`grantSessionKey`/`revokeSessionKey`/`revokeAllSessions`/`setGuardians`/`cancelRecovery`) enforce unified Mode 0/1 authority over `DsaAdmin` (105 B); `initiateRecovery` verifies guardians over `DsaGuardian` (108 B) |
+| `SmartAccount.verify` | Enforces `EntryScriptHash == proxyAddress`, parses `0x00`/`0x01`/`0x02`/`0x03`/`0x04` `proofBlob` (dual-mode `DirectContract`/`CalledByGuard` + `maxFeePerTx`), charges scheme CPU units BEFORE verify, verifies `DsaTx` (101 B); `getTxSessionKey` introspects authenticated sessions; `verifyMessage` checks `DsaMsg` (134 B) | `bootstrapAccount` re-verifies `0x01` or `0x04`; admin methods (`rotateCustody`/`proposeThreshold`/`cancelThreshold`/`grantSessionKey`/`revokeSessionKey`/`revokeAllSessions`/`setGuardians`/`cancelRecovery`) enforce unified Mode 0/1 authority over `DsaAdmin` (105 B); `initiateRecovery` verifies guardians over `DsaGuardian` (108 B) |
 
 ## Rollout phases and cross-family diversity
 

@@ -21,7 +21,7 @@ async function connection(options) {
   }));
   const liveInfo = () => {
     const info = structuredClone(evidence.protocol);
-    info.value[7].value.push(array(integer(18), integer(calls.status)));
+    info.value[6].value.push(array(integer(18), integer(calls.status)));
     return info;
   };
   const rpc = async (method, params) => {

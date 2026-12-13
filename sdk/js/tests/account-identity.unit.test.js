@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFile } = require('node:fs/promises');
+const { join } = require('node:path');
 const { p256 } = require('@noble/curves/nist.js');
 const { ml_dsa65 } = require('@noble/post-quantum/ml-dsa.js');
 const sdk = require('../src');
@@ -33,7 +35,7 @@ test('one offline identity gives the exact opening, restored and payment script'
     const saved = sdk.resolveAccountIdentity({ accountId });
     assert.deepEqual(resolved, saved);
     assert.equal(resolved.verificationScript.length, 60);
-    assert.notDeepEqual(resolved.receivingAddress, sdk.nativeUnifiedAddress(sid, key));
+    assert.equal(sdk.proxyScript(resolved.accountId).length, 60);
     const plan = await sdk.prepareSingleKeyTransaction(network(), { initialPublicKey });
     for (const field of ['accountId', 'receivingAddress', 'verificationScript']) {
       assert.deepEqual(resolved[field], plan[field]);
@@ -198,7 +200,7 @@ test('first use registers one tagged key, later payments follow live custody at 
   assert.deepEqual(opening.verificationScript, sdk.proxyScript(accountId));
   assert.deepEqual(opening.receivingAddress, sdk.proxyAddress(accountId));
   assert.equal(opening.schemeId, 4);
-  const recipient = sdk.nativeUnifiedAddress(4, pair.publicKey);
+  const recipient = sdk.proxyAddress(new Uint8Array(20).fill(2));
   const intent = { initialPublicKey, recipient: recipient.slice(), amount: 100_000_000n };
   const pending = sdk.prepareSingleKeyGasPayment(network(), intent);
   intent.recipient.fill(0);
@@ -383,6 +385,37 @@ test('rebind infers current algorithm from live authority or tagged key, never f
   await assert.rejects(rebind({ taggedPublicKey, candidatePublicKey: daily }), /conflict/);
   await assert.rejects(rebind({ taggedPublicKey: sdk.encodeTaggedPublicKey(2, daily) }));
   await assert.rejects(rebind({ taggedPublicKey: sdk.deriveAccountIdentity(root, fromSeed).taggedPublicKey }));
+
+  // The keystore hint, identity backup and live binding use different address formats.
+  const receivingN3Address = sdk.toNeoAddress(address);
+  const backupInput = {
+    accountId: sdk.toDisplayHash160(id), receivingAddress: sdk.fromNeoAddress(receivingN3Address),
+    schemeId: 1, keyHash: sdk.toHex(hash), networkMagic: chain.networkMagic, epoch: account.epoch,
+  };
+  assert.throws(() => sdk.createPostRotationBackupRecord({ ...backupInput, receivingAddress: receivingN3Address }), /0x prefix/);
+  const identityBackup = sdk.createPostRotationBackupRecord(backupInput);
+  assert.equal(identityBackup.accountId, sdk.toDisplayHash160(id));
+  assert.equal(identityBackup.receivingAddress, sdk.toDisplayHash160(address));
+  assert.equal(identityBackup.epoch, '2');
+  const restored = await sdk.verifySpareDeviceRebinding(chain, {
+    accountId: identityBackup.accountId, expectedReceivingAddress: identityBackup.receivingAddress,
+    taggedPublicKey,
+  });
+  assert.equal(restored.role, 'single-custody');
+  assert.deepEqual(restored.accountId, id);
+  assert.deepEqual(restored.receivingAddress, address);
+  assert.equal(sdk.toNeoAddress(restored.receivingAddress), receivingN3Address);
+  assert.equal(restored.epoch, 2n);
+  assert.equal(restored.candidateSchemeId, identityBackup.custodySchemeId);
+  assert.equal(sdk.toHex(restored.candidateKeyHash), identityBackup.custodyKeyHash);
+  await assert.rejects(rebind({ taggedPublicKey, expectedReceivingAddress: id }), /disagrees/);
+  for (const file of ['SDK.md', 'SDK.zh-CN.md']) {
+    const guide = await readFile(join(__dirname, '../../../docs', file), 'utf8');
+    const sample = guide.match(/createPostRotationBackupRecord\(\{([^}]+)\}\)/)?.[1] ?? '';
+    assert.match(sample, /receivingAddress:\s*(?:sdk\.)?fromNeoAddress\(receivingN3Address\)/, file);
+    assert.match(guide, /expectedReceivingAddress:\s*identityBackup\.receivingAddress/, file);
+  }
+
   account.mode = 1;
   account.members = [hash];
   assert.equal((await rebind({ candidatePublicKey: daily })).role, 'threshold-member');

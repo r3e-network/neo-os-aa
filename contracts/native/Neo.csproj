@@ -21,10 +21,10 @@
   <!-- The overlay compiles the pinned native core in full and replaces the
        SmartAccount Witness-First consensus surface:
          1. SmartAccount/NativeContract.cs      - registers SmartAccount and
-            gates HF_PostQuantum / PostQuantumWitnessHeight activation;
+            gates HF_PostQuantum / SmartAccount activation;
          2. SmartAccount/SmartAccount*.cs & CryptoLib.PostQuantum.cs - canonical
-            Witness-First Track A/B implementations;
-         3. Runtime/ApplicationEngine.Runtime.cs - permissionless Track A/B dispatch.
+            Witness-First account implementations;
+         3. Runtime/ApplicationEngine.Runtime.cs - permissionless account dispatch.
        Core build outputs (obj/bin) are never compile inputs. NeoCoreRoot and
        NeoSourceRoot are regular MSBuild properties and can be overridden by
        environment variables of the same name. -->

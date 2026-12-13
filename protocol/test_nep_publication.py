@@ -20,6 +20,64 @@ VECTORS = json.loads((ROOT / "vectors.json").read_text(encoding="utf-8"))
 
 
 class Publication(unittest.TestCase):
+    def test_account_receipts_and_cancellation_authority(self):
+        def row(method):
+            return next(line for line in ACCOUNT.splitlines() if line.startswith(f"| `{method}` |"))
+
+        with self.subTest(method="bootstrapAccount"):
+            self.assertRegex(row("bootstrapAccount"), r"KeyRegistered.*AccountCreated.*ThresholdApplied.*genesisRid")
+        with self.subTest(method="cancelRecovery"):
+            cancel = row("cancelRecovery")
+            for term in ("Mode 0", "Mode 1", "quorum", "matching `rid`"):
+                self.assertIn(term, cancel)
+
+    def test_discovery_and_account_snapshots_have_distinct_shapes(self):
+        discovery = "[1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]"
+        account = "[exists, custodySchemeId, custodyKeyHash, mode, epoch, rosterGen, thresholdM, members, pendingChange, sessionEpoch]"
+        for method, layout in (("getProtocolInfo", discovery), ("getAccount", account)):
+            for source in (SPEC, ACCOUNT):
+                rows = [line for line in source.splitlines() if line.startswith(f"| `{method}") and layout in line]
+                self.assertEqual(len(rows), 1, method)
+        for path, key in (("contracts/native/profile.json", "openGates"), ("docs/SA-NATIVE-OPEN-BOUNDARIES.json", "boundaries")):
+            with self.subTest(path=path):
+                gates = json.loads((ROOT.parent / path).read_text(encoding="utf-8"))[key]
+                rows = [g for g in gates if g["id"] == "CURRENT-PROFILE-ARTIFACT-READBACK"]
+                self.assertEqual(len(rows), 1)
+                self.assertIn(f"getProtocolInfo() 9-element tuple {discovery}", rows[0]["evidence"])
+
+    def test_readback_checks_do_not_rely_on_two_ledgers_agreeing(self):
+        if __package__:
+            from .verify_protocol import valid_protocol_info_readback
+        else:
+            from verify_protocol import valid_protocol_info_readback
+        gates = json.loads((ROOT.parent / "contracts/native/profile.json").read_text(encoding="utf-8"))["openGates"]
+        row = next(g for g in gates if g["id"] == "CURRENT-PROFILE-ARTIFACT-READBACK")
+        self.assertTrue(valid_protocol_info_readback(gates))
+        self.assertFalse(valid_protocol_info_readback([g for g in gates if g != row]))
+        self.assertFalse(valid_protocol_info_readback(gates + [row]))
+        for old, new in (("9-element", "10-element"), ("storagePrice, baseCpuUnits", "baseCpuUnits, storagePrice"),
+                         ("schemeStatuses, ", ""), ("getProtocolInfo()", "getAccount()")):
+            with self.subTest(old=old):
+                altered = dict(row, evidence=row["evidence"].replace(old, new))
+                self.assertFalse(valid_protocol_info_readback([altered if g == row else g for g in gates]))
+
+    def test_explicit_target_and_algorithm_visibility(self):
+        exit_row = VECTORS["signingDomains"]["DsaAdminReturnToSingle"]
+        for page in (SPEC, ACCOUNT, CLIENT, DRAFTS["nep-pq-hardware-signer"]):
+            self.assertIn("M=0, N=1", page)
+            self.assertIn("custodyKeyHash", page)
+        for page in (SPEC, ACCOUNT):
+            self.assertIn(exit_row["ridHex"], page)
+            self.assertIn("93 B", page)
+        self.assertNotIn("M=0, members=[]", SPEC)
+        self.assertNotIn("M=0, []", ACCOUNT.split("| `proposeThreshold` |")[1].splitlines()[0])
+        for page in (SPEC, WITNESS, ACCOUNT):
+            self.assertIn("introduced", page)
+            self.assertIn("retired", page)
+        script = DRAFTS["nep-smartaccount-verification-script"]
+        self.assertIn("committed parent", script)
+        self.assertIn("v1 entry point", script)
+
     def test_origin_profile(self):
         vector = json.loads((ROOT.parent / "tests/fixtures/sa-origin-v1.json").read_text(encoding="utf-8"))
         for page in (SPEC, CLIENT, DRAFTS["nep-pq-key-derivation"], DRAFTS["nep-pq-wallet"]):
@@ -71,12 +129,15 @@ class Publication(unittest.TestCase):
 
     def test_discovery_and_rotation(self):
         fields = ("networkMagic, genesisHash, core20, profileDigest, activationHeight, "
-                  "pqWitnessHeight, schemeStatuses, storagePrice, baseCpuUnits")
+                  "schemeStatuses, storagePrice, baseCpuUnits")
         for draft in (SPEC, ACCOUNT):
             self.assertIn("[1, " + fields + "]", draft)
         self.assertIn("[protocolVersion, " + fields + "]", CLIENT)
-        self.assertIn("第 9 项（索引 8）`storagePrice`", SPEC)
-        self.assertIn("`storagePrice` (index 8)", CLIENT)
+        self.assertIn("第 8 项（索引 7）`storagePrice`", SPEC)
+        for field in ("storagePrice", "baseCpuUnits"):
+            index = 1 + fields.split(", ").index(field)
+            self.assertIn(f"`{field}` (index {index})", CLIENT)
+        self.assertNotRegex(CLIENT, r"(?i)ninth (?:element|item) `storagePrice`")
         for name in ("docs/SDK.md", "docs/SDK.zh-CN.md", "sdk/js/PACKAGING.md",
                      "docs/OPERATIONS.md", "docs/OPERATIONS.zh-CN.md"):
             with self.subTest(name=name):
@@ -85,14 +146,55 @@ class Publication(unittest.TestCase):
                 self.assertIn("网关" if "zh-CN" in name else "gateway", discovery)
                 self.assertIn("`schemeStatuses`", discovery)
                 self.assertNotIn("`>= 10`", discovery)
-                self.assertNotIn("`activationHeight = -1` when Track B is disabled", page)
-                self.assertNotIn("Track B 未启用时 `activationHeight = -1`", page)
+                self.assertNotIn("`activationHeight = -1` when SmartAccount is disabled", page)
+                self.assertNotIn("SmartAccount 未启用时 `activationHeight = -1`", page)
         events = [line for line in ACCOUNT.splitlines() if line.startswith("| `rotateCustody` | `ThresholdCancelled`")]
         self.assertEqual(events, ["| `rotateCustody` | `ThresholdCancelled`, `RecoveryCancelled`, `CustodyRotated` | `epoch` |"])
         abi = ACCOUNT.split("#### 5.1 Closed ABI", 1)[1].split("\n#### ", 1)[0]
         row, = [line for line in abi.splitlines() if line.startswith("| `rotateCustody` |")]
         for token in ("`oldAuth = []`", "`DsaTx`", "`newSig`", "`DsaAdmin(Rotate)`"):
             self.assertIn(token, row)
+
+    def test_transaction_resource_limits(self):
+        limits = WITNESS.split("### 4. Resource limits", 1)[1].split("## Rationale", 1)[0]
+        for field, ceiling in (("InvocationScript", 1024),
+                               ("VerificationScript", PROFILE["verificationScriptMaxBytes"]),
+                               ("SmartAccount invocation", PROFILE["witnessInvocationMaxBytes"]),
+                               ("Serialized transaction", PROFILE["transactionMaxBytes"])):
+            self.assertIn(f"| {field} | {ceiling:,} B |", limits)
+        for term in ("committed parent", "MaxVerificationGas", "150,000,000 datoshi",
+                     "NetworkFee - size * FeePerByte - attributeFees", "min(remaining, MaxVerificationGas)"):
+            self.assertIn(term, limits)
+
+    def test_recurring_and_opening_quorum_sizes(self):
+        def sizes(proof):
+            invocation = proof + (2 if proof < 256 else 3 if proof < 65536 else 5)
+            suffix = " (over limit)" if invocation > PROFILE["witnessInvocationMaxBytes"] else ""
+            return f"{proof:,} / {invocation:,}{suffix}"
+
+        n = PROFILE["thresholdRosterMax"]
+        expected = []
+        for scheme in VECTORS["schemeMetrics"]:
+            if scheme["keyBytes"] is None:
+                continue
+            m = scheme["maxThresholdM_under67kAnd150M"]
+            signatures = m * scheme["signatureBytes"]
+            recurring = 3 + signatures
+            opening = 5 + n * (1 + scheme["keyBytes"]) + signatures
+            expected.append(f"| `{scheme['id']:02}` | {m}/{n} | {sizes(recurring)} | {sizes(opening)} | "
+                            f"{scheme['maxThresholdGasAtF300k']:,} |")
+        rows = [line for line in ACCOUNT.splitlines() if re.match(r"^\| `\d{2}` \| \d+/\d+ \|", line)]
+        self.assertEqual(rows, expected)
+        self.assertIn("`0x02` payment", ACCOUNT)
+        self.assertIn("`0x04` opening", ACCOUNT)
+        self.assertIn("52,628 B", CLIENT)
+
+    def test_sponsors_and_relayed_authority(self):
+        section = CLIENT.split("#### 4.2 ", 1)[1].split("| Action Tag |", 1)[0]
+        for item in ("[payer(None), proxy(CalledByEntry)]", "DsaTx", "Transfer", "[relayer(None)]",
+                     "DsaAdmin(RevokeAllSessions)", "revokeAllSessions(accountId, expiryBlock, authProof)",
+                     "AllSessionsRevoked(accountId, sessionEpoch + 1)", "authProof = []"):
+            self.assertIn(item, section)
 
     def test_backup_example_in_sdk(self):
         example = re.search(r'```json\n( *\{\n +"schema": "neo-sa-backup/v1".*?\n *\})\n *```', CLIENT, re.S)
@@ -112,6 +214,10 @@ class Publication(unittest.TestCase):
 
     def test_review_index(self):
         index = (ROOT / "neps/README.md").read_text(encoding="utf-8")
+        total_bytes = sum(len(draft.encode("utf-8")) for draft in DRAFTS.values())
+        total_lines = sum(draft.count("\n") for draft in DRAFTS.values())
+        self.assertIn(f"{len(DRAFTS)} Standard drafts, **{total_bytes:,}** bytes total "
+                      f"({total_lines:,} LF lines total)", index)
         prs = set()
         for name, draft in DRAFTS.items():
             link = re.search(r"^Discussions-To: (.+)$", draft, re.M)[1]
@@ -151,7 +257,7 @@ class Publication(unittest.TestCase):
 
     def test_distinct_format_owners(self):
         for name, title, marker in [
-            ("pq-native-witness", "Verification Script", "VerificationScript = 0C 20"),
+            ("pq-native-witness", "Signature Algorithms", "Cross-Family Cryptographic Scheme Registry"),
             ("smartaccount-verification-script", "Verification Script", '0C 06 || UTF8("verify")'),
             ("pq-keystore", "Private Key Encryption", 'AAD = UTF8("neo-pq-keystore")'),
             ("pq-key-derivation", "Key Derivation", "xi(schemeId, account, index) ="),
@@ -187,16 +293,16 @@ class Publication(unittest.TestCase):
         entry = json.loads(wallet)["accounts"][0]
         self.assertEqual(entry["extra"]["pqKeystore"], json.loads(record))
         script = base64.b64decode(entry["contract"]["script"], validate=True)
-        self.assertEqual(len(script), 39)
-        self.assertIn(script[2:34].hex(), DRAFTS["nep-pq-key-derivation"])
+        self.assertEqual(len(script), 60)
+        self.assertIn(script[2:22].hex(), DRAFTS["nep-pq-key-derivation"])
         source = """
           import { validateNep6PqAccountEntry } from './shared/pqKeystore.mjs';
-          import { nativeUnifiedScript } from './shared/nativeSmartAccount.mjs';
+          import { proxyScript, fromDisplayHash160 } from './shared/nativeSmartAccount.mjs';
           import assert from 'node:assert/strict';
           import { readFileSync } from 'node:fs';
           const entry = JSON.parse(readFileSync(0,'utf8')).accounts[0];
           const script = Buffer.from(entry.contract.script, 'base64');
-          assert.deepEqual(Buffer.from(nativeUnifiedScript(script.subarray(2,34))), script);
+          assert.deepEqual(Buffer.from(proxyScript(fromDisplayHash160(entry.extra.pqKeystore.meta.accountId))), script);
           assert.equal(validateNep6PqAccountEntry(entry), true);
           for (const mutate of [
             x => { x.extra.scheme = 1; }, x => { x.key = 'invalid'; },
@@ -246,15 +352,15 @@ class Publication(unittest.TestCase):
         self.assertEqual(rfc8785.dumps(json.loads(embedded)), rfc8785.dumps(PROFILE))
         fx = VECTORS["fixtures"]
         self.assertIn(fx["smartAccountProxyScriptHex"], ACCOUNT)
-        self.assertIn(fx["nativeUnifiedVerifScriptHex"], WITNESS)
+        self.assertNotIn("nativeUnifiedVerifScriptHex", fx)
         for row in PROFILE["scheme"]:
             if row["keyBytes"] is None:
                 continue
-            data = (fx["networkMagicMainnet"].to_bytes(4, "little") +
-                    bytes.fromhex(fx["txHashWireHex"]) + bytes([row["id"]]))
-            self.assertIn(f"| `{data.hex()}` | `{hashlib.sha256(data).hexdigest()}` |", WITNESS)
+            inv = row["keyBytes"] + row["signatureBytes"] + 2
+            size = inv + (2 if inv < 256 else 3 if inv < 65536 else 5)
+            self.assertIn(f"| `{row['id']:02}` | `{size:,}` |", WITNESS)
             for factor in (300000, 300001):
-                fee = ((row["verificationCpuUnits"] * 1000 + 7242) * factor + 9999999) // 10000000
+                fee = (((65536 + row["verificationCpuUnits"]) * 1000 + 17381) * factor + 9999999) // 10000000
                 line = next(l for l in WITNESS.split("### TC-4:", 1)[1].splitlines()
                             if l.startswith(f"| `{row['id']:02}` |"))
                 self.assertIn(f"`{fee:,}`", line)
@@ -263,7 +369,7 @@ class Publication(unittest.TestCase):
         self.assertIn("NEP-30", ACCOUNT)
         self.assertIn("Transaction.Nonce", ACCOUNT)
         self.assertIn("0x04", DRAFTS["nep-pq-hardware-signer"])
-        self.assertIn("Track A alone", DRAFTS["nep-pq-hardware-signer"])
+        self.assertIn("MUST query the SmartAccount service", DRAFTS["nep-pq-hardware-signer"])
         self.assertIn("NEP-2", DRAFTS["nep-pq-keystore"])
         self.assertNotIn("at 0 fee", ACCOUNT)
         sdk = (ROOT.parent / "sdk/js/src/native/smartAccount.d.ts").read_text(encoding="utf-8")

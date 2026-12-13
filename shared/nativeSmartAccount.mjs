@@ -19,13 +19,9 @@ export const TRANSACTION_MAX_BYTES = 102400;
 export const APP_DOMAIN_MAX_BYTES = 256;
 export const BASE_CPU_UNITS = 32768;
 export const CONTRACT_CALL_CPU_UNITS = 32768;
-export const HUYAO_UNIFIED_OPCODE_FEMTO_UNITS = 7242;
-export const HUYAO_UNIFIED_PUSHINT8_OPCODE_FEMTO_UNITS = 7853;
-export const HUYAO_UNIFIED_PUSHINT16_OPCODE_FEMTO_UNITS = 7900;
 export const HUYAO_PROXY_OPCODE_FEMTO_UNITS = 17381;
 export const MAX_VERIFICATION_GAS_DATOSHI = 150000000n;
 
-export const CHECKSIG_GENERIC_INTEROP = '2d9c4132';
 export const CONTRACT_CALL_INTEROP = '627d5b52';
 export const GAS_TOKEN_HASH = '0xd2a4cff31913016155e38e474a2c06d08be276cf';
 export const CRYPTOLIB_HASH = '0x726cb6e0cd8628a1350a611384688911ab75f51b';
@@ -154,7 +150,6 @@ export function toDisplayHash256(value) {
 }
 
 const CORE_BYTES = fromDisplayHash160(CORE_HASH);
-const CHECKSIG_GENERIC_BYTES = fromHex(CHECKSIG_GENERIC_INTEROP, 4);
 const CONTRACT_CALL_BYTES = fromHex(CONTRACT_CALL_INTEROP, 4);
 const TX_DOMAIN_PREFIX = utf8.encode('NeoSA/Tx');
 const ADMIN_DOMAIN_PREFIX = utf8.encode('NeoSA/Admin');
@@ -277,7 +272,7 @@ export function schemeProfile(schemeId, schemes = SCHEMES) {
   return s;
 }
 
-// The tag is already the first byte of both tracks' key commitment preimage.
+// The tag is already the first byte of the registered key commitment preimage.
 // This codec is structural. Network status and key validity are separate checks.
 function taggedKeySize(schemeId, schemes) {
   const scheme = schemeProfile(schemeId, schemes);
@@ -415,36 +410,7 @@ export function pushBytes(data) {
 }
 
 // ============================================================================
-// Track A (Native Unified Witness) & Track B (SmartAccount Proxy) Wire Builders
-// ============================================================================
-
-export function nativeUnifiedScript(commitment32) {
-  return concat(pushBytes(bytes(commitment32, 32, 'commitment')), b(0x41), CHECKSIG_GENERIC_BYTES);
-}
-
-function unifiedInvocationLength(schemePush, keyBytes, signatureBytes) {
-  return schemePush.length + pushEncodedLength(keyBytes) + pushEncodedLength(signatureBytes);
-}
-
-export function nativeUnifiedInvocation(schemeId, publicKey, signature, options = {}) {
-  const scheme = schemeProfile(schemeId, options?.schemes);
-  if (scheme.keyBytes === null || scheme.signatureBytes === null) {
-    fail(`scheme ${schemeId} (${scheme.name}) has no concrete key/signature wire sizes`);
-  }
-  bytes(publicKey, scheme.keyBytes, `scheme ${schemeId} publicKey`);
-  bytes(signature, scheme.signatureBytes, `scheme ${schemeId} signature`);
-  const schemePush = pushSchemeId(schemeId);
-  const size = unifiedInvocationLength(schemePush, publicKey.length, signature.length);
-  if (size > WITNESS_INVOCATION_MAX_BYTES) {
-    fail(`native unified invocation exceeds ${WITNESS_INVOCATION_MAX_BYTES} B limit`);
-  }
-  const script = new Uint8Array(size);
-  script.set(schemePush);
-  const signatureOffset = writePush(script, schemePush.length, publicKey);
-  writePush(script, signatureOffset, signature);
-  return script;
-}
-
+// SmartAccount wire builders
 export function proxyScript(accountId) {
   hash160(accountId, 'accountId');
   return concat(
@@ -520,14 +486,13 @@ function encodeVmArg(arg, depth = 0) {
   fail(`unsupported contractCallScript argument type ${typeof arg}`);
 }
 
-function sortRosterCanonical(thresholdM, members, maxCount, label) {
+function sortRosterCanonical(thresholdM, members, maxCount, label, zeroCount) {
   const m = u8(thresholdM, `${label}ThresholdM`);
   if (!Array.isArray(members)) fail(`${label}s must be an Array`);
-  if (m === 0) {
-    if (members.length !== 0) fail(`disable ${label} proposal (M=0) requires an empty ${label} array`);
-    return [];
+  if (m === 0 && members.length !== zeroCount) {
+    fail(zeroCount === 1 ? 'threshold exit requires exactly [custodyKeyHash]' : 'clearing guardians requires an empty array');
   }
-  if (m < 1 || m > maxCount || members.length < m || members.length > maxCount) {
+  if (m > maxCount || members.length < m || members.length > maxCount) {
     fail(`${label} requires 1 <= M <= N <= ${maxCount}`);
   }
   const list = members.map((item, idx) => Uint8Array.from(bytes(item, 32, `${label}[${idx}]`)));
@@ -537,6 +502,10 @@ function sortRosterCanonical(thresholdM, members, maxCount, label) {
   }
   return list;
 }
+
+// A threshold exit commits to the incumbent fallback. Clearing guardians has no target.
+const normalizeThresholdMembers = (m, members) => sortRosterCanonical(m, members, THRESHOLD_ROSTER_MAX, 'member', 1);
+const normalizeGuardians = (m, guardians) => sortRosterCanonical(m, guardians, GUARDIAN_ROSTER_MAX, 'guardian', 0);
 
 // Snapshot the same payment intent before either planning or reading a receipt.
 export function normalizeGasPayment({ initialPublicKey, accountId, openIfMissing, recipient, amount, script }) {
@@ -675,7 +644,7 @@ export function rotateCustodyScript(accountId, newSchemeId, newKeyHash32, expiry
 
 export function proposeThresholdScript(accountId, expiryBlock, thresholdM, members, authProof = new Uint8Array(), trailingScript = new Uint8Array()) {
   const normalizedAuth = normalizeAdminAuthProof(authProof, 'authProof');
-  const sorted = sortRosterCanonical(thresholdM, members, THRESHOLD_ROSTER_MAX, 'member');
+  const sorted = normalizeThresholdMembers(thresholdM, members);
   return contractCallScript(
     CORE_BYTES,
     'proposeThreshold',
@@ -758,7 +727,7 @@ export function revokeAllSessionsScript(accountId, expiryBlock, authProof = new 
 
 export function setGuardiansScript(accountId, expiryBlock, guardianThresholdM, guardians, authProof = new Uint8Array(), trailingScript = new Uint8Array()) {
   const normalizedAuth = normalizeAdminAuthProof(authProof, 'authProof');
-  const sorted = sortRosterCanonical(guardianThresholdM, guardians, GUARDIAN_ROSTER_MAX, 'guardian');
+  const sorted = normalizeGuardians(guardianThresholdM, guardians);
   return contractCallScript(
     CORE_BYTES,
     'setGuardians',
@@ -1213,67 +1182,8 @@ function takeMinimalPush(program, offset, maxBytes, label) {
   };
 }
 
-function takeMinimalSchemeId(script, offset, label) {
-  if (!(script instanceof Uint8Array) || offset >= script.length) {
-    fail(`${label}: unexpected end of InvocationScript`);
-  }
-  const op = script[offset];
-  if (op >= 0x11 && op <= 0x20) {
-    return { schemeId: op - 0x10, nextOffset: offset + 1 };
-  }
-  if (op === 0x00) {
-    if (offset + 2 > script.length) fail(`${label}: truncated PUSHINT8 schemeId`);
-    const val = script[offset + 1];
-    if (val < 17 || val > 127) {
-      fail(`${label}: non-minimal PUSHINT8 schemeId ${val} (must be in 17..127)`);
-    }
-    return { schemeId: val, nextOffset: offset + 2 };
-  }
-  if (op === 0x01) {
-    if (offset + 3 > script.length) fail(`${label}: truncated PUSHINT16 schemeId`);
-    const lo = script[offset + 1];
-    const hi = script[offset + 2];
-    if (hi !== 0x00 || lo < 128) {
-      fail(`${label}: non-minimal PUSHINT16 schemeId [${lo}, ${hi}] (must encode 128..255)`);
-    }
-    return { schemeId: lo, nextOffset: offset + 3 };
-  }
-  fail(`${label}: expected canonical schemeId integer push (PUSH1..16 / PUSHINT8 / PUSHINT16), got 0x${op.toString(16).padStart(2, '0')}`);
-}
-
 /**
- * Decodes a Track A unified witness InvocationScript (`MinimalPushInt(schemeId) || P(publicKey) || P(rawSignature)`)
- * enforcing minimal canonical push opcodes (REQ-SA-ENC-002, REQ-SA-NATIVE-002) and exact scheme byte sizes.
- */
-export function parseNativeUnifiedInvocation(script, options = {}) {
-  if (!(script instanceof Uint8Array) || script.length === 0 || script.length > WITNESS_INVOCATION_MAX_BYTES) {
-    fail(`native unified InvocationScript must be 1..${WITNESS_INVOCATION_MAX_BYTES} bytes`);
-  }
-  const { schemeId, nextOffset } = takeMinimalSchemeId(script, 0, 'schemeId push');
-  const scheme = schemeProfile(schemeId, options?.schemes);
-  if (scheme.keyBytes === null || scheme.signatureBytes === null) {
-    fail(`scheme ${schemeId} (${scheme.name}) has no concrete wire sizes`);
-  }
-  const pkPush = takeMinimalPush(script, nextOffset, WITNESS_INVOCATION_MAX_BYTES, 'publicKey push');
-  if (pkPush.data.length !== scheme.keyBytes) {
-    fail(`scheme ${schemeId} publicKey length ${pkPush.data.length} !== expected ${scheme.keyBytes}`);
-  }
-  const sigPush = takeMinimalPush(script, pkPush.nextOffset, WITNESS_INVOCATION_MAX_BYTES, 'signature push');
-  if (sigPush.data.length !== scheme.signatureBytes) {
-    fail(`scheme ${schemeId} signature length ${sigPush.data.length} !== expected ${scheme.signatureBytes}`);
-  }
-  if (sigPush.nextOffset !== script.length) {
-    fail('native unified InvocationScript contains trailing bytes');
-  }
-  return Object.freeze({
-    schemeId,
-    publicKey: pkPush.data,
-    signature: sigPush.data,
-  });
-}
-
-/**
- * Decodes a Track B SmartAccount InvocationScript (`P(proofBlob)`) enforcing minimal canonical
+ * Decodes a  SmartAccount InvocationScript (`P(proofBlob)`) enforcing minimal canonical
  * push encoding (REQ-SA-ENC-002) and zero trailing bytes.
  */
 export function parseSmartAccountInvocation(script) {
@@ -1640,25 +1550,6 @@ export function buildSponsoredSigners(payerAccount, accountSigners) {
 }
 
 /**
- * Exact NeoVM verification fee (in datoshi, HF_Huyao + HF_Faun) for one 39-byte Track A unified witness:
- * sigCpuUnits plus exact Huyao opcode femto-units (7,242 for 1..16, 7,853 for 17..127, 7,900 for 128..255)
- * scaled by picoGas ExecFeeFactor.
- */
-export function estimateUnifiedWitnessFee(sigCpuUnits, execFeeFactor = 300000n, schemeId = 1) {
-  const sigCpu = toU64(sigCpuUnits, 'sigCpuUnits');
-  const picoFactor = uint(toU64(execFeeFactor, 'execFeeFactor'), U64, 'execFeeFactor', 1n);
-  const sid = u8(schemeId, 'schemeId');
-  if (sid === 0 || sid === 5) fail(`schemeId ${sid} is invalid or prohibited`);
-  const opcodeFemto = sid <= 16
-    ? HUYAO_UNIFIED_OPCODE_FEMTO_UNITS
-    : sid <= 127
-      ? HUYAO_UNIFIED_PUSHINT8_OPCODE_FEMTO_UNITS
-      : HUYAO_UNIFIED_PUSHINT16_OPCODE_FEMTO_UNITS;
-  const totalFemto = (sigCpu * 1000n + BigInt(opcodeFemto)) * picoFactor;
-  return (totalFemto + 9999999n) / 10000000n;
-}
-
-/**
  * Exact NeoVM verification fee (in datoshi, HF_Huyao + HF_Faun) for one proxyScript witness:
  * System.Contract.Call (32,768 CPU) + SmartAccount.verify BaseCpuUnits (32,768 CPU) + sigCpuSum,
  * plus exact 17,381 Huyao opcode femto-units scaled by picoGas ExecFeeFactor.
@@ -1678,7 +1569,6 @@ function registrationBytes(schemeId, schemes) {
 }
 
 // Fixed v1 templates. The script builders are checked independently against these sizes.
-const UNIFIED_SCRIPT_BYTES = 39;
 const PROXY_SCRIPT_BYTES = 60;
 
 function witnessSize(invocationBytes, verificationBytes) {
@@ -1699,11 +1589,9 @@ export function measureSingleKeyWitnesses(schemeId, options = {}) {
       !Number.isInteger(signatureBytes) || signatureBytes < 1 || signatureBytes > 0xffffffff) {
     fail(`scheme ${schemeId} needs concrete positive UInt32 key and signature lengths`);
   }
-  const nativeBytes = unifiedInvocationLength(pushSchemeId(schemeId), keyBytes, signatureBytes);
   // Opening pushes one blob (tag, scheme ID, key, signature). The registered
   // payment pushes just one tag and the signature, even for IDs above 127.
   return {
-    native: witnessSize(nativeBytes, UNIFIED_SCRIPT_BYTES),
     opening: witnessSize(pushEncodedLength(2 + keyBytes + signatureBytes), PROXY_SCRIPT_BYTES),
     payment: witnessSize(pushEncodedLength(1 + signatureBytes), PROXY_SCRIPT_BYTES),
     registrationBytes: Number(registrationBytes(schemeId, options?.schemes)),
@@ -1829,7 +1717,7 @@ export function estimateTimelockWindow(
 
 /**
  * Sums all verification witness fees in a single transaction against `MaxVerificationGas` (`150,000,000` datoshi).
- * Each entry may be a bigint/number datoshi fee or `{ kind: 'unified' | 'proxy', sigCpuUnits, schemeId? }`.
+ * Each entry may be a bigint/number datoshi fee or `{ kind: 'proxy', sigCpuUnits, schemeId? }`.
  */
 export function estimateTransactionVerificationFee(witnessFeesOrSpecs, options = {}) {
   if (!Array.isArray(witnessFeesOrSpecs)) fail('witnessFeesOrSpecs must be an array');
@@ -1844,9 +1732,6 @@ export function estimateTransactionVerificationFee(witnessFeesOrSpecs, options =
     }
     if (!entry || typeof entry !== 'object') {
       fail(`witness[${idx}] must be a datoshi fee or witness spec object`);
-    }
-    if (entry.kind === 'unified') {
-      return estimateUnifiedWitnessFee(entry.sigCpuUnits, execFeeFactor, entry.schemeId ?? 1);
     }
     if (entry.kind === 'proxy') {
       return estimateProxyWitnessFee(entry.sigCpuUnits, execFeeFactor);
@@ -1865,7 +1750,7 @@ export function estimateTransactionVerificationFee(witnessFeesOrSpecs, options =
       }, 0n);
       return estimateProxyWitnessFee(cpuSum, execFeeFactor);
     }
-    fail(`witness[${idx}] kind must be 'unified', 'proxy', or 'thresholdGenesis'`);
+    fail(`witness[${idx}] kind must be 'proxy', or 'thresholdGenesis'`);
   });
   const totalDatoshi = witnessFeesDatoshi.reduce((acc, fee) => acc + fee, 0n);
   return Object.freeze({
@@ -2265,7 +2150,7 @@ export function validateHardwareSignerCapability(capability, options = {}) {
   if (
     !Number.isSafeInteger(maxWitnessBytes) || maxWitnessBytes < 66
     || !Number.isSafeInteger(maxInvocationBytes) || maxInvocationBytes < 67 || maxInvocationBytes > WITNESS_INVOCATION_MAX_BYTES
-    || !Number.isSafeInteger(maxPreimageBytes) || maxPreimageBytes < 37
+    || !Number.isSafeInteger(maxPreimageBytes) || maxPreimageBytes < 101
   ) {
     fail('hardware capability byte limits are invalid or out of bounds');
   }
@@ -2280,15 +2165,12 @@ export function validateHardwareSignerCapability(capability, options = {}) {
     if (seen.has(sid)) fail(`hardware capability contains duplicate schemeId ${sid}`);
     seen.add(sid);
     const scheme = schemeRegistry[sid];
-    const pkItemLen = pushEncodedLength(scheme.keyBytes);
-    const sigItemLen = pushEncodedLength(scheme.signatureBytes);
-    const schemePushLen = sid <= 16 ? 1 : sid <= 127 ? 2 : 3;
-    const trackAInvLen = schemePushLen + pkItemLen + sigItemLen;
-    if (maxWitnessBytes < sigItemLen || maxWitnessBytes < pkItemLen) {
-      fail(`hardware capability self-contradiction: scheme ${sid} item (${Math.max(pkItemLen, sigItemLen)} B) exceeds maxWitnessBytes (${maxWitnessBytes} B)`);
+    const opening = pushEncodedLength(2 + scheme.keyBytes + scheme.signatureBytes);
+    if (maxWitnessBytes < pushEncodedLength(scheme.signatureBytes) || maxWitnessBytes < pushEncodedLength(scheme.keyBytes)) {
+      fail(`hardware capability self-contradiction: scheme ${sid} key or signature exceeds maxWitnessBytes`);
     }
-    if (maxInvocationBytes < trackAInvLen) {
-      fail(`hardware capability self-contradiction: scheme ${sid} Track A invocation (${trackAInvLen} B) exceeds maxInvocationBytes (${maxInvocationBytes} B)`);
+    if (maxInvocationBytes < opening) {
+      fail(`hardware capability self-contradiction: scheme ${sid} opening invocation (${opening} B) exceeds maxInvocationBytes (${maxInvocationBytes} B)`);
     }
   }
   const authenticated = options?.authenticated !== false;
@@ -2325,9 +2207,7 @@ export function assertHardwareSigningPreflight(capability, request, options = {}
   const schemeRegistry = options?.schemes ?? SCHEMES;
   if (!request || typeof request !== 'object') fail('hardware signing preflight requires a request object');
   const sid = u8(request.schemeId, 'request.schemeId');
-  if (request.track !== undefined && request.track !== 'A' && request.track !== 'B') {
-    fail(`hardware signing preflight track must be 'A' or 'B' (got ${request.track})`);
-  }
+  if (request.track !== undefined) fail('select a signing domain and intent instead of a track');
   if (!cap.effectiveSchemes.includes(sid)) {
     fail(`scheme ${sid} is not permitted on this hardware session (effectiveSchemes=[${cap.effectiveSchemes.join(',')}])`);
   }
@@ -2356,19 +2236,9 @@ export function assertHardwareSigningPreflight(capability, request, options = {}
     fail(`scheme ${sid} (${scheme.name}) is Reserved at launch without live schemeStatuses`);
   }
   const defaultWitnessBytes = pushEncodedLength(scheme.signatureBytes);
-  const schemePushLen = sid <= 16 ? 1 : sid <= 127 ? 2 : 3;
-  const defaultInvBytes = request.track === 'B'
-    ? pushEncodedLength(1 + scheme.signatureBytes)
-    : schemePushLen + pushEncodedLength(scheme.keyBytes) + pushEncodedLength(scheme.signatureBytes);
-  const domainDefaultPreimage = request.domain === 'Dnative'
-    ? 37
-    : request.domain === 'DsaTx'
-      ? 102
-      : request.domain === 'DsaAdmin' || request.domain === 'DsaGuardian'
-        ? 103
-        : request.domain === 'DsaMsg'
-          ? 134
-          : 105;
+  const defaultInvBytes = pushEncodedLength((intent === 'bootstrap' ? 2 + scheme.keyBytes : 1) + scheme.signatureBytes);
+  const domainDefaultPreimage = { DsaTx: 101, DsaAdmin: 105, DsaGuardian: 108, DsaMsg: 134 }[request.domain ?? 'DsaTx'];
+  if (!Number.isInteger(domainDefaultPreimage)) fail('unsupported account signing domain');
   const witnessBytes = request.witnessBytes === undefined ? defaultWitnessBytes : u32(request.witnessBytes, 'witnessBytes');
   const invocationBytes = request.invocationBytes === undefined ? defaultInvBytes : u32(request.invocationBytes, 'invocationBytes');
   const preimageBytes = request.preimageBytes === undefined ? domainDefaultPreimage : u32(request.preimageBytes, 'preimageBytes');
@@ -2447,19 +2317,12 @@ export function createSmartAccountCrypto({
   const keyHash = (schemeId, publicKey) =>
     hashBytes(encodeTaggedPublicKey(schemeId, publicKey, { schemes: schemeRegistry }));
 
-  /** Unified Track A + Track B public key commitment: `SHA256(U8(schemeId) || publicKey)`. */
+  /** Registered public key commitment: `SHA256(U8(schemeId) || publicKey)`. */
   const computeCommitment = (schemeId, publicKey) => keyHash(schemeId, publicKey);
 
-  const nativeUnifiedAddress = (schemeIdOrCommitment, publicKeyOrIsCommitment = false) => {
-    const c = publicKeyOrIsCommitment === true
-      ? bytes(schemeIdOrCommitment, 32, 'commitment')
-      : computeCommitment(schemeIdOrCommitment, publicKeyOrIsCommitment);
-    return scriptHash(nativeUnifiedScript(c));
-  };
-
   const thresholdGenesisHash = (thresholdM, memberKeyHashes) => {
+    if (thresholdM === 0) fail('threshold genesis requires M >= 1');
     const sorted = normalizeThresholdMembers(thresholdM, memberKeyHashes);
-    if (sorted.length === 0) fail('threshold genesis requires M >= 1');
     return hashBytes(concat(
       b(THRESHOLD_GENESIS_DOMAIN, u8(thresholdM, 'thresholdM'), sorted.length),
       ...sorted,
@@ -2468,44 +2331,6 @@ export function createSmartAccountCrypto({
 
   const thresholdGenesisAccountId = (thresholdM, memberKeyHashes) =>
     accountIdFromKeyHash(thresholdGenesisHash(thresholdM, memberKeyHashes));
-
-  const nativeDigest = (networkMagic, rawTxHash32, schemeId) => {
-    const s = u8(schemeId, 'schemeId');
-    const scheme = schemeProfile(s, schemeRegistry);
-    if (scheme.keyBytes === null) fail(`scheme ${s} (${scheme.name}) cannot sign`);
-    const preimage = concat(le32(networkMagic, 'networkMagic'), bytes(rawTxHash32, 32, 'rawTxHash'), b(s));
-    return hashBytes(preimage);
-  };
-
-  /** Off-chain Track A message envelope Dmsg (neo-native-msg/v1) per nep-smartaccount-client-interop. */
-  const nativeMessageDigest = (networkMagic, schemeId, appId, message) => {
-    const s = u8(schemeId, 'schemeId');
-    const scheme = schemeProfile(s, schemeRegistry);
-    if (scheme.keyBytes === null) fail(`scheme ${s} (${scheme.name}) cannot sign`);
-    const appIdBytes = typeof appId === 'string'
-      ? utf8.encode(appId)
-      : appId instanceof Uint8Array
-        ? appId
-        : fail('appId must be a string or Uint8Array');
-    if (appIdBytes.length < 1 || appIdBytes.length > APP_DOMAIN_MAX_BYTES) {
-      fail(`appId must be 1..${APP_DOMAIN_MAX_BYTES} bytes`);
-    }
-    const msgBytes = typeof message === 'string'
-      ? utf8.encode(message)
-      : message instanceof Uint8Array
-        ? message
-        : fail('message must be a string or Uint8Array');
-    const preimage = concat(
-      le32(networkMagic, 'networkMagic'),
-      b(17),
-      utf8.encode('neo-native-msg/v1'),
-      b(s),
-      be32(appIdBytes.length, 'appIdLen'),
-      appIdBytes,
-      msgBytes,
-    );
-    return hashBytes(preimage);
-  };
 
   const accountIdFromKeyHash = (kh) => {
     const id = bytes(kh, 32, 'keyHash').subarray(0, 20);
@@ -2615,23 +2440,6 @@ export function createSmartAccountCrypto({
       bytes(newKeyHash32, 32, 'newKeyHash'),
       le32(expiryBlock, 'expiryBlock'),
     ));
-  };
-
-  const normalizeThresholdMembers = (thresholdM, members) => {
-    if (!Array.isArray(members)) fail('members must be an array');
-    const m = u8(thresholdM, 'thresholdM');
-    if (m === 0) {
-      if (members.length !== 0) fail('thresholdM == 0 requires empty members list');
-      return [];
-    }
-    if (m < 1 || members.length < m || members.length > THRESHOLD_ROSTER_MAX) {
-      fail(`threshold requires 1 <= M <= N <= ${THRESHOLD_ROSTER_MAX}`);
-    }
-    const sorted = members.map((k, idx) => bytes(k, 32, `members[${idx}]`)).sort(compareBytes);
-    for (let i = 1; i < sorted.length; i++) {
-      if (compareBytes(sorted[i - 1], sorted[i]) === 0) fail('duplicate member keyHash');
-    }
-    return sorted;
   };
 
   const proposeThresholdPayloadHash = (expiryBlock, thresholdM, members) => {
@@ -2749,7 +2557,7 @@ export function createSmartAccountCrypto({
     if (guardians === undefined) {
       fail('setGuardiansPayloadHash requires (expiryBlock, guardianGen, guardianThresholdM, guardians)');
     }
-    const sorted = sortRosterCanonical(guardianThresholdM, guardians, GUARDIAN_ROSTER_MAX, 'guardian');
+    const sorted = normalizeGuardians(guardianThresholdM, guardians);
     return hashBytes(concat(
       le32(expiryBlock, 'expiryBlock'),
       be64(toU64(guardianGen, 'guardianGen'), 'guardianGen'),
@@ -2850,30 +2658,6 @@ export function createSmartAccountCrypto({
     fail(`no local verifier wired for scheme ${schemeId} (${scheme.name})`);
   };
 
-  const verifyNativeOffchainMessage = (
-    { networkMagic, schemeId, appId, message, publicKey, signature, expectedAddress },
-    adapters = {},
-  ) => {
-    const sid = u8(schemeId, 'schemeId');
-  if (sid === 0 || sid === 5) fail(`schemeId ${sid} is invalid or prohibited`);
-    const activeRegistry = adapters?.schemes ?? schemeRegistry;
-    const scheme = schemeProfile(sid, activeRegistry);
-    if (scheme.keyBytes === null || scheme.signatureBytes === null) {
-      fail(`scheme ${sid} (${scheme.name}) cannot verify off-chain messages`);
-    }
-    bytes(publicKey, scheme.keyBytes, `scheme ${sid} publicKey`);
-    bytes(signature, scheme.signatureBytes, `scheme ${sid} signature`);
-    const derivedAddr = nativeUnifiedAddress(sid, publicKey);
-    if (expectedAddress !== undefined && expectedAddress !== null) {
-      const targetAddr = expectedAddress instanceof Uint8Array
-        ? hash160(expectedAddress, 'expectedAddress')
-        : fromDisplayHash160(expectedAddress);
-      if (compareBytes(derivedAddr, targetAddr) !== 0) return false;
-    }
-    const dmsg = nativeMessageDigest(networkMagic, sid, appId, message);
-    return verifySignature(sid, dmsg, signature, publicKey, adapters);
-  };
-
   const decodeDisplaySafeText = (value, label, maxBytes = APP_DOMAIN_MAX_BYTES) => {
     let text;
     let rawBytes;
@@ -2889,7 +2673,7 @@ export function createSmartAccountCrypto({
     if (rawBytes.length < 1 || rawBytes.length > maxBytes) {
       fail(`${label} must be 1..${maxBytes} bytes`);
     }
-    if (/[\uD800-\uDFFF]/.test(text)) {
+    if (/[\uD800-\uDFFF]/u.test(text)) {
       fail(`${label} contains lone UTF-16 surrogates`);
     }
     if (/[\x00-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/.test(text)) {
@@ -2914,26 +2698,6 @@ export function createSmartAccountCrypto({
     const hashOnlyWarning = scriptParsed ? null : 'Unparsed Script / Hash-Only Confirmation';
 
     switch (request.domain) {
-      case 'Dnative': {
-        const rawTxHash = bytes(request.rawTxHash, 32, 'rawTxHash');
-        const preimage = concat(le32(magic, 'networkMagic'), rawTxHash, b(sid));
-        const signingDigest = hashBytes(preimage);
-        return Object.freeze({
-          domain: 'Dnative',
-          schemeId: sid,
-          preimageBytes: preimage.length,
-          preimage,
-          signingDigest,
-          warning: hashOnlyWarning,
-          displayFields: Object.freeze({
-            networkMagic: magic,
-            schemeId: sid,
-            schemeName: scheme.name,
-            txHash: toDisplayHash256(rawTxHash),
-            warning: hashOnlyWarning,
-          }),
-        });
-      }
       case 'DsaTx': {
         const acc = hash160(request.accountId, 'accountId');
         const ep = toU64(request.epoch, 'epoch');
@@ -2997,6 +2761,7 @@ export function createSmartAccountCrypto({
             thresholdM: request.thresholdM,
             memberCount: sorted.length,
             members: sorted.map(toHex),
+            ...(request.thresholdM === 0 ? { targetCustodyKeyHash: toHex(sorted[0]) } : {}),
           };
         } else if (tag === ACTION_CANCEL_THRESHOLD || tag === ACTION_CANCEL_RECOVERY) {
           payloadHash = bytes(request.rid, 32, 'rid');
@@ -3033,7 +2798,7 @@ export function createSmartAccountCrypto({
             expiryBlock: request.expiryBlock,
           };
         } else if (tag === ACTION_SET_GUARDIANS) {
-          const sortedG = sortRosterCanonical(request.guardianThresholdM, request.guardians, GUARDIAN_ROSTER_MAX, 'guardian');
+          const sortedG = normalizeGuardians(request.guardianThresholdM, request.guardians);
           payloadHash = setGuardiansPayloadHash(request.expiryBlock, request.guardianGen, request.guardianThresholdM, sortedG);
           actionParams = {
             expiryBlock: request.expiryBlock,
@@ -3153,42 +2918,6 @@ export function createSmartAccountCrypto({
             rosterGen: rg.toString(),
             appDomain: domainText,
             payloadHash: toHex(payloadHash),
-          }),
-        });
-      }
-      case 'Dmsg': {
-        const { text: appText, rawBytes: appBytes } = decodeDisplaySafeText(request.appId, 'appId');
-        if (typeof request.message === 'string' && /[\uD800-\uDFFF]/.test(request.message)) {
-          fail('Dmsg message contains lone UTF-16 surrogates');
-        }
-        const msgBytes = typeof request.message === 'string'
-          ? utf8.encode(request.message)
-          : request.message instanceof Uint8Array
-            ? request.message
-            : fail('message must be a string or Uint8Array');
-        const preimage = concat(
-          le32(magic, 'networkMagic'),
-          b(17),
-          utf8.encode('neo-native-msg/v1'),
-          b(sid),
-          be32(appBytes.length, 'appIdLen'),
-          appBytes,
-          msgBytes,
-        );
-        const signingDigest = hashBytes(preimage);
-        return Object.freeze({
-          domain: 'Dmsg',
-          schemeId: sid,
-          preimageBytes: preimage.length,
-          preimage,
-          signingDigest,
-          warning: null,
-          displayFields: Object.freeze({
-            badge: 'Off-Chain Message',
-            networkMagic: magic,
-            schemeId: sid,
-            appId: appText,
-            messageSha256: toHex(hashBytes(msgBytes)),
           }),
         });
       }
@@ -3560,9 +3289,6 @@ export function createSmartAccountCrypto({
     prepareSingleKeyGasPayment,
     prepareIdentityActivation,
     computeCommitment,
-    nativeUnifiedAddress,
-    nativeDigest,
-    nativeMessageDigest,
     keyHash,
     accountIdFromKeyHash,
     thresholdGenesisHash,
@@ -3591,7 +3317,6 @@ export function createSmartAccountCrypto({
     cancelRecoveryDigest,
     buildOffchainLoginChallenge,
     verifySignature,
-    verifyNativeOffchainMessage,
     buildClearSigningPacket,
     createHardwareFrameReassembler,
     decodeHardwareFrames,

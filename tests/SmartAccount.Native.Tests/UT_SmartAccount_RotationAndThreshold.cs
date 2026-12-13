@@ -90,12 +90,10 @@ namespace Neo.UnitTests.SmartContract.Native
         }
 
         [TestMethod]
-        public void PostQuantumPaymentsKeepOneScriptThroughRotationWithoutTrackA()
+        public void PostQuantumPaymentsKeepOneScriptThroughRotation()
         {
-            ProtocolSettings settings = SaSettings with { SmartAccountEnabled = true, PostQuantumWitnessHeight = null };
+            ProtocolSettings settings = SaSettings;
             Assert.IsTrue(settings.IsSmartAccountEnabled(1));
-            Assert.IsFalse(settings.IsPostQuantumWitnessEnabled(1));
-            Assert.IsFalse(settings.IsPostQuantumWitnessEnabled(uint.MaxValue));
             DataCache snapshot = CreateSnapshot(settings);
             var oldKey = TestSignerKey.CreateMlDsa65(0x11);
             var newKey = TestSignerKey.CreateMlDsa65(0x22);
@@ -140,7 +138,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void RotateCustodyPreservesAddressAndRejectsOldKeyImmediately()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var oldKey = TestSignerKey.CreateEcdsa(0x11, SignatureScheme.Secp256r1Sha256);
             var newKey = TestSignerKey.CreateMlDsa65(0x22);
@@ -170,7 +168,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ThresholdLifecycleEnforces40320BlockDelayAnd10Of10MlDsaCapacity()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0x01);
             BootstrapAccount(snapshot, settings, custody, blockIndex: 1);
@@ -239,18 +237,18 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Mode 1 unified quorum authority: single custody 0x00 MUST FAULT on proposeThreshold & rotateCustody,
             // while M-of-N 0x02 bitmask quorum succeeds for proposeThreshold + cancelThreshold + rotateCustody!
-            byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(readyHeight + 100, 0, []);
+            byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(readyHeight + 100, 0, [custody.KeyHash]);
             byte[] ridClose = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 custody.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, closePayload);
             using (ApplicationEngine singleProp = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(readyHeight + 1),
-                args: [custody.AccountId.ToArray(), (BigInteger)(readyHeight + 100), BigInteger.Zero, MembersParam([]), BuildSingleProofBlob(custody.Sign(ridClose))]))
+                args: [custody.AccountId.ToArray(), (BigInteger)(readyHeight + 100), BigInteger.Zero, MembersParam([custody.KeyHash]), BuildSingleProofBlob(custody.Sign(ridClose))]))
             {
                 Assert.AreEqual(VMState.FAULT, singleProp.State);
             }
 
             byte[] closeQuorum = BuildThresholdProofBlob(sortedRoster, sortedRoster.Select(k => (k, k.Sign(ridClose))).ToList());
             using (ApplicationEngine propClose = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(readyHeight + 1),
-                args: [custody.AccountId.ToArray(), (BigInteger)(readyHeight + 100), BigInteger.Zero, MembersParam([]), closeQuorum]))
+                args: [custody.AccountId.ToArray(), (BigInteger)(readyHeight + 100), BigInteger.Zero, MembersParam([custody.KeyHash]), closeQuorum]))
             {
                 Assert.AreEqual(VMState.HALT, propClose.State, propClose.FaultException?.ToString());
                 propClose.SnapshotCache.Commit();
@@ -296,7 +294,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ThresholdExpiredWindowFaultsAndCanSwitchBackToSingleKey()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateEcdsa(0x61);
             BootstrapAccount(snapshot, settings, custody, blockIndex: 1);
@@ -343,12 +341,26 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Now in mode == 1 (epoch=2, rosterGen=1), propose disabling back to single-key (signed by active M=1 quorum!) and apply
             uint h2 = end + 1;
-            byte[] prop2Payload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h2 + 10, 0, []);
+            // A valid quorum signs each alternative independently. Only the incumbent's explicit hash is eligible.
+            foreach (byte[][] targets in new byte[][][] { [], [sortedTwo[0].KeyHash], hashes })
+            {
+                byte[] payload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h2 + 10, 0, targets);
+                byte[] request = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
+                    custody.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, payload);
+                using ApplicationEngine rejected = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(h2),
+                    args: [custody.AccountId.ToArray(), (BigInteger)(h2 + 10), BigInteger.Zero, MembersParam(targets),
+                        BuildThresholdProofBlob(sortedTwo, [(sortedTwo[0], sortedTwo[0].Sign(request))])]);
+                Assert.AreEqual(VMState.FAULT, rejected.State);
+                var unchanged = (Array)InvokeReadOnly(snapshot, settings, "getAccount", custody.AccountId.ToArray());
+                Assert.IsTrue(unchanged[8].IsNull);
+                Assert.AreEqual(BigInteger.One, unchanged[3].GetInteger());
+            }
+            byte[] prop2Payload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h2 + 10, 0, [custody.KeyHash]);
             byte[] rid2 = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 custody.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, prop2Payload);
             byte[] disableAuth = BuildThresholdProofBlob(sortedTwo, [(sortedTwo[0], sortedTwo[0].Sign(rid2))]);
             using (ApplicationEngine p2 = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(h2),
-                args: [custody.AccountId.ToArray(), (BigInteger)(h2 + 10), BigInteger.Zero, MembersParam([]), disableAuth]))
+                args: [custody.AccountId.ToArray(), (BigInteger)(h2 + 10), BigInteger.Zero, MembersParam([custody.KeyHash]), disableAuth]))
             {
                 Assert.AreEqual(VMState.HALT, p2.State);
                 p2.SnapshotCache.Commit();
@@ -371,7 +383,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ThresholdSlhDsa8Of10VerifiesUnderCeilingAnd9Of10ProposalFaults()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0x41);
             BootstrapAccount(snapshot, settings, custody, blockIndex: 1);
@@ -464,7 +476,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void Threshold4Of5MlDsa65AndAdversarialProofRejections()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0x51);
             BootstrapAccount(snapshot, settings, custody, blockIndex: 1);
@@ -555,7 +567,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void AdversarialRotateAndProposeThresholdFaultCases()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var oldKey = TestSignerKey.CreateEcdsa(0xa1, SignatureScheme.Secp256r1Sha256);
             var key2 = TestSignerKey.CreateMlDsa65(0xa2);
@@ -671,7 +683,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void CancelThresholdWorksForCustodyInSingleModeAndRejectsSingleProofInThresholdMode()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xb1);
             var m1 = TestSignerKey.CreateMlDsa65(0xb2);
@@ -757,12 +769,12 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Now in Mode 1 (epoch=2, rosterGen=2): propose disabling back to Mode 0 (quorum authorized!),
             // verify custody 0x00 cancel FAULTs, quorum 0x02 succeeds and bumps rosterGen 2 -> 3
-            byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(ready1 + 100, 0, []);
+            byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(ready1 + 100, 0, [custody.KeyHash]);
             byte[] ridClose = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 custody.AccountId, 2UL, 2UL, SmartAccountProtocol.AdminActionProposeThreshold, closePayload);
             byte[] propCloseQuorum = BuildThresholdProofBlob(sortedTwo, sortedTwo.Select(k => (k, k.Sign(ridClose))).ToList());
             using (ApplicationEngine pClose = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(ready1 + 1),
-                args: [custody.AccountId.ToArray(), (BigInteger)(ready1 + 100), BigInteger.Zero, MembersParam([]), propCloseQuorum]))
+                args: [custody.AccountId.ToArray(), (BigInteger)(ready1 + 100), BigInteger.Zero, MembersParam([custody.KeyHash]), propCloseQuorum]))
             {
                 Assert.AreEqual(VMState.HALT, pClose.State);
                 pClose.SnapshotCache.Commit();
@@ -786,7 +798,7 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Replaying cancelled propCloseQuorum in Mode 1 also FAULTs
             using (ApplicationEngine replayClose = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(ready1 + 3),
-                args: [custody.AccountId.ToArray(), (BigInteger)(ready1 + 100), BigInteger.Zero, MembersParam([]), propCloseQuorum]))
+                args: [custody.AccountId.ToArray(), (BigInteger)(ready1 + 100), BigInteger.Zero, MembersParam([custody.KeyHash]), propCloseQuorum]))
             {
                 Assert.AreEqual(VMState.FAULT, replayClose.State);
             }
@@ -795,7 +807,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ScopedSessionKeyEnforcesExpiryContractScopeAndAutoInvalidatesOnRotation()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xc1);
             var sessionKey = TestSignerKey.CreateEcdsa(0xc2, SignatureScheme.Secp256r1Sha256);
@@ -1024,7 +1036,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void CalledByGuardSessionEnforcesLayer2GuardWithoutHooksAndExposesGetTxSessionKey()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xe1);
             var agentKey = TestSignerKey.CreateEcdsa(0xe2, SignatureScheme.Secp256r1Sha256);
@@ -1231,7 +1243,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void NativeSocialRecoveryFullLifecycleCancelReplayGuardAndThresholdReset()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var owner = TestSignerKey.CreateMlDsa65(0xf1);
             var g1 = TestSignerKey.CreateMlDsa65(0xf2);
@@ -1239,10 +1251,25 @@ namespace Neo.UnitTests.SmartContract.Native
             var g3 = TestSignerKey.CreateMlDsa65(0xf4);
             var recoveredKey = TestSignerKey.CreateMlDsa65(0xf5);
 
+            Array ReadRecovery() => (Array)InvokeReadOnly(snapshot, settings, "getRecovery", owner.AccountId.ToArray());
+            (uint Ready, uint End) RecoveryWindow(uint submittedAt, int generation, byte[] rid)
+            {
+                Array state = ReadRecovery();
+                var pending = (Array)state[3];
+                Assert.AreEqual((BigInteger)generation, state[1].GetInteger());
+                Assert.AreEqual(state[1].GetInteger(), pending[6].GetInteger());
+                Assert.AreSequenceEqual(rid, pending[0].GetSpan().ToArray());
+                uint ready = (uint)pending[3].GetInteger();
+                uint end = (uint)pending[4].GetInteger();
+                Assert.AreEqual(submittedAt + SmartAccountProtocol.RecoveryMinDelayBlocks, ready);
+                Assert.AreEqual(ready + SmartAccountProtocol.RecoveryWindowBlocks, end);
+                return (ready, end);
+            }
+
             BootstrapAccount(snapshot, settings, owner, blockIndex: 1);
             UInt160 missingAccountId = UInt160.Parse("0x0101010101010101010101010101010101010101");
             Assert.IsTrue(InvokeReadOnly(snapshot, settings, "getRecovery", missingAccountId.ToArray()).IsNull);
-            Array initRec = (Array)InvokeReadOnly(snapshot, settings, "getRecovery", owner.AccountId.ToArray());
+            Array initRec = ReadRecovery();
             Assert.AreEqual(BigInteger.Zero, initRec[0].GetInteger());
             Assert.AreEqual(BigInteger.Zero, initRec[1].GetInteger());
             Assert.AreEqual(0, ((Array)initRec[2]).Count);
@@ -1293,7 +1320,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 sg.SnapshotCache.Commit();
             }
 
-            Array recState = (Array)InvokeReadOnly(snapshot, settings, "getRecovery", owner.AccountId.ToArray());
+            Array recState = ReadRecovery();
             Assert.AreEqual((BigInteger)2, recState[0].GetInteger()); // M=2
             Assert.AreEqual((BigInteger)1, recState[1].GetInteger()); // guardianGen=1
             Assert.IsTrue(recState[3].IsNull);
@@ -1314,6 +1341,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.AreSequenceEqual(rid1, init1.ResultStack.Pop().GetSpan().ToArray());
                 init1.SnapshotCache.Commit();
             }
+            var first = RecoveryWindow(initHeight, 2, rid1);
 
             // Duplicate initiateRecovery rejected
             using (ApplicationEngine dup = InvokeNative(snapshot, settings, "initiateRecovery", persistingBlock: MakeBlock(initHeight + 1),
@@ -1323,13 +1351,14 @@ namespace Neo.UnitTests.SmartContract.Native
             }
 
             // Premature finalizeRecovery rejected
-            using (ApplicationEngine earlyFin = InvokeNative(snapshot, settings, "finalizeRecovery", persistingBlock: MakeBlock(initHeight + 10),
+            using (ApplicationEngine earlyFin = InvokeNative(snapshot, settings, "finalizeRecovery", persistingBlock: MakeBlock(first.Ready - 1),
                 args: [owner.AccountId.ToArray()]))
             {
                 Assert.AreEqual(VMState.FAULT, earlyFin.State);
+                Assert.AreEqual(SmartAccountProtocol.ErrorRecoveryWindowInvalid, earlyFin.FaultException.GetBaseException().Message);
             }
 
-            // Active custody cancels recovery -> bumps guardianGen=2 so guardianProof1 CANNOT be replayed!
+            // The current threshold quorum cancels the request and advances guardianGen from 2 to 3.
             byte[] cancelDigest = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 owner.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionCancelRecovery, rid1);
             byte[] cancelAuth = BuildThresholdProofBlob(custodyRoster, [(owner, owner.Sign(cancelDigest)), (g1, g1.Sign(cancelDigest))]);
@@ -1340,13 +1369,16 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.Contains(n => n.EventName == SmartAccountProtocol.EventRecoveryCancelled, can.Notifications);
                 can.SnapshotCache.Commit();
             }
+            Array cancelled = ReadRecovery();
+            Assert.AreEqual((BigInteger)3, cancelled[1].GetInteger());
+            Assert.IsTrue(cancelled[3].IsNull);
             using (ApplicationEngine replay = InvokeNative(snapshot, settings, "initiateRecovery", persistingBlock: MakeBlock(initHeight + 3),
                 args: [owner.AccountId.ToArray(), (BigInteger)recoveredKey.SchemeId, recoveredKey.KeyHash, (BigInteger)initExpiry, guardianProof1]))
             {
                 Assert.AreEqual(VMState.FAULT, replay.State);
             }
 
-            // Guardians (g2 + g3) re-initiate at guardianGen=3 (bumped by initiateRecovery + cancelRecovery), wait 40,320 blocks, and finalize Recovery permissionlessly
+            // Guardians sign at generation 3. Submission advances it to 4. Finalization keeps it at 4.
             uint init2Height = initHeight + 5;
             byte[] init2Payload = SmartAccountProtocol.ComputeInitiateRecoveryPayloadHash(recoveredKey.SchemeId, recoveredKey.KeyHash, init2Height + 50);
             byte[] rid2 = SmartAccountProtocol.ComputeGuardianDigest(settings.Network, NativeContract.SmartAccount.Hash,
@@ -1359,7 +1391,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 init2.SnapshotCache.Commit();
             }
 
-            uint finHeight = init2Height + SmartAccountProtocol.RecoveryMinDelayBlocks;
+            uint finHeight = RecoveryWindow(init2Height, 4, rid2).Ready;
             using (ApplicationEngine fin = InvokeNative(snapshot, settings, "finalizeRecovery", persistingBlock: MakeBlock(finHeight),
                 args: [owner.AccountId.ToArray()]))
             {
@@ -1367,6 +1399,9 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.Contains(n => n.EventName == SmartAccountProtocol.EventRecoveryFinalized, fin.Notifications);
                 fin.SnapshotCache.Commit();
             }
+            Array finalized = ReadRecovery();
+            Assert.AreEqual((BigInteger)4, finalized[1].GetInteger());
+            Assert.IsTrue(finalized[3].IsNull);
 
             // Account is now Mode 0 SingleKey under recoveredKey at epoch=3, rosterGen=2, proxy address UNCHANGED!
             Array finalState = (Array)InvokeReadOnly(snapshot, settings, "getAccount", owner.AccountId.ToArray());
@@ -1400,7 +1435,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.AreEqual(VMState.HALT, clr.State, clr.FaultException?.ToString());
                 clr.SnapshotCache.Commit();
             }
-            Array clearedRec = (Array)InvokeReadOnly(snapshot, settings, "getRecovery", owner.AccountId.ToArray());
+            Array clearedRec = ReadRecovery();
             Assert.AreEqual(BigInteger.Zero, clearedRec[0].GetInteger());
             Assert.AreEqual((BigInteger)5, clearedRec[1].GetInteger());
             Assert.AreEqual(0, ((Array)clearedRec[2]).Count);
@@ -1423,13 +1458,14 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.AreEqual(VMState.HALT, rsg.State, rsg.FaultException?.ToString());
                 rsg.SnapshotCache.Commit();
             }
-            Array reSetState = (Array)InvokeReadOnly(snapshot, settings, "getRecovery", owner.AccountId.ToArray());
+            Array reSetState = ReadRecovery();
             Assert.AreEqual((BigInteger)6, reSetState[1].GetInteger()); // guardianGen advanced across initiate + clear + re-enable
 
             // (b) Expired recovery CANNOT be replayed with old guardianProof (initiateRecovery bumped guardianGen 6 -> 7),
             //     and CAN be replaced cleanly with a fresh guardianGen=7 signature instead of causing permanent lockout!
             uint expInitHeight = hClear + 2;
-            uint expDeadline = expInitHeight + 200_000;
+            // Keep the signing deadline independent of the recovery window under test.
+            const uint expDeadline = uint.MaxValue;
             byte[] expPayload = SmartAccountProtocol.ComputeInitiateRecoveryPayloadHash(g1.SchemeId, g1.KeyHash, expDeadline);
             byte[] ridExp = SmartAccountProtocol.ComputeGuardianDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 owner.AccountId, 3UL, 6UL, SmartAccountProtocol.GuardianActionInitiateRecovery, expPayload);
@@ -1441,16 +1477,23 @@ namespace Neo.UnitTests.SmartContract.Native
                 initExp.SnapshotCache.Commit();
             }
 
-            uint afterEndHeight = expInitHeight + SmartAccountProtocol.RecoveryMinDelayBlocks + SmartAccountProtocol.ThresholdWindowBlocks + 1;
+            var expired = RecoveryWindow(expInitHeight, 7, ridExp);
+            byte[] ridFresh = SmartAccountProtocol.ComputeGuardianDigest(settings.Network, NativeContract.SmartAccount.Hash,
+                owner.AccountId, 3UL, 7UL, SmartAccountProtocol.GuardianActionInitiateRecovery, expPayload);
+            byte[] freshProof = BuildThresholdProofBlob(guardians, [(g1, g1.Sign(ridFresh)), (g2, g2.Sign(ridFresh))]);
+            using (ApplicationEngine atEnd = InvokeNative(snapshot, settings, "initiateRecovery", persistingBlock: MakeBlock(expired.End),
+                args: [owner.AccountId.ToArray(), (BigInteger)g1.SchemeId, g1.KeyHash, (BigInteger)expDeadline, freshProof]))
+            {
+                Assert.AreEqual(VMState.FAULT, atEnd.State);
+                Assert.AreEqual(SmartAccountProtocol.ErrorRecoveryExists, atEnd.FaultException.GetBaseException().Message);
+            }
+            uint afterEndHeight = checked(expired.End + 1);
             using (ApplicationEngine replayExp = InvokeNative(snapshot, settings, "initiateRecovery", persistingBlock: MakeBlock(afterEndHeight),
                 args: [owner.AccountId.ToArray(), (BigInteger)g1.SchemeId, g1.KeyHash, (BigInteger)expDeadline, expProof]))
             {
                 Assert.AreEqual(VMState.FAULT, replayExp.State);
             }
 
-            byte[] ridFresh = SmartAccountProtocol.ComputeGuardianDigest(settings.Network, NativeContract.SmartAccount.Hash,
-                owner.AccountId, 3UL, 7UL, SmartAccountProtocol.GuardianActionInitiateRecovery, expPayload);
-            byte[] freshProof = BuildThresholdProofBlob(guardians, [(g1, g1.Sign(ridFresh)), (g2, g2.Sign(ridFresh))]);
             using (ApplicationEngine initFresh = InvokeNative(snapshot, settings, "initiateRecovery", persistingBlock: MakeBlock(afterEndHeight),
                 args: [owner.AccountId.ToArray(), (BigInteger)g1.SchemeId, g1.KeyHash, (BigInteger)expDeadline, freshProof]))
             {
@@ -1459,12 +1502,13 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.Contains(n => n.EventName == SmartAccountProtocol.EventRecoveryInitiated, initFresh.Notifications);
                 initFresh.SnapshotCache.Commit();
             }
+            RecoveryWindow(afterEndHeight, 8, ridFresh);
         }
 
         [TestMethod]
         public void VerifyMessageSupportsSingleAndBitmaskThresholdAcrossDomainsAndEpoch()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xd1);
             var m1 = TestSignerKey.CreateMlDsa65(0xd2);
@@ -1525,7 +1569,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void VerifyMessageRejectsSessionKeyProofAndGrantRejectsOwnProxyAddress()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xe1);
             var sessionKey = TestSignerKey.CreateMlDsa65(0xe2);
@@ -1581,7 +1625,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ProposeThresholdAccountsForExactProxyWrapperCpuNearMaxVerificationGas()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xe4);
             BootstrapAccount(snapshot, settings, custody, blockIndex: 1);
@@ -1629,7 +1673,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void DisableThresholdBlockedWhenCustodySchemeInactive()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateEcdsa(0xe5, SignatureScheme.Secp256r1Sha256);
             var m1 = TestSignerKey.CreateMlDsa65(0xe6);
@@ -1662,16 +1706,38 @@ namespace Neo.UnitTests.SmartContract.Native
                 a.SnapshotCache.Commit();
             }
 
+            var newcomer = TestSignerKey.CreateMlDsa65(0xe8);
+            RegisterKeyOnChain(snapshot, settings, newcomer, blockIndex: h1);
             try
             {
+                // Registration alone does not make a key an incumbent during retirement.
+                CryptoLib.SchemeStatusOverride = id => id == SignatureScheme.MlDsa65 ? SignatureSchemeStatus.Retiring : null;
+                foreach (var (target, expected) in new[] { (hashes[1], VMState.HALT), (newcomer.KeyHash, VMState.FAULT) })
+                {
+                    DataCache branch = snapshot.CloneCache();
+                    byte[] payload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h1 + 200, 1, [target]);
+                    byte[] digest = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
+                        custody.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, payload);
+                    byte[] proof = BuildThresholdProofBlob(sorted, sorted.Select(k => (k, k.Sign(digest))).ToList());
+                    using ApplicationEngine proposed = InvokeNative(branch, settings, "proposeThreshold", persistingBlock: MakeBlock(h1 + 1),
+                        args: [custody.AccountId.ToArray(), (BigInteger)(h1 + 200), BigInteger.One, MembersParam([target]), proof]);
+                    Assert.AreEqual(expected, proposed.State, proposed.FaultException?.ToString());
+                    if (expected == VMState.FAULT) continue;
+                    proposed.SnapshotCache.Commit();
+                    using ApplicationEngine applied = InvokeNative(branch, settings, "applyThreshold",
+                        persistingBlock: MakeBlock(h1 + 1 + SmartAccountProtocol.ThresholdDelayBlocks),
+                        args: [custody.AccountId.ToArray()]);
+                    Assert.AreEqual(VMState.HALT, applied.State, applied.FaultException?.ToString());
+                }
+
                 // If custody ECDSA scheme becomes ReservedOrInactive, proposing M=0 threshold disable MUST FAULT
                 CryptoLib.SchemeStatusOverride = id => id == SignatureScheme.Secp256r1Sha256 ? SignatureSchemeStatus.ReservedOrInactive : null;
-                byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h1 + 200, 0, []);
+                byte[] closePayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(h1 + 200, 0, [custody.KeyHash]);
                 byte[] closeRid = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                     custody.AccountId, 2UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, closePayload);
                 byte[] quorumProof = BuildThresholdProofBlob(sorted, sorted.Select(k => (k, k.Sign(closeRid))).ToList());
                 using (ApplicationEngine badCloseProp = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(h1 + 1),
-                    args: [custody.AccountId.ToArray(), (BigInteger)(h1 + 200), BigInteger.Zero, MembersParam([]), quorumProof]))
+                    args: [custody.AccountId.ToArray(), (BigInteger)(h1 + 200), BigInteger.Zero, MembersParam([custody.KeyHash]), quorumProof]))
                 {
                     Assert.AreEqual(VMState.FAULT, badCloseProp.State);
                 }
@@ -1679,7 +1745,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 // Propose M=0 while custody scheme is Active, then disable scheme before applyThreshold -> applyThreshold MUST FAULT
                 CryptoLib.SchemeStatusOverride = null;
                 using (ApplicationEngine okCloseProp = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(h1 + 2),
-                    args: [custody.AccountId.ToArray(), (BigInteger)(h1 + 200), BigInteger.Zero, MembersParam([]), quorumProof]))
+                    args: [custody.AccountId.ToArray(), (BigInteger)(h1 + 200), BigInteger.Zero, MembersParam([custody.KeyHash]), quorumProof]))
                 {
                     Assert.AreEqual(VMState.HALT, okCloseProp.State, okCloseProp.FaultException?.ToString());
                     okCloseProp.SnapshotCache.Commit();
@@ -1692,6 +1758,11 @@ namespace Neo.UnitTests.SmartContract.Native
                 {
                     Assert.AreEqual(VMState.FAULT, blockedApply.State);
                 }
+                CryptoLib.SchemeStatusOverride = id => id == SignatureScheme.Secp256r1Sha256 ? SignatureSchemeStatus.Retiring : null;
+                using ApplicationEngine incumbentApply = InvokeNative(snapshot.CloneCache(), settings, "applyThreshold",
+                    persistingBlock: MakeBlock(h1 + 2 + SmartAccountProtocol.ThresholdDelayBlocks),
+                    args: [custody.AccountId.ToArray()]);
+                Assert.AreEqual(VMState.HALT, incumbentApply.State, incumbentApply.FaultException?.ToString());
             }
             finally
             {
@@ -1702,7 +1773,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void ProposeThresholdOverwriteEmitsThresholdCancelledAndFastRejectsMismatchedWitness()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
             var custody = TestSignerKey.CreateMlDsa65(0xe8);
             var m1 = TestSignerKey.CreateMlDsa65(0xe9);
@@ -1777,7 +1848,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.AreEqual(VMState.FAULT, replayAfterOverwrite.State);
             }
 
-            // Mismatched Signers[0].Account != witness.ScriptHash rejects in VerifyOrdinaryWitness pre-check
+            // VerifyWitness rejects a mismatch between Signers[0].Account and witness.ScriptHash.
             Transaction mismatched = MakeDailyTx(custody, settings, 1UL, 1UL, dsatx => BuildSingleProofBlob(custody.Sign(dsatx)));
             mismatched.Signers[0].Account = m1.ProxyAddress;
             Assert.IsFalse(mismatched.VerifyWitnesses(settings, snapshot, 120_000_000));
@@ -1786,7 +1857,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void SessionMidTxAndIntraBlockRevocationCannotEscalateToMasterOrSpend()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var custody = TestSignerKey.CreateMlDsa65(0x91);
@@ -1993,7 +2064,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void SessionDeadGenerationRevokeSameEpochOverwriteAndStorageUpdateBillingVerified()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var custody = TestSignerKey.CreateMlDsa65(0x93);
@@ -2086,10 +2157,10 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void MultiSignerTrackASponsorAndDualSmartAccountsIsolateSessionIntrospection()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
-            var sponsorTrackA = TestSignerKey.CreateMlDsa65(0x97);
+            var sponsor = TestSignerKey.CreateMlDsa65(0x97);
             var accountA = TestSignerKey.CreateEcdsa(0x98);
             var sessionA = TestSignerKey.CreateEcdsa(0x99);
             var accountB = TestSignerKey.CreateMlDsa65(0x9A);
@@ -2097,7 +2168,8 @@ namespace Neo.UnitTests.SmartContract.Native
             BootstrapAccountOnChain(snapshot, settings, accountA);
             BootstrapAccountOnChain(snapshot, settings, accountB);
             RegisterKeyOnChain(snapshot, settings, sessionA);
-            MintGas(snapshot, settings, sponsorTrackA.NativeAddress, 100_00000000);
+            BootstrapAccountOnChain(snapshot, settings, sponsor);
+            MintGas(snapshot, settings, sponsor.ProxyAddress, 100_00000000);
 
             // Deploy allowed contract that reads getTxSessionKey(accountA) and getTxSessionKey(accountB)
             byte[] targetScript;
@@ -2159,7 +2231,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 ValidUntilBlock = 80,
                 Attributes = [],
                 Signers = [
-                    new Signer { Account = sponsorTrackA.NativeAddress, Scopes = WitnessScope.None },
+                    new Signer { Account = sponsor.ProxyAddress, Scopes = WitnessScope.None },
                     new Signer { Account = accountA.ProxyAddress, Scopes = WitnessScope.CustomContracts, AllowedContracts = [targetContract.Hash] },
                     new Signer { Account = accountB.ProxyAddress, Scopes = WitnessScope.CustomContracts, AllowedContracts = [targetContract.Hash] },
                 ],
@@ -2167,8 +2239,8 @@ namespace Neo.UnitTests.SmartContract.Native
                 Witnesses = [
                     new Witness
                     {
-                        InvocationScript = BuildNativeUnifiedInvocation(sponsorTrackA.SchemeId, sponsorTrackA.PublicKey, new byte[3309]),
-                        VerificationScript = sponsorTrackA.NativeVerifScript,
+                        InvocationScript = PushMinimal(BuildSingleProofBlob(new byte[3309])),
+                        VerificationScript = sponsor.ProxyScript,
                     },
                     new Witness
                     {
@@ -2186,7 +2258,6 @@ namespace Neo.UnitTests.SmartContract.Native
             long quotedFee = Neo.Wallets.Helper.CalculateNetworkFee(multiTx, snapshot, settings);
             multiTx.NetworkFee = quotedFee;
 
-            byte[] dSponsor = SmartAccountProtocol.ComputeNativeDigest(settings.Network, multiTx.Hash.GetSpan(), sponsorTrackA.SchemeId);
             byte[] dAccountA = SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 accountA.AccountId, 1UL, 0UL, multiTx.Hash.GetSpan());
             byte[] dAccountB = SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash,
@@ -2194,8 +2265,8 @@ namespace Neo.UnitTests.SmartContract.Native
             multiTx.Witnesses = [
                 new Witness
                 {
-                    InvocationScript = BuildNativeUnifiedInvocation(sponsorTrackA.SchemeId, sponsorTrackA.PublicKey, sponsorTrackA.Sign(dSponsor)),
-                    VerificationScript = sponsorTrackA.NativeVerifScript,
+                    InvocationScript = PaymentWitness(sponsor, settings, multiTx).InvocationScript,
+                    VerificationScript = sponsor.ProxyScript,
                 },
                 new Witness
                 {
@@ -2226,7 +2297,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void StatefulAgentPolicyGuardEnforcesPerSessionQuotasMasterAdminAndBlocksOracleCallbackEscalation()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var custody = TestSignerKey.CreateMlDsa65(0xA1);
@@ -2659,7 +2730,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void UnifiedLifecycleDrillsAndColdPersistenceReloadRoundTrip()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             // === Drill 1 (REQ-SA-GATE-001): Classical -> PQ Rotation On-Chain + Off-Chain Double Rejection ===
@@ -2840,11 +2911,11 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Add pending proposal (0x58: M=0 disable back to single-key) & pending recovery (0x5B) at (epoch=3, rosterGen=1)
             uint postApplyExpiry = applyHeight + 100;
-            byte[] propDisableP = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(postApplyExpiry, 0, []);
+            byte[] propDisableP = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(postApplyExpiry, 0, [spareRestoredPq.KeyHash]);
             byte[] propDisableD = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 originalAccountId, 3UL, 1UL, SmartAccountProtocol.AdminActionProposeThreshold, propDisableP);
             using (ApplicationEngine p2 = InvokeNative(snapshot, settings, "proposeThreshold", persistingBlock: MakeBlock(applyHeight + 1),
-                args: [originalAccountId.ToArray(), (BigInteger)postApplyExpiry, BigInteger.Zero, MembersParam([]),
+                args: [originalAccountId.ToArray(), (BigInteger)postApplyExpiry, BigInteger.Zero, MembersParam([spareRestoredPq.KeyHash]),
                     BuildThresholdProofBlob(rosterSorted, rosterSorted.Select(k => (k, k.Sign(propDisableD))).ToList())]))
             {
                 Assert.AreEqual(VMState.HALT, p2.State, p2.FaultException?.ToString());
@@ -2879,7 +2950,11 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual((BigInteger)3, coldAcc[4].GetInteger()); // epoch == 3 (rotateCustody -> 2, applyThreshold -> 3)
             Assert.AreEqual((BigInteger)1, coldAcc[5].GetInteger()); // rosterGen == 1
             Assert.AreEqual((BigInteger)2, coldAcc[6].GetInteger()); // thresholdM == 2
-            Assert.IsFalse(coldAcc[8].IsNull); // 0x58 pendingChange survived cold reload!
+            var exit = (Array)coldAcc[8];
+            Assert.AreEqual(BigInteger.Zero, exit[5].GetInteger());
+            var targets = (Array)exit[6];
+            Assert.HasCount(1, targets);
+            Assert.AreSequenceEqual(spareRestoredPq.KeyHash, targets[0].GetSpan().ToArray());
 
             // Active session at (epoch=2, rosterGen=0) is invalidated after applyThreshold bumped (epoch=3, rosterGen=1), and tombstoned session remains null
             Assert.IsTrue(InvokeReadOnly(coldSnapshot, settings, "getSessionKey", originalAccountId.ToArray(), sessRevoked.KeyHash).IsNull);
@@ -2918,7 +2993,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void NativeWitnessRulesBooleanSubScopingEnforcesSessionBoundariesForAiAgents()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var custody = TestSignerKey.CreateMlDsa65(0xC1);
@@ -3236,7 +3311,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void LiveCheckWitnessRejectsStaleSingleBootstrapThresholdAndSessionAcrossTxBlockAndOracle()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var k1 = TestSignerKey.CreateMlDsa65(0xD1);
@@ -3404,7 +3479,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void WitnessFirstSelfAuthenticationAtomicOnboardingAndAdversarialRejections()
         {
-            ProtocolSettings settings = SaAndNativeWitnessSettings;
+            ProtocolSettings settings = SaSettings;
             DataCache snapshot = CreateSnapshot(settings);
 
             var founder = TestSignerKey.CreateMlDsa65(0xE1);
@@ -3724,10 +3799,10 @@ namespace Neo.UnitTests.SmartContract.Native
         [DataRow(5u, 201600u)]
         public void TimelockWindowSamplesPolicyAtCreationAcrossEchidna(uint height, uint delay)
         {
-            var settings = SaAndNativeWitnessSettings with
+            var settings = SaSettings with
             {
                 MillisecondsPerBlock = 15000,
-                Hardforks = SaAndNativeWitnessSettings.Hardforks.SetItem(Hardfork.HF_Echidna, 4)
+                Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Echidna, 4)
             };
             DataCache snapshot = CreateSnapshot(settings);
             var policyKey = StorageKey.Create(NativeContract.Policy.Id, 21);
@@ -3755,10 +3830,10 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void Policy3SecondBlockTimeScalesTimelocksTo201600AndGetRecoveryTracksGuardianGen0To3()
         {
-            ProtocolSettings settings3s = SaAndNativeWitnessSettings with
+            ProtocolSettings settings3s = SaSettings with
             {
                 MillisecondsPerBlock = 3000,
-                Hardforks = SaAndNativeWitnessSettings.Hardforks.SetItem(Hardfork.HF_Echidna, 0)
+                Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Echidna, 0)
             };
             DataCache snapshot = CreateSnapshot(settings3s);
             snapshot.GetAndChange(StorageKey.Create(NativeContract.Policy.Id, 21), () => new StorageItem(3000))!.Set(3000);

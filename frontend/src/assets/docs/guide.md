@@ -18,15 +18,14 @@ The wallet selects the step from the saved identity and trusted chain state. Use
 
 ## Recognizing existing addresses
 
-All three formats support direct payment. Sponsorship is optional. The lengths below refer to verification scripts.
+Both accounts can pay directly. Sponsorship is optional. The lengths below refer to verification scripts.
 
 | Account | Verification script | After rotation |
 |---|---|---|
 | Traditional account (single key) | 40 B, embeds a P-256 public key | New address |
-| Native post-quantum account (Track A) | 39 B, commits to the scheme and public key. Each witness supplies both and a signature. | New address |
-| SmartAccount (Track B) | 60 B, binds an account ID. After registration the node reads current authority on chain. | Same address |
+| SmartAccount | 60 B, binds an account ID. After registration the node reads current authority on chain. | Same address |
 
-The 39 B registration-free path requires separate network activation and also supports ECDSA. Its length alone cannot identify the scheme. Traditional multisignature scripts have a separate format. Existing fixed-key addresses retain their balances until the owner explicitly transfers funds to a SmartAccount.
+Traditional accounts retain their original addresses. Moving their assets into SmartAccount requires an explicit transfer. Replacing a registered key never requires moving assets.
 
 ## Why the address stays the same
 

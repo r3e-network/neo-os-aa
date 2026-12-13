@@ -14,7 +14,7 @@ For `neo-sa-origin/v1` distinguish locating an identity, authorizing the opening
 |---|---|
 | Only the origin child key is disclosed after rotation | An existing account cannot be opened again. Check custody, threshold, guardian and live session roles. An origin with no remaining role can locate the identity but has no authority over it. |
 | The mnemonic or root seed is disclosed | Include other credentials derived from that root in the response. Move to a trusted independent root or device and check every role and backup. |
-| ML-DSA-65 as a whole loses trust | Suspend new openings and grants relying on it. Inventory native post-quantum addresses, current custody, quorums, guardians and sessions. A different key using the same scheme retains that dependency. A purely historical origin and a current sole signer have different exposure. |
+| ML-DSA-65 as a whole loses trust | Suspend new openings and grants relying on it. Inventory current custody, quorums, guardians and sessions. A different key using the same scheme retains that dependency. A purely historical origin and a current sole signer have different exposure. |
 
 `Retiring` supports planned migration and still accepts eligible existing signatures. It cannot provide an emergency freeze. If existing authority can no longer distinguish legitimate signatures, neither a late rotation nor recovery is guaranteed. Full deactivation, historical replay and treatment of affected accounts require coordinated network decisions. Schemes `03`, `06` and `07` are reserved at baseline and are not live post-quantum substitutes.
 
@@ -30,7 +30,7 @@ The release gate requires 0 high/critical production vulnerabilities in both the
 
 Per [nep-pq-keystore.md](../protocol/neps/nep-pq-keystore.md) and [nep-smartaccount-client-interop.md](../protocol/neps/nep-smartaccount-client-interop.md):
 - **Keystore & KDF:** `neo-pq-keystore` uses Argon2id (`desktop m=2 GiB,t=1,p=4`, `mobile m=64 MiB,t=3,p=4`, `min m=19 MiB,t=2,p=1`) + AES-256-GCM; PQ seeds MUST NOT be stored inside NEP-2 payloads and MUST NOT be derived directly from passwords. Nodes maintain zero PQ key storage.
-- **Seed loss & post-rotation recovery:** Native Track A accounts have no on-chain recovery (losing the seed permanently loses control). SmartAccount Track B wallets MUST back up `(accountId, receivingAddress)` on `bootstrapAccount` and `rotateCustody` (verified via `getAccount`), MUST query live `getAccount` bound to `(networkMagic, accountId, epoch, rosterGen)` for off-chain login, and MUST warn whenever a classic or guardian quorum bypass exists (`N_classic >= M`, `N_classic,guardian >= M_guardian`, or classical `custody`). Transaction system fee caps the transaction, not each callback, and `SystemFee` + `NetworkFee` caps total per-transaction session spending via `session.MaxFeePerTx`.
+- SmartAccount wallets MUST back up `(accountId, receivingAddress)` on `bootstrapAccount` and `rotateCustody` (verified via `getAccount`), MUST query live `getAccount` bound to `(networkMagic, accountId, epoch, rosterGen)` for off-chain login, and MUST warn whenever a classic or guardian quorum bypass exists (`N_classic >= M`, `N_classic,guardian >= M_guardian`, or classical `custody`). Transaction system fee caps the transaction, not each callback, and `SystemFee` + `NetworkFee` caps total per-transaction session spending via `session.MaxFeePerTx`.
 
 ## Acceptance boundaries
 

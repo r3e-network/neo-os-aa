@@ -21,6 +21,8 @@ node --test tests/localchain/native-rpc-transport.test.mjs
 
 ## 生成文件与固定版本
 
+本次预发布修订要同时核对版本、`DsaAdminReturnToSingle` 向量和参数指纹。指纹仅覆盖参数。节点、钱包和签名端配套更新。预发布测试数据在新网络重建，弃用空目标提案、旧请求编号和相应取消签名。已有网络须单独制定激活与重放方案。
+
 保持 `protocol/NEO_SmartAccount_Protocol.md`、`protocol/profile.json`、`protocol/smartaccount-native.abi.json` 与 `tests/fixtures/native-smartaccount.manifest.json` 严格同步；修改文档后运行 `node scripts/sync-frontend-docs.mjs` 并以 `--check` 校验零漂移。
 
 ## 算法迁移
@@ -29,4 +31,4 @@ node --test tests/localchain/native-rpc-transport.test.mjs
 
 ## 证据边界
 
-`HF_PostQuantum` 启用共享算法表。轨道 A 要求 `PostQuantumWitnessHeight >= HF_PostQuantum`。轨道 B 默认开启，有效高度为 `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`。显式指定的高度不得早于该硬分叉。关闭 `SmartAccountEnabled` 时须省略高度。两轨可以按任意顺序或在同一高度启用。启用前可能无法调用 `getProtocolInfo()`。若读取失败或网关返回 `activationHeight = -1`，暂停 SmartAccount 操作，独立核对轨道 A。v1 返回值固定为 10 项，其中 `schemeStatuses` 可包含 7 到 255 条记录。每次报价重新获取 `storagePrice`。当前验证覆盖与仍开放的上线门槛见[验证与门槛](engineering/VERIFICATION-AND-GATES.md)。
+`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。 调用 `getProtocolInfo()` 前核对 `getversion`、`getblockhash(0)` 与 `getcontractstate`。v1 返回 9 项，索引 6 为 `schemeStatuses`（7 至 255 对），索引 7 为 `storagePrice`，索引 8 为 `baseCpuUnits`。每次报价重新读取价格。若发现失败或网关返回 `activationHeight = -1`，暂停账户操作。

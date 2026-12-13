@@ -75,6 +75,13 @@ namespace Neo.SmartContract.Native
             return valid;
         }
 
+        // Only a direct opening may have no control yet. Check occupancy before using the slot cache.
+        private bool TryReadOpeningState(IReadOnlyStore snapshot, UInt160 accountId, LiveWitness live, out AccountControlRecord? control)
+        {
+            control = TryControl(snapshot, accountId);
+            return control is not null || (!live.IsOracleResponse && !AccountExists(snapshot, accountId));
+        }
+
         private bool VerifyGenesis(ApplicationEngine engine, Transaction tx, UInt160 accountId,
             ReadOnlyMemory<byte> proof, byte tag, LiveWitness? live)
         {
@@ -85,20 +92,17 @@ namespace Neo.SmartContract.Native
             bool valid;
             if (tag == SmartAccountProtocol.ProofTagBootstrap)
             {
-                if (!SmartAccountProtocol.TryParseBootstrapProof(proof.Span, out byte scheme, out var pk, out var sig)
-                    || CryptoLib.GetSchemeStatus(engine, scheme) != SignatureSchemeStatus.Active)
+                if (!SmartAccountProtocol.TryParseBootstrapProof(proof.Span, out var scheme, out var pk, out var sig)
+                    || CryptoLib.GetVisibleSchemeStatus(engine, scheme) != SignatureSchemeStatus.Active)
                     return false;
-                byte[] keyHash = CryptoLib.ComputeKeyHash(scheme, pk);
+                byte[] keyHash = CryptoLib.ComputeKeyHash(scheme.Id, pk);
                 if (SmartAccountProtocol.GetAccountIdFromKeyHash(keyHash) != accountId) return false;
                 if (live is { } check)
                 {
-                    var control = TryControl(engine.SnapshotCache, accountId);
-                    if (control is null)
-                    {
-                        if (check.IsOracleResponse || AccountExists(engine.SnapshotCache, accountId)) return false;
-                    }
-                    else if (control.AuthorityEpoch != 1 || control.RosterGen != 0 || control.Mode != SmartAccountProtocol.ModeSingleKey
-                        || control.CustodySchemeId != scheme || !control.CustodyKeyHash.AsSpan().SequenceEqual(keyHash))
+                    if (!TryReadOpeningState(engine.SnapshotCache, accountId, check, out var control)) return false;
+                    if (control is not null && (control.AuthorityEpoch != 1 || control.RosterGen != 0
+                        || control.Mode != SmartAccountProtocol.ModeSingleKey || control.CustodySchemeId != scheme.Id
+                        || !control.CustodyKeyHash.AsSpan().SequenceEqual(keyHash)))
                         return false;
                     if (engine.TryGetProxyWitnessCache(check.Slot, accountId, 0, 0, tag, out bool cached)) return cached;
                 }
@@ -106,24 +110,20 @@ namespace Neo.SmartContract.Native
                 if (valid)
                 {
                     byte[] digest = TransactionDigest(engine, tx, accountId, null);
-                    if (live is null) engine.AddNativeCpuFee(CryptoLib.VerificationCpuUnits(scheme));
+                    if (live is null) engine.AddNativeCpuFee(scheme.VerificationCpuUnits ?? 0L);
                     valid = CryptoLib.VerifySchemeSignature(scheme, digest, pk, sig);
                 }
             }
             else
             {
-                if (!SmartAccountProtocol.TryParseBootstrapThresholdProof(proof, sid => CryptoLib.GetSchemeStatus(engine, sid),
+                if (!SmartAccountProtocol.TryParseBootstrapThresholdProof(proof, engine.ProtocolSettings, CurrentHeight(engine),
                         out byte m, out var keys, out var members, out _)
                     || SmartAccountProtocol.ComputeThresholdGenesisAccountId(m, keys, out _) != accountId)
                     return false;
                 if (live is { } check)
                 {
-                    var control = TryControl(engine.SnapshotCache, accountId);
-                    if (control is null)
-                    {
-                        if (check.IsOracleResponse || AccountExists(engine.SnapshotCache, accountId)) return false;
-                    }
-                    else
+                    if (!TryReadOpeningState(engine.SnapshotCache, accountId, check, out var control)) return false;
+                    if (control is not null)
                     {
                         var roster = TryRoster(engine.SnapshotCache, accountId);
                         if (control.AuthorityEpoch != 1 || control.RosterGen != 1 || control.Mode != SmartAccountProtocol.ModeThreshold
@@ -185,18 +185,15 @@ namespace Neo.SmartContract.Native
                 return false;
             if (control.Mode == SmartAccountProtocol.ModeSingleKey)
             {
-                if (!TryResolveRegisteredKey(engine.SnapshotCache, control.CustodyKeyHash, out byte custodyScheme, out ReadOnlyMemory<byte> custodyPk)
-                    || custodyScheme != control.CustodySchemeId)
-                    return false;
-                if (CryptoLib.GetSchemeStatus(engine, custodyScheme) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
-                    return false;
-                if (!CryptoLib.TryGetScheme(custodyScheme, out CryptoLib.SignatureSchemeInfo info)
+                if (!TryResolveRegisteredKey(engine.SnapshotCache, control.CustodyKeyHash, out var info, out var custodyPk)
+                    || info.Id != control.CustodySchemeId
+                    || CryptoLib.GetVisibleSchemeStatus(engine, info) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
                     || info.SignatureSize is not { } sigLen || (use == ProofUse.SignedPayload && info.VerificationCpuUnits is null))
                     return false;
                 if (!SmartAccountProtocol.TryParseSingleProof(authProof.Span, sigLen, out ReadOnlySpan<byte> rawSig))
                     return false;
                 if (use != ProofUse.Live) engine.AddNativeCpuFee(info.VerificationCpuUnits ?? 0L);
-                return CryptoLib.VerifySchemeSignature(custodyScheme, digest, custodyPk.Span, rawSig);
+                return CryptoLib.VerifySchemeSignature(info, digest, custodyPk.Span, rawSig);
             }
             if (control.Mode == SmartAccountProtocol.ModeThreshold)
             {
@@ -212,7 +209,7 @@ namespace Neo.SmartContract.Native
         {
             SmartAccountProtocol.SignatureBuffer entries = default;
             if (!SmartAccountProtocol.TryParseThresholdProof(engine.SnapshotCache, proof, thresholdM, rosterMembers,
-                    sid => CryptoLib.GetSchemeStatus(engine, sid), entries, out _))
+                    engine.ProtocolSettings, CurrentHeight(engine), entries, out _))
                 return false;
             foreach (ref readonly var entry in entries[..thresholdM])
             {
@@ -277,7 +274,8 @@ namespace Neo.SmartContract.Native
             out ReadOnlyMemory<byte> sessionKeyHash, int? liveSlot = null)
         {
             sessionKeyHash = default;
-            if (!AllowsSessionTransaction(authTx, proxy, session, CurrentHeight(engine), check))
+            uint height = CurrentHeight(engine);
+            if (!AllowsSessionTransaction(authTx, proxy, session, height, check))
                 return false;
 
             // Scope, lifetime and fee cap must be checked even on a cache hit.
@@ -287,7 +285,7 @@ namespace Neo.SmartContract.Native
                 return cached;
 
             bool valid = SmartAccountProtocol.TryParseSessionProof(engine.SnapshotCache, proof,
-                sid => CryptoLib.GetSchemeStatus(engine, sid), out sessionKeyHash, out var entry);
+                engine.ProtocolSettings, height, out sessionKeyHash, out var entry);
             if (valid)
             {
                 byte[] digest = TransactionDigest(engine, authTx, accountId, (session.Epoch, session.RosterGen));

@@ -1,12 +1,14 @@
 # 八份 NEP 的提案范围与评审记录
 
-2026-12-12 · Draft · 以 [协议正文](../../protocol/NEO_SmartAccount_Protocol.md)、[参数](../../protocol/profile.json)、[ABI](../../protocol/smartaccount-native.abi.json) 和 [向量](../../protocol/vectors.json) 为校对依据。各提案独立评审、分别编号。轨道 A 见证与账户代理可按不同高度启用。此次编辑不引入新共识入口，不改变地址、存储或费用。
+2026-12-13 · Draft · 以 [协议正文](../../protocol/NEO_SmartAccount_Protocol.md)、[参数](../../protocol/profile.json)、[ABI](../../protocol/smartaccount-native.abi.json) 和 [向量](../../protocol/vectors.json) 为校对依据。各提案独立评审、分别编号。算法注册表与账户服务分层激活。
+
+本轮[定稿](SA-PQ-V1-DECISIONS.zh-CN.md)按责任核对草案。签名 NEP 定义算法何时可见及可用，脚本 NEP 固定原生调用约定，账户 NEP 明确接管目标，客户端与硬件签名 NEP 对齐签署前的目标展示。退回单钥向量为 `DsaAdminReturnToSingle`。本地摘要见[提案索引](../../protocol/neps/README.md)，对应的上游提交见[同步快照](#上游同步快照)。
 
 ## 验签复用与兼容边界
 
-轨道 A 见证和 SmartAccount 都由 [CryptoLib](../../contracts/native/SmartAccount/CryptoLib.PostQuantum.cs) 的方案描述符选择验签器。前者验证 `Dnative`，无需读取账户状态。后者按操作构造摘要，读取当前权限，按位图取出恰好 M 位成员，逐个调用同一验签器。已登记的所有者和守护人名单还共用 [VerifyThresholdRoster](../../contracts/native/SmartAccount/SmartAccount.Witness.cs)。传统 [CheckMultisig](../../contracts/native/Runtime/ApplicationEngine.Crypto.cs) 使用 P-256 和顺序匹配，保留原有消息及计费规则。增加方案应检查描述符、可用状态、费用与向量，无需增加账户入口。
+后量子签名 NEP 规定算法表、编码、启用条件与计费参数。SmartAccount 验证脚本 NEP 规定唯一的 60 B 模板。账户 NEP 定义登记、授权与状态转换。
 
-例如，轨道 A 账户从 P-256 迁往 ML-DSA-65 会改变脚本哈希。单钥 SmartAccount 用 `rotateCustody` 保留收款地址，门限账户替换成员需提案并在生效窗口执行。两个 P-256 成员和一个 ML-DSA-65 成员组成的 2/3 名单允许两个传统签名通过。客户端只有在每个可用法定人数都需要 PQ 成员时，才能据此认定该名单强制使用 PQ。
+例如，单钥 SmartAccount 从 P-256 轮换到 ML-DSA-65 时，只更新链上权限，原始标识、验证脚本和收款码均保持不变。
 
 在仓库根目录运行 `python -X utf8 -B -m unittest protocol.test_nep_publication`。检查覆盖八个管理动作的字段顺序、启用高度、基线方案状态、发现接口和 SDK 备份示例。失败时按报告的字段核对协议、原生实现及对应草案，再更新索引摘要。检查只读取本地数据，无需部署节点或接入钱包。
 
@@ -18,7 +20,7 @@
 
 ## 同步与复核
 
-以每份草案的 `Discussions-To` 和本地索引的单文件 PR 映射为依据。双语索引应能到达全部八份草案。客户端和派生草案共用开户向量，钱包草案保留身份与当前签名器的区别。修改草案后重算目录、字节数和 SHA-256，再生成双语出版物。GitHub 的讨论正文与 PR 描述应说明适用范围、关联提案和复核依据。最后按 PR 最新提交核对文件，保留既有评审对话。归档的阶段性数据按当时版本解释。
+以每份草案的 `Discussions-To` 和本地索引的单文件 PR 映射为依据。双语索引应能到达全部八份草案。客户端和派生草案共用开户向量，钱包草案保留身份与当前签名器的区别。修改草案后重算目录、字节数和 SHA-256，再生成双语出版物。GitHub 的讨论正文与 PR 描述应说明适用范围、关联提案和复核依据。最后按 PR 最新提交核对文件，保留既有评审对话。索引测试同时核对八份草案合计的 UTF-8 字节数与 LF 行数。归档的阶段性数据按当时版本解释。
 
 ## 上游意见与处置
 
@@ -30,11 +32,20 @@
 | [#218](https://github.com/neo-project/proposals/pull/218#discussion_r2961309389) 与 [NEP-30](https://github.com/neo-project/proposals/blob/master/nep-30.mediawiki) | 通用脚本、合约本身作签名人和账户代理之间的界限 | 保留通用提案。说明固定代理是具体调用约定，合约自身地址、账户收款地址及普通密钥地址分别派生。 |
 | [#219](https://github.com/neo-project/proposals/pull/219)、[#220](https://github.com/neo-project/proposals/pull/220)、[#242](https://github.com/neo-project/proposals/issues/242) | 原生服务的必要性、钱包恢复和独立元数据 | 对比部署式验证合约与共享原生服务。轮换只改变托管权，钱包保存恢复所需标识。旧的账户转让和元数据提案保持已关闭状态。 |
 
+## 从评审意见到可核对的例子
+
+2026-12-13 复核时，索引、八个新议题和八个新 PR 未见公开评审意见。上表引用的是旧提案的讨论。下列修订来自对照现稿和实现的结果，不代表评审者已同意新版。
+
+- **资源上限**。以 [#251 §4](../../protocol/neps/nep-pq-native-witness.md#4-resource-limits) 为准。普通调用脚本最多 1,024 B。只有满足激活、父状态和代理格式条件的交易见证才可用 67,072 B 上限。整笔交易最多 102,400 B，扣除字节和属性费用后，全部见证共享至多 150,000,000 datoshi 的验证预算。
+- **门限开户**。[#252](../../protocol/neps/nep-smartaccount.md) 对同一组成员分别计量日常付款和直接开户。ML-DSA-65 的 10/10 调用脚本分别为 33,096 B 和 52,628 B。预留 UOV 的 9/10 开户编码理论上需要 666,644 B，不能据日常付款的 870 B 判断可开户。各行仅为大小和验证费示例，开户执行和存储需另计。
+- **钱包展示**。[#254](../../protocol/neps/nep-smartaccount-client-interop.md) 从发现结果的索引 7 读取存储价格，索引 8 读取基本 CPU 单位。对照代付转账和转发批量撤销会话，分别确认交易签名者、账户授权所在位置与执行事件。第三方付费本身不决定管理证明是否可为空。
+- **原生服务的取舍**。通用合约已能服务多个账户。选用共享原生服务的理由应落在跨节点识别、统一计费和实时授权复核上，同时说明协调升级的成本。保留通用脚本提案的独立适用范围。
+
 ## 每项格式的独立规范
 
 | 规范文件 | 负责内容 | 对照方式 |
 |---|---|---|
-| `nep-pq-native-witness.md` | 轨道 A 账户的 39 B VerificationScript、算法注册表与三项调用脚本 | 按公钥承诺和系统调用编号重建脚本 |
+| `nep-pq-native-witness.md` | 签名算法表、编码、状态和计费向量 | 用同一份 60 B 验证脚本核对开户与日常付款 |
 | `nep-smartaccount-verification-script.md` | 智能账户的 60 B VerificationScript、收款地址和单项调用脚本 | 用单钥与直接门限开户两组向量核对偏移、地址和字节序 |
 | `nep-smartaccount.md` | 证明含义、原生 ABI、状态与生命周期 | 对照 23 个方法与 13 个事件 |
 | `nep-pq-wallet.md` | NEP-6 钱包文件、钱包条目、观察账户与地址绑定 | 用 SDK 读取 JSON 示例并核对字段不一致时的拒绝行为 |
@@ -43,7 +54,24 @@
 | `nep-smartaccount-client-interop.md` | 在线交互、恢复和授权状态 | 检查 SDK 保护等级与会话说明 |
 | `nep-pq-hardware-signer.md` | 设备能力、展示和分帧 | 按四类传输容量复算帧数 |
 
-文件格式沿用 NEP-6 的扩展字段。独立密钥容器可以暂时没有地址，嵌入钱包后必须关联有效收款地址。两类脚本的编码、网络费用和启用条件保持不变。迁移只更新文档引用，已有钱包无需改密或重建地址。
+文件格式沿用 NEP-6 的扩展字段。独立密钥容器可以暂时没有地址，嵌入钱包后必须关联有效收款地址。新账户统一通过 60 B 代理脚本验证。签名算法由链上登记与生效权限确定。传统 Neo N3 地址保持原有规则。钱包需按容器的存储模式判断备份要求，不能从地址反推当前算法。
+
+## 上游同步快照
+
+下表记录同步时的版本。此后[本地实现核对](IMPLEMENTATION-CONFORMANCE.zh-CN.md)补充了 `nep-smartaccount.md` 的开户事件和取消恢复授权说明。该增量尚未同步至 #252，当前本地文件摘要见[草案清单](../../protocol/neps/README.md)。
+
+2026-12-13 核对 [#245](https://github.com/neo-project/proposals/issues/245) 与八组讨论和草案。以下提交均基于 [上游 master 的同一版本](https://github.com/neo-project/proposals/tree/462436528f9fe71993a1ffd0fa7df76cdb7f9641) 发起，每个 PR 只改表内一个文件。按最新提交回读 Git blob，八份草案共 179,808 字节，全部匹配本地文本。议题均开放，PR 均为开放草稿。此次同步不表示已分配 NEP 编号、合并实现或批准网络激活。
+
+| 讨论 | 草稿 PR | 逐字节核对的文件 | 同步提交 |
+| --- | --- | --- | --- |
+| [#246](https://github.com/neo-project/proposals/issues/246) | [#251](https://github.com/neo-project/proposals/pull/251) | [`nep-pq-native-witness.md`](https://github.com/Jim8y/proposals/blob/50f99d6d578f70a9558396d7a484284a6983bc0e/nep-pq-native-witness.md) | `50f99d6d578f` |
+| [#256](https://github.com/neo-project/proposals/issues/256) | [#259](https://github.com/neo-project/proposals/pull/259) | [`nep-smartaccount-verification-script.md`](https://github.com/Jim8y/proposals/blob/230e41930c7c8017e3040af0e811340d87c114d5/nep-smartaccount-verification-script.md) | `230e41930c7c` |
+| [#247](https://github.com/neo-project/proposals/issues/247) | [#252](https://github.com/neo-project/proposals/pull/252) | [`nep-smartaccount.md`](https://github.com/Jim8y/proposals/blob/a580b89725c66996e4922f14b7472574f7780836/nep-smartaccount.md) | `a580b89725c6` |
+| [#258](https://github.com/neo-project/proposals/issues/258) | [#261](https://github.com/neo-project/proposals/pull/261) | [`nep-pq-key-derivation.md`](https://github.com/Jim8y/proposals/blob/6c5cff3a455e203237320ef8065f7223b3a79983/nep-pq-key-derivation.md) | `6c5cff3a455e` |
+| [#248](https://github.com/neo-project/proposals/issues/248) | [#253](https://github.com/neo-project/proposals/pull/253) | [`nep-pq-keystore.md`](https://github.com/Jim8y/proposals/blob/1cd5bcea3fd0d395ddb1404807e4f29dc965a8ce/nep-pq-keystore.md) | `1cd5bcea3fd0` |
+| [#257](https://github.com/neo-project/proposals/issues/257) | [#260](https://github.com/neo-project/proposals/pull/260) | [`nep-pq-wallet.md`](https://github.com/Jim8y/proposals/blob/a6df4b41ddb7f761d900efcb18c86a1ed6050da4/nep-pq-wallet.md) | `a6df4b41ddb7` |
+| [#249](https://github.com/neo-project/proposals/issues/249) | [#254](https://github.com/neo-project/proposals/pull/254) | [`nep-smartaccount-client-interop.md`](https://github.com/Jim8y/proposals/blob/0476439a5b76e389b811c409da4e30c2f5f708a0/nep-smartaccount-client-interop.md) | `0476439a5b76` |
+| [#250](https://github.com/neo-project/proposals/issues/250) | [#255](https://github.com/neo-project/proposals/pull/255) | [`nep-pq-hardware-signer.md`](https://github.com/Jim8y/proposals/blob/d0c9cede8577f1b00eb4edfb58fa8a04d371a22c/nep-pq-hardware-signer.md) | `d0c9cede8577` |
 
 ## 校对与交付
 

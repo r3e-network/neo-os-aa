@@ -1,0 +1,421 @@
+{
+  "runtime": ".NET 10.0.16",
+  "storagePrice": 100000,
+  "maxTTL": 604800000,
+  "rows": [
+    {
+      "scheme": 1,
+      "name": "before",
+      "atMs": 86399999,
+      "durationMs": 86400000,
+      "payloadBytes": 67,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 1240000,
+      "nextStorage": 170000,
+      "firstTotal": 3206694,
+      "nextTotal": 2136694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 1,
+      "name": "equal",
+      "atMs": 86400000,
+      "durationMs": 86400000,
+      "payloadBytes": 67,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 1240000,
+      "nextStorage": 170000,
+      "firstTotal": 3206694,
+      "nextTotal": 2136694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 1,
+      "name": "expired",
+      "atMs": 86400001,
+      "durationMs": 86400000,
+      "payloadBytes": 67,
+      "oldPhysical": true,
+      "oldReadable": false,
+      "firstStorage": 1240000,
+      "nextStorage": 1240000,
+      "firstTotal": 3206694,
+      "nextTotal": 3206694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 1,
+      "name": "cleaned",
+      "atMs": 86400002,
+      "durationMs": 86400000,
+      "payloadBytes": 67,
+      "oldPhysical": false,
+      "oldReadable": false,
+      "firstStorage": 1240000,
+      "nextStorage": 1240000,
+      "firstTotal": 3206694,
+      "nextTotal": 3206694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 1,
+      "name": "shorter",
+      "atMs": 1,
+      "durationMs": 1,
+      "payloadBytes": 67,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 1240000,
+      "nextStorage": 170000,
+      "firstTotal": 3206694,
+      "nextTotal": 2136694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 1,
+      "name": "unchanged",
+      "atMs": 1,
+      "durationMs": 86399999,
+      "payloadBytes": 67,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 1240000,
+      "nextStorage": 170000,
+      "firstTotal": 3206694,
+      "nextTotal": 2136694,
+      "atExpiryBytes": 205,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "before",
+      "atMs": 86399999,
+      "durationMs": 86400000,
+      "payloadBytes": 1986,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 20430000,
+      "nextStorage": 4970000,
+      "firstTotal": 22396694,
+      "nextTotal": 6936694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "equal",
+      "atMs": 86400000,
+      "durationMs": 86400000,
+      "payloadBytes": 1986,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 20430000,
+      "nextStorage": 4970000,
+      "firstTotal": 22396694,
+      "nextTotal": 6936694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "expired",
+      "atMs": 86400001,
+      "durationMs": 86400000,
+      "payloadBytes": 1986,
+      "oldPhysical": true,
+      "oldReadable": false,
+      "firstStorage": 20430000,
+      "nextStorage": 20430000,
+      "firstTotal": 22396694,
+      "nextTotal": 22396694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "cleaned",
+      "atMs": 86400002,
+      "durationMs": 86400000,
+      "payloadBytes": 1986,
+      "oldPhysical": false,
+      "oldReadable": false,
+      "firstStorage": 20430000,
+      "nextStorage": 20430000,
+      "firstTotal": 22396694,
+      "nextTotal": 22396694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "shorter",
+      "atMs": 1,
+      "durationMs": 1,
+      "payloadBytes": 1986,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 20430000,
+      "nextStorage": 4970000,
+      "firstTotal": 22396694,
+      "nextTotal": 6936694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    },
+    {
+      "scheme": 4,
+      "name": "unchanged",
+      "atMs": 1,
+      "durationMs": 86399999,
+      "payloadBytes": 1986,
+      "oldPhysical": true,
+      "oldReadable": true,
+      "firstStorage": 20430000,
+      "nextStorage": 4970000,
+      "firstTotal": 22396694,
+      "nextTotal": 6936694,
+      "atExpiryBytes": 2124,
+      "afterExpiryBytes": 0
+    }
+  ],
+  "windows": [
+    {
+      "scheme": 1,
+      "gap": 0,
+      "keyStorage": 910000,
+      "liveBytes": 272,
+      "retainedBytes": 100,
+      "grants": [
+        {
+          "atMs": 0,
+          "untilMs": 43200000,
+          "writeFee": 10000000,
+          "cumulativeStorage": 10910000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 43200000,
+          "untilMs": 86400000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 12010000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 86400000,
+          "untilMs": 129600000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 13110000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 129600000,
+          "untilMs": 172800000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 14210000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 172800000,
+          "untilMs": 216000000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 15310000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 216000000,
+          "untilMs": 259200000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 16410000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 259200000,
+          "untilMs": 302400000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 17510000,
+          "readTotal": 1966546
+        }
+      ]
+    },
+    {
+      "scheme": 1,
+      "gap": 1,
+      "keyStorage": 910000,
+      "liveBytes": 272,
+      "retainedBytes": 100,
+      "grants": [
+        {
+          "atMs": 0,
+          "untilMs": 43200000,
+          "writeFee": 10000000,
+          "cumulativeStorage": 10910000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 43200001,
+          "untilMs": 86400001,
+          "writeFee": 1100000,
+          "cumulativeStorage": 12010000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 86400002,
+          "untilMs": 129600002,
+          "writeFee": 1100000,
+          "cumulativeStorage": 13110000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 129600003,
+          "untilMs": 172800003,
+          "writeFee": 1100000,
+          "cumulativeStorage": 14210000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 172800004,
+          "untilMs": 216000004,
+          "writeFee": 1100000,
+          "cumulativeStorage": 15310000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 216000005,
+          "untilMs": 259200005,
+          "writeFee": 1100000,
+          "cumulativeStorage": 16410000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 259200006,
+          "untilMs": 302400006,
+          "writeFee": 1100000,
+          "cumulativeStorage": 17510000,
+          "readTotal": 1966546
+        }
+      ]
+    },
+    {
+      "scheme": 4,
+      "gap": 0,
+      "keyStorage": 20100000,
+      "liveBytes": 2191,
+      "retainedBytes": 100,
+      "grants": [
+        {
+          "atMs": 0,
+          "untilMs": 43200000,
+          "writeFee": 10000000,
+          "cumulativeStorage": 30100000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 43200000,
+          "untilMs": 86400000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 31200000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 86400000,
+          "untilMs": 129600000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 32300000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 129600000,
+          "untilMs": 172800000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 33400000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 172800000,
+          "untilMs": 216000000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 34500000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 216000000,
+          "untilMs": 259200000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 35600000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 259200000,
+          "untilMs": 302400000,
+          "writeFee": 1100000,
+          "cumulativeStorage": 36700000,
+          "readTotal": 1966546
+        }
+      ]
+    },
+    {
+      "scheme": 4,
+      "gap": 1,
+      "keyStorage": 20100000,
+      "liveBytes": 2191,
+      "retainedBytes": 100,
+      "grants": [
+        {
+          "atMs": 0,
+          "untilMs": 43200000,
+          "writeFee": 10000000,
+          "cumulativeStorage": 30100000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 43200001,
+          "untilMs": 86400001,
+          "writeFee": 1100000,
+          "cumulativeStorage": 31200000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 86400002,
+          "untilMs": 129600002,
+          "writeFee": 1100000,
+          "cumulativeStorage": 32300000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 129600003,
+          "untilMs": 172800003,
+          "writeFee": 1100000,
+          "cumulativeStorage": 33400000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 172800004,
+          "untilMs": 216000004,
+          "writeFee": 1100000,
+          "cumulativeStorage": 34500000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 216000005,
+          "untilMs": 259200005,
+          "writeFee": 1100000,
+          "cumulativeStorage": 35600000,
+          "readTotal": 1966546
+        },
+        {
+          "atMs": 259200006,
+          "untilMs": 302400006,
+          "writeFee": 1100000,
+          "cumulativeStorage": 36700000,
+          "readTotal": 1966546
+        }
+      ]
+    }
+  ]
+}

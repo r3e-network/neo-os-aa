@@ -71,7 +71,7 @@ async function exercise(host, ml, replacement, { budgets, combine = false, obser
   const proxy = sdk.proxyAddress(accountId);
   const verificationScript = sdk.proxyScript(accountId);
   assert.equal(verificationScript.length, 60);
-  const recipient = payee?.receivingAddress ?? sdk.nativeUnifiedAddress(4, ml.publicKey);
+  const recipient = payee?.receivingAddress ?? sdk.proxyAddress(sdk.accountIdFromKeyHash(sdk.keyHash(4, ml_dsa65.keygen().publicKey)));
   const newHash = sdk.keyHash(newScheme, newKey);
   assert.notDeepEqual(initialHash, newHash);
   if (payee) {

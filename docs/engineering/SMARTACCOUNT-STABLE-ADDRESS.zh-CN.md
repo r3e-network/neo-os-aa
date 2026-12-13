@@ -6,7 +6,7 @@
 
 ## 默认流程：一把密钥完成首次登记
 
-新建可换钥账户默认由 SmartAccount 管理和鉴权。首次交易的 `0x01` 见证携带算法号、公钥和签名，入口调用 `bootstrapAccount` 登记密钥。后续单签见证只推入 `0x00 ‖ rawSig`，节点从当前账户和合约密钥表读取算法及公钥。ML-DSA-65 的调用脚本由 5,266 B 降至 3,313 B。普通无状态账户仍使用独立的 39 B 验证脚本。
+新建可换钥账户默认由 SmartAccount 管理和鉴权。首次交易的 `0x01` 见证携带算法号、公钥和签名，入口调用 `bootstrapAccount` 登记密钥。后续单签见证只推入 `0x00 ‖ rawSig`，节点从当前账户和合约密钥表读取算法及公钥。ML-DSA-65 的调用脚本由 5,266 B 降至 3,313 B。普通
 
 新建单钥 SmartAccount 默认使用首次交易登记。钱包从带标签的公钥读取算法，计算原始账户 ID 和代理地址。算法在创建地址时已确定，首次交易才向节点公开。钱包不要求用户手工记忆算法。首次使用时，入口脚本先执行 `bootstrapAccount`，随后可以继续执行用户选定的业务调用。钱包核对执行成功、代理地址、当前公钥承诺和实际代际后才报告可用。只有开户且未追加治理时，初始状态为 Mode 0、epoch 1、rosterGen 0。
 
@@ -33,7 +33,7 @@ const invocation = opening.buildInvocation(rawTxHash, signature)
 
 ### 可复现的跨实现验收
 
-在仓库根目录运行 `node --test sdk/js/tests/registered-key.unit.test.js` 和 `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --filter FullyQualifiedName~RegisteredSingleKey`。四笔交易应在同一快照依次通过验证与执行，代理脚本和原账户 ID 始终相同。在本地快照中，第二、四笔分别向初始密钥对应的普通 Track A 地址支付 1 测试 GAS。两笔使用相同的业务脚本，断言 `GAS.transfer` 返回真并核对事件和双方余额。仅模拟应用执行，不包含区块层费用结算，不向任何网络广播。P-256 用于演示跨算法切换，不能提供后量子保护。
+在仓库根目录运行 `node --test sdk/js/tests/registered-key.unit.test.js` 和 `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --filter FullyQualifiedName~RegisteredSingleKey`。四笔交易应在同一快照依次通过验证与执行，代理脚本和原账户 ID 始终相同。在本地快照中，第二、四笔分别向另一独立 P-256 SmartAccount 地址支付 1 测试 GAS。两笔使用相同的业务脚本，断言 `GAS.transfer` 返回真并核对事件和双方余额。仅模拟应用执行，不包含区块层费用结算，不向任何网络广播。P-256 用于演示跨算法切换，不能提供后量子保护。
 
 | 交易 | 完整交易 | InvocationScript | 执行后保管算法 | epoch | 付款方 / 收款方测试 GAS |
 |---|---:|---:|---|---:|---:|
@@ -76,7 +76,7 @@ const accounts = await sdk.findAccountIdentities(chain, rootSeed, publicKeyFromS
 
 ## 基础单钥路径
 
-从第一次显示收款码开始就使用 [60 字节代理脚本](../../protocol/neps/nep-smartaccount-verification-script.md)。钱包默认展示单钥账户，按需提供换钥、守护人、会话和门限设置。协议继续允许独立的 [39 字节通用验证脚本](../../protocol/neps/nep-pq-native-witness.md)。对需要长期固定地址的用户，钱包不应先创建轨道 A 地址再安排迁移。
+从第一次显示收款码开始就使用 [60 字节代理脚本](../../protocol/neps/nep-smartaccount-verification-script.md)。钱包默认展示单钥账户，按需提供换钥、守护人、会话和门限设置。更换签名算法只改变授权状态。
 
 单钥创建时只派生一次身份。以下切片使用原始字节序，末尾索引不包含在内。
 

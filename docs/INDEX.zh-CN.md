@@ -2,7 +2,7 @@
 
 [English](INDEX.md) · [协议规范正文](../protocol/NEO_SmartAccount_Protocol.md) · [参数表](../protocol/profile.json) · [原生 ABI](../protocol/smartaccount-native.abi.json)
 
-协议/ABI **1** · 记录 Schema **1** · 签名域 **5**（`Dnative`、`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）· 内置 M-of-N 门限变更（延迟与窗口分别按 Policy 校准，15 秒时各 `40,320` 块，3 秒时各 `201,600` 块）。`protocol/NEO_SmartAccount_Protocol.md` 是唯一规范正文。
+协议/ABI **1** · 记录 Schema **1** · 签名域 **4**（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）· 内置 M-of-N 门限变更（延迟与窗口分别按 Policy 校准，15 秒时各 `40,320` 块，3 秒时各 `201,600` 块）。`protocol/NEO_SmartAccount_Protocol.md` 是唯一规范正文。
 
 ## 按角色阅读
 
@@ -17,12 +17,14 @@
 
 ## 两套独立协议的白皮书与演示
 
-SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签名协议讨论轨道 A 的算法注册表、原生见证和签名设备。两者分别启用。
+SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签名协议讨论算法注册表、公钥登记和签名设备。两者分别启用。
 
 | 协议 | 中文 | English |
 | --- | --- | --- |
-| **SmartAccount** · 24 页演示 | [PDF](Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-SmartAccount-Protocol-Design-zh-CN.script.md) | [PDF](Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](Neo-SmartAccount-Protocol-Design-en-US.script.md) |
-| **后量子签名** · 21 页演示 | [PDF](Neo-Post-Quantum-Whitepaper-zh-CN.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-Post-Quantum-Protocol-Design-zh-CN.script.md) | [PDF](Neo-Post-Quantum-Whitepaper-en-US.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-en-US.pptx) · [Script](Neo-Post-Quantum-Protocol-Design-en-US.script.md) |
+| **SmartAccount** · 25 页演示 · 32 页白皮书 | [PDF](Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-SmartAccount-Protocol-Design-zh-CN.script.md) | [PDF](Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](Neo-SmartAccount-Protocol-Design-en-US.script.md) |
+| **后量子签名** · 22 页演示 · 24 页白皮书 | [PDF](Neo-Post-Quantum-Whitepaper-zh-CN.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-Post-Quantum-Protocol-Design-zh-CN.script.md) | [PDF](Neo-Post-Quantum-Whitepaper-en-US.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-en-US.pptx) · [Script](Neo-Post-Quantum-Protocol-Design-en-US.script.md) |
+
+两套材料的中英文版均在 **PPT 第 3 页**和 **PDF 第 4 页**新增同一张账户授权总图。后续图文顺延一页，每本白皮书仍为 12 章。
 
 使用 `python scripts/build_materials.py --protocol smartaccount` 或 `--protocol pq` 单独生成，使用 `python scripts/build_materials.py --check` 核对两套材料。
 
@@ -30,10 +32,11 @@ SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签�
 
 - [一致性复核报告](SA-CONSISTENCY-AUDIT.zh-CN.md)记录本次逐项核对结果和验收边界。
 - [稳定账户身份](engineering/SMARTACCOUNT-STABLE-ADDRESS.zh-CN.md)说明开户、原址换钥与助记词查找。
-- [验证与门槛](engineering/VERIFICATION-AND-GATES.md)汇总 SmartAccount Witness-First 全车道验证结果（1,576 条 C# 测试、44 条 JS SDK 单元测试、[Rocq 9.0.1 联合证明](SA-FORMAL-VERIFICATION.zh-CN.md) 76 条协议模型证明、11 条编译指令证明、52 项主模型变异拒绝、119 个 SDK 长度对照与 6 个会话编解码样例、回环 RPC 传输、Playwright 浏览器套件），并区分[开放门槛台账](SA-NATIVE-OPEN-BOUNDARIES.json)中仍保持 OPEN 的 8 项上线门槛。
+- [验证与门槛](engineering/VERIFICATION-AND-GATES.md)记录出版基线中的 1,605 条 C# 测试、70 条 JS SDK 单元测试、345 条前端单元测试、回环 RPC 和 Playwright 浏览器测试。[形式化验证报告](SA-FORMAL-VERIFICATION.zh-CN.md)分别列出 102 条协议模型证明、11 条编译指令证明、65 项主模型变异检查、117 个 SDK 长度对照、2 个完整脚本对照和 6 个会话编解码样例。[上线台账](SA-NATIVE-OPEN-BOUNDARIES.json)列出仍未关闭的 8 项门槛。
+- [实现一致性复核](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md)记录后续 1,609 项集成测试、实际核心源码、精简对照和公开 CI 尚未解决的版本差异。
 - [八份 NEP 草案](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
 
-  [原生通用验证脚本](../protocol/neps/nep-pq-native-witness.md) · [SmartAccount 验证脚本](../protocol/neps/nep-smartaccount-verification-script.md) · [原生账户服务](../protocol/neps/nep-smartaccount.md) · [密钥派生](../protocol/neps/nep-pq-key-derivation.md) · [私钥加密](../protocol/neps/nep-pq-keystore.md) · [NEP-6 钱包](../protocol/neps/nep-pq-wallet.md) · [客户端互操作](../protocol/neps/nep-smartaccount-client-interop.md) · [硬件签名器](../protocol/neps/nep-pq-hardware-signer.md)
+  [后量子签名算法表](../protocol/neps/nep-pq-native-witness.md) · [SmartAccount 验证脚本](../protocol/neps/nep-smartaccount-verification-script.md) · [原生账户服务](../protocol/neps/nep-smartaccount.md) · [密钥派生](../protocol/neps/nep-pq-key-derivation.md) · [私钥加密](../protocol/neps/nep-pq-keystore.md) · [NEP-6 钱包](../protocol/neps/nep-pq-wallet.md) · [客户端互操作](../protocol/neps/nep-smartaccount-client-interop.md) · [硬件签名器](../protocol/neps/nep-pq-hardware-signer.md)
 - [协议入口](SA-SPEC.zh-CN.md) · [钱包体验](SA-WALLET-EXPERIENCE.zh-CN.md) · [见证诊断话术](SA-WITNESS-DIAGNOSTICS.zh-CN.md) · [索引器发现与记账](SA-INDEXER-DISCOVERY.zh-CN.md)。
 - [Morpheus 外部服务](engineering/MORPHEUS-REGISTRY.md)为独立服务元数据，不是 SmartAccount 启用证据。
 

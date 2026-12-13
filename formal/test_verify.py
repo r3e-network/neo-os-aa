@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -10,8 +11,9 @@ import unittest
 from unittest.mock import patch
 
 if __package__:
-    from . import verify
+    from . import check_cil, verify
 else:
+    import check_cil
     import verify
 
 
@@ -24,7 +26,9 @@ class FormalRunnerTests(unittest.TestCase):
             self.skipTest("wire comparisons need Node.js, coqc and coqchk")
         examples = subprocess.check_output([node, "formal/wire_examples.mjs"], cwd=verify.ROOT.parent,
                                            encoding="utf-8", timeout=60)
-        self.assertEqual(len(verify.assumptions_to_audit(examples)), 5 + 4 + 2 * 55)
+        self.assertEqual(len(verify.assumptions_to_audit(examples)), 4 + 3 + 2 * 55 + 2)
+        for case in ("wire_single_proxy", "wire_threshold_proxy"):
+            self.assertIn(case, verify.assumptions_to_audit(examples))
         with tempfile.TemporaryDirectory() as scratch:
             base = Path(scratch)
             for source in (verify.MODEL, verify.JOINT):
@@ -43,8 +47,50 @@ class FormalRunnerTests(unittest.TestCase):
                                       "formal/coq/SmartAccountPostQuantum.v",
                                       "formal/coq/SmartAccountSessionWire.v", "tests/fixtures/session-slot-refinement.json"})
         self.assertEqual(verify.profile_digest(inputs[verify.PROFILE]), verify.PROFILE_DIGEST)
-        names = verify.assumptions_to_audit(inputs[f"formal/{verify.MODEL}"].decode("utf-8"))
-        self.assertGreaterEqual(len(names), 15)
+        reports = verify.ROOT.parent / "docs/engineering"
+        model = json.loads((reports / "SA-PQ-V1-MODEL.json").read_bytes())
+        cil = json.loads((reports / "SA-PQ-V1-CIL.json").read_bytes())
+        for report, passed in ((model, "modelChecksPassed"), (cil, "cilChecksPassed")):
+            self.assertIs(report[passed], True)
+            self.assertIs(report["implementationVerified"], False)
+            self.assertIs(report["releaseGatePassed"], False)
+            self.assertEqual(report["profileDigest"], verify.PROFILE_DIGEST)
+        self.assertEqual(model["inputSha256"], {
+            path: hashlib.sha256(raw).hexdigest() for path, raw in inputs.items()
+        })
+        names = [name for module in (verify.MODEL, verify.JOINT, verify.SESSION)
+                 for name in verify.assumptions_to_audit(inputs[f"formal/{module}"].decode("utf-8"))]
+        self.assertEqual(model["theorems"], names)
+        self.assertEqual(model["coqMutationsRejected"], list(verify.MUTATIONS))
+        sources = check_cil.sources()
+        self.assertEqual(cil["modelSha256"], {
+            name: hashlib.sha256(source.encode("utf-8")).hexdigest() for name, source in sources.items()
+        })
+        self.assertEqual(cil["proofs"], verify.assumptions_to_audit(sources["SmartAccountCil"]))
+
+    def test_explicit_custody_target_is_checked_at_proposal_and_application(self):
+        source = (verify.ROOT / verify.MODEL).read_text(encoding="utf-8")
+        names = verify.assumptions_to_audit(source)
+        for theorem in ("explicit_custody_target_iff", "propose_single_key_exit_iff", "apply_single_key_exit_iff"):
+            self.assertIn(theorem, names)
+        for label in ("exit-accepts-empty-target", "exit-accepts-other-key", "exit-accepts-multiple-targets",
+                      "exit-accepts-single-mode", "exit-proposal-ignores-spendability",
+                      "exit-proposal-drops-target", "exit-apply-ignores-target"):
+            self.assertIn(label, verify.MUTATIONS)
+
+    def test_proxy_activation_uses_one_entry_and_the_committed_parent(self):
+        source = (verify.ROOT / verify.MODEL).read_text(encoding="utf-8")
+        names = verify.assumptions_to_audit(source)
+        for theorem in ("proxy60_entry_iff", "smartaccount_activation_unavailable",
+                        "proxy60_late_activation", "proxy60_activation_boundaries",
+                        "proxy60_genesis_deployment"):
+            self.assertIn(theorem, names)
+        for label in ("proxy-ignores-disabled", "proxy-drops-pq-floor", "proxy-ignores-later-height",
+                      "proxy-defaults-to-genesis", "proxy-excludes-activation-height",
+                      "proxy-allows-missing-parent", "proxy-accepts-unrelated-state"):
+            self.assertIn(label, verify.MUTATIONS)
+            old, new = verify.MUTATIONS[label]
+            self.assertNotEqual(verify.replace_once(source, old, new), source)
 
     def test_joint_obligations_are_present_and_audited(self):
         source = (verify.ROOT / "coq/SmartAccountPostQuantum.v").read_text(encoding="utf-8")
@@ -52,8 +98,18 @@ class FormalRunnerTests(unittest.TestCase):
         for name in ("trace_counters_monotone", "revocation_survives_all_traces",
                      "threshold_masks_iff", "guardian_masks_iff", "effective_masks_iff",
                      "policy_timelock_minimum", "signing_lengths_separate_domains",
-                     "ml_dsa_65_threshold_budget"):
+                     "ml_dsa_65_threshold_budget", "invalid_schedule_rejected_iff",
+                     "scheme_visibility_before_introduction", "complete_scheme_timeline",
+                     "full_retirement_is_permanent", "retiring_without_cutoff_remains_usable",
+                     "retiring_preserves_only_existing_roles", "permanently_reserved_row",
+                     "payment_resolves_registered_credential", "retired_credential_cannot_pay",
+                     "checked_threshold_window_iff", "checked_threshold_window_profiles",
+                     "propose_threshold_baseline_agrees", "timed_single_key_exit_iff",
+                     "timed_single_key_apply_iff", "sa_v1_script_length", "sa_v1_extract_exact",
+                     "sa_v1_fixed_call", "sa_v1_recognize_exact", "sa_v1_history_exact",
+                     "sa_v1_rotation_changes_authority"):
             self.assertIn(name, names)
+        self.assertNotIn("retirement_is_permanent_for_fixed_schedule", names)
 
     def test_joint_witness_constants_follow_reviewed_profile(self):
         profile = json.loads((verify.ROOT.parent / verify.PROFILE).read_bytes())

@@ -9,6 +9,8 @@ namespace Neo.SmartContract.Native
     {
         /// <summary>Height of the next block to be persisted over <paramref name="snapshot"/>.</summary>
         internal static uint NextBlockIndex(IReadOnlyStore snapshot) =>
-            checked(NativeContract.Ledger.CurrentIndex(snapshot) + 1);
+            NextBlockIndex(NativeContract.Ledger.CurrentIndex(snapshot));
+
+        internal static uint NextBlockIndex(uint parentHeight) => checked(parentHeight + 1);
     }
 }

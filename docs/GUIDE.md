@@ -20,15 +20,14 @@ The wallet selects the step from the saved identity and trusted chain state. Use
 
 ### Recognizing existing addresses
 
-All three formats support direct payment. Sponsorship is optional. The lengths below refer to verification scripts.
+Both accounts can pay directly. Sponsorship is optional. The lengths below refer to verification scripts.
 
 | Account | Verification script | After rotation |
 |---|---|---|
 | Traditional account (single key) | 40 B, embeds a P-256 public key | New address |
-| Native post-quantum account (Track A) | 39 B, commits to the scheme and public key. Each witness supplies both and a signature. | New address |
-| SmartAccount (Track B) | 60 B, binds an account ID. After registration the node reads current authority on chain. | Same address |
+| SmartAccount | 60 B, binds an account ID. After registration the node reads current authority on chain. | Same address |
 
-The 39 B registration-free path requires separate network activation and also supports ECDSA. Its length alone cannot identify the scheme. Traditional multisignature scripts have a separate format. Existing fixed-key addresses retain their balances until the owner explicitly transfers funds to a SmartAccount.
+Traditional accounts retain their original addresses. Moving their assets into SmartAccount requires an explicit transfer. Replacing a registered key never requires moving assets.
 
 ### Why the address stays the same
 
@@ -42,15 +41,17 @@ Choose the signing algorithm and authorization policy separately. Launch Active 
 
 ## Smart Account Workflow Lifecycle
 
+For a personal account, choose a signing scheme and keep the original address backup. Fund the address with enough GAS or select a funded fee payer. The first payment can register the key. Wait for confirmation before sending another payment. You can add a quorum later and keep using the same receiving address.
+
 1. Verify network identity, manifest (`abiVersion = 1`, `profileParameterDigest = 66d442ce...`), `getProtocolInfo()`, and scheme availability at target height. Stop if identity or scheme status disagrees.
 2. For a new SmartAccount, derive `accountId = keyHash[0:20]` (single-key `0x01`) or `thresholdGenesisAccountId(M, sortedMembers)` (`0x04` direct threshold genesis for DAOs/organizations with zero initial delay), construct the 70-byte `bootstrapPrefixScript(accountId)` (optionally followed by arbitrary Neo N3 contract calls in the same transaction), and attach the `0x01` or `0x04` bootstrap `proofBlob` signed over `DsaTx(0, 0, tx.Hash)`. Neo checks `SmartAccount.verify` in `TriggerType.Verification`, and `bootstrapAccount` independently re-verifies the `0x01`/`0x04` witness in `Application` before persisting state.
 3. For an existing account, query `getAccount(accountId)` in a single RPC call to read custody scheme/keyHash, mode (`0` Single-Key or `1` M-of-N Threshold), `epoch`, `rosterGen`, active roster members, any pending threshold transition (`readyHeight` / `endHeight`), and `sessionEpoch` (plus `getRecovery(accountId)` for guardian roster and pending recovery state). Authorize transactions via `DsaTx` (`0x00`, `0x02` bitmask, or `0x03` dual-mode scoped delegation `proofBlob` with `maxFeePerTx` cap); native `Transaction.Nonce` + `ValidUntilBlock` prevent replay with zero on-chain nonce storage.
 4. For administrative transitions (`rotateCustody`, `proposeThreshold`, `cancelThreshold`, `grantSessionKey`, `revokeSessionKey`, `revokeAllSessions`, `setGuardians`, `cancelRecovery`), use the recommended Witness-First `authProof = []` default path on self-paid entry calls or sign `DsaAdmin` under unified Mode 0/Mode 1 authority (`0x00` in Mode 0, `0x02` M-of-N bitmask in Mode 1). Threshold changes and guardian-initiated recovery (`initiateRecovery` over `DsaGuardian`) enforce 4 separated Policy-calibrated block-height delays/windows (`40,320` blocks at 15 s baseline -> `201,600` blocks on 3 s MainNet; `applyThreshold` / `finalizeRecovery` are permissionless once `readyHeight <= h <= endHeight`).
 
-### Choose the right path
+### Opening and signing
 
-- **Track A — Native Unified PQ Witness (`System.Crypto.CheckSigGeneric`):** After `PostQuantumWitnessHeight` (decoupled from `SmartAccountEnabled`), users can create Track A addresses using the stateless 39-byte `VerificationScript` (`C = keyHash(schemeId, publicKey) = SHA256(U8(schemeId) || publicKey)`) and 3-item `InvocationScript` (`PUSHn(schemeId) ‖ P(pk) ‖ P(sig)`), signing `Dnative` without registering keys or opening a SmartAccount. Changing keys on Track A creates a new address.
-- **Track B — SmartAccount Proxy (`SmartAccount.verify`):** Users who want address-invariant key rotation (`rotateCustody`), direct `0x04` threshold genesis or built-in M-of-N threshold authorization (up to **10-of-10 ML-DSA-65** at `33,096 B` / `0.806 GAS` or **8-of-10 SLH-DSA-SHA2-128s** at `62,854 B` / `1.278 GAS`), scoped delegation (`0x59`/`0x03`, `PolicyGuard`), `verifyMessage` (`DsaMsg`), and arbitrary native N3 `WitnessScope` scripting use Track B.
+New accounts use a 60 B `proxyScript(accountId)`. The first `0x01` witness supplies a scheme ID, public key and signature. Verification is read-only. During Application the `bootstrapAccount` prefix registers the key and account. Confirm both execution and payment before reusing the account. Later single-key payments push `0x00 || rawSig`. The node resolves the scheme and key from current state. For ML-DSA-65 the invocation falls from 5,266 B to 3,313 B.
+- **SmartAccount Proxy (`SmartAccount.verify`):** Users who want address-invariant key rotation (`rotateCustody`), direct `0x04` threshold genesis or built-in M-of-N threshold authorization (up to **10-of-10 ML-DSA-65** at `33,096 B` / `0.806 GAS` or **8-of-10 SLH-DSA-SHA2-128s** at `62,854 B` / `1.278 GAS`), scoped delegation (`0x59`/`0x03`, `PolicyGuard`), `verifyMessage` (`DsaMsg`), and arbitrary native N3 `WitnessScope` scripting use SmartAccount.
 
 ### When to share a receiving address
 
@@ -68,10 +69,6 @@ The bilingual read-only inspector (`/native`) supports trusted HTTPS RPC endpoin
 
 Per [nep-pq-keystore.md](../protocol/neps/nep-pq-keystore.md) and [nep-smartaccount-client-interop.md](../protocol/neps/nep-smartaccount-client-interop.md), cryptographic seed backup protects keys while custody rotation, threshold policies, and guardians protect account control — orthogonal layers that do not substitute for each other.
 
-### Native path: the seed is the only backup
-
-A native Track A account has no on-chain recovery or in-place key rotation. Losing the seed (or Falcon full expanded secret key backup) results in permanent loss of funds; algorithm/key changes always produce a new address (`C = keyHash(schemeId, publicKey) = SHA256(U8(schemeId) || publicKey)`) requiring explicit user confirmation and asset transfer.
-
 ### SmartAccount path: in-place rotation, built-in threshold, and recovery
 
-Track B keeps `receivingAddress` invariant across `rotateCustody` and threshold transitions. Because on-chain `0x60` storage does not index `keyHash -> accountId`, wallets MUST back up `(accountId, receivingAddress)` after every `bootstrapAccount` and `rotateCustody`, support manual known-address recovery verified via `getAccount`, enforce live `getAccount` lookups for off-chain dApp logins bound to `(networkMagic, accountId, epoch, rosterGen)`, and display "Post-Quantum Protected" only when Mode 0 has Active PQ custody or Mode 1 has `N_classic < M` (and configured guardians also satisfy `N_classic,guardian < M_guardian`). For accounts without independent recovery, wallets MUST collect explicit user confirmation separately from backup and fee prompts without pre-selection.
+keeps `receivingAddress` invariant across `rotateCustody` and threshold transitions. Because on-chain `0x60` storage does not index `keyHash -> accountId`, wallets MUST back up `(accountId, receivingAddress)` after every `bootstrapAccount` and `rotateCustody`, support manual known-address recovery verified via `getAccount`, enforce live `getAccount` lookups for off-chain dApp logins bound to `(networkMagic, accountId, epoch, rosterGen)`, and display "Post-Quantum Protected" only when Mode 0 has Active PQ custody or Mode 1 has `N_classic < M` (and configured guardians also satisfy `N_classic,guardian < M_guardian`). For accounts without independent recovery, wallets MUST collect explicit user confirmation separately from backup and fee prompts without pre-selection.

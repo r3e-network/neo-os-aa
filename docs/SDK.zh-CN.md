@@ -6,13 +6,13 @@
 
 ### 一个账户，一份验证脚本
 
-推荐的新账户路径只需要 `HF_PostQuantum` 的算法表和 SmartAccount。全新网络可启用 `SmartAccountEnabled`，在 `SmartAccountActivationHeight`（省略时取硬分叉高度）激活，并省略 `PostQuantumWitnessHeight`。这样就能使用后量子签名，无需同时启用 39 B 独立见证。已有网络须保留已激活规则与历史地址。
+`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
 
 1. 用初始带标签公钥派生单钥 `accountId`，固定 `VerificationScript = proxyScript(accountId)`。钱包保存原始标识和收款地址。
 2. 首笔付款用 `0x01` 证明，调用 `bootstrapAccount` 后继续转账。后续单签用 `0x00` 证明。算法和公钥从链上读取。
 3. 换钥或启用门限、会话时，继续使用原始标识和同一份脚本。授权证明放入 `InvocationScript`，不把新算法、新公钥或策略重新写进地址。
 
-39 B 通用脚本仅用于单独启用的免登记路径。钱包导入时按实际脚本识别，不能把该地址重解释为代理地址。
+传统账户保留原有地址，迁入 SmartAccount 需要显式转账。已登记的账户换钥无需搬迁资产。
 
 ### 钱包怎样生成收款码
 
@@ -40,11 +40,15 @@ cd sdk/js && npm run build && npm test && npm run types:check && npm run test:pa
 ```
 
 `sdk/js` 导出核心能力：
-- **轨道 A（原生统一抗量子见证）：** `createSchemeRegistry`、`pushSchemeId`、`computeCommitment`、`nativeUnifiedScript`、`nativeUnifiedAddress`、`nativeUnifiedInvocation`、`parseNativeUnifiedInvocation`、`nativeDigest`、`nativeMessageDigest`、`verifyNativeOffchainMessage`、`estimateUnifiedWitnessFee`、`CRYPTOLIB_HASH`、`verifyByKeyHashScript`、`buildLegacyAccountMigrationScript`。
-- **轨道 B（签名摘要、见证证明与 NeoVM 脚本构造器）：** `keyHash`、`accountIdFromKeyHash`、`thresholdGenesisHash`、`thresholdGenesisAccountId`、`proxyScript`、`proxyAddress`、`bootstrapPrefixScript`、`contractCallScript`、`batchContractCallsScript`、`registerKeyScript`、`rotateCustodyScript`、`proposeThresholdScript`、`applyThresholdScript`、`cancelThresholdScript`、`grantSessionKeyScript`、`revokeSessionKeyScript`、`revokeAllSessionsScript`、`setGuardiansScript`、`initiateRecoveryScript`、`cancelRecoveryScript`、`finalizeRecoveryScript`（8 个 `DsaAdmin` 构造器默认支持空 `authProof` / `oldAuth` 即 `Uint8Array(0)` 走 Witness-First 入口帧自证，并接受主签名标签 `0x00`/`0x02`/`0x04`）、`txDigest`、`messageDigest`、`rotateDigest`、`proposeThresholdDigest`、`cancelThresholdDigest`、`grantSessionDigest`、`revokeSessionDigest`、`revokeAllSessionsDigest`、`setGuardiansDigest`、`initiateRecoveryDigest`、`cancelRecoveryDigest`、`buildSessionSigner`、`validateSessionSignerScope`、`buildSponsoredSigners`、`buildSingleProof`、`buildBootstrapProof`、`buildThresholdProof`、`buildSessionProof`、`buildThresholdBootstrapProof`、`smartAccountInvocation`、`parseSmartAccountInvocation`、`normalizeLowSEcdsa`、`pushInt`、`estimateRegisterKeyFee`、`estimateProxyWitnessFee`、`estimateTimelockWindow`、`checkRosterExpressibility` 及含 `parseThresholdBootstrapProof` 的 proof 解析器（并在 Node 24+ 环境下通过 `node:crypto` 自动提供 ML-DSA-65 与 SLH-DSA-SHA2-128s 原生零依赖验签降级通路）。
-- **抗量子 Keystore、三项演练与硬件签名协议（`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`）：** `mnemonicToRootSeed`（内置 2,048 词 BIP-39 词表与 SHA-256 校验和验证）、`entropyToMnemonic`、`assessMnemonicEntropy`、`derivePqSeedXi`、`expandSlhDsa128sSeed`、`encryptPqKeystore`、`decryptPqKeystore`、`createRefPqKeystore`、`createWatchOnlyPqKeystore`、`validateKeystoreHeader`、`verifyKeystoreAddressBinding`、`validateNep6PqAccountEntry`、`assertNotNep2ForPq`、`canonicalizeJcs`、`checkPqQuorumCompleteness`、`createPostRotationBackupRecord`、`verifySpareDeviceRebinding`（Drill 3 备用设备重绑）、`buildOffchainLoginChallenge`、`verifyOffchainLogin`（Drill 1 实时登录验签）、`quoteRegisterKeyFee`、`validateHardwareSignerCapability`、`assertHardwareSigningPreflight`、`buildClearSigningPacket`、`encodeHardwareFrames`、`decodeHardwareFrames`、`createHardwareFrameReassembler` 与 `verifyHardwareFirmwareManifest`。
+- **算法表与计量** `createSchemeRegistry`、`keyHash`、`measureSingleKeyWitnesses`。
+- **签名摘要、见证证明与 NeoVM 脚本构造器：** `accountIdFromKeyHash`、`thresholdGenesisHash`、`thresholdGenesisAccountId`、`proxyScript`、`proxyAddress`、`bootstrapPrefixScript`、`contractCallScript`、`batchContractCallsScript`、`registerKeyScript`、`rotateCustodyScript`、`proposeThresholdScript`、`applyThresholdScript`、`cancelThresholdScript`、`grantSessionKeyScript`、`revokeSessionKeyScript`、`revokeAllSessionsScript`、`setGuardiansScript`、`initiateRecoveryScript`、`cancelRecoveryScript`、`finalizeRecoveryScript`（8 个 `DsaAdmin` 构造器默认支持空 `authProof` / `oldAuth` 即 `Uint8Array(0)` 走 Witness-First 入口帧自证，并接受主签名标签 `0x00`/`0x02`/`0x04`）、`txDigest`、`messageDigest`、`rotateDigest`、`proposeThresholdDigest`、`cancelThresholdDigest`、`grantSessionDigest`、`revokeSessionDigest`、`revokeAllSessionsDigest`、`setGuardiansDigest`、`initiateRecoveryDigest`、`cancelRecoveryDigest`、`buildSessionSigner`、`validateSessionSignerScope`、`buildSponsoredSigners`、`buildSingleProof`、`buildBootstrapProof`、`buildThresholdProof`、`buildSessionProof`、`buildThresholdBootstrapProof`、`smartAccountInvocation`、`parseSmartAccountInvocation`、`normalizeLowSEcdsa`、`pushInt`、`estimateRegisterKeyFee`、`estimateProxyWitnessFee`、`estimateTimelockWindow`、`checkRosterExpressibility` 及含 `parseThresholdBootstrapProof` 的证明解析器。`verifySignature` 会探测 `node:crypto` 是否支持 ML-DSA-65 和 SLH-DSA-SHA2-128s。对于缺少内置支持的算法，调用方需提供验签适配器。
+- **抗量子 Keystore、三项演练与硬件签名协议（`nep-pq-keystore` / `nep-smartaccount-client-interop` / `nep-pq-hardware-signer`）：** `mnemonicToRootSeed`（内置 2,048 词 BIP-39 词表与 SHA-256 校验和验证）、`entropyToMnemonic`、`assessMnemonicEntropy`、`derivePqSeedXi`、`expandSlhDsa128sSeed`、`encryptPqKeystore`、`decryptPqKeystore`、`createRefPqKeystore`、`createWatchOnlyPqKeystore`、`validateKeystoreHeader`、`verifyKeystoreAddressBinding`、`validateNep6PqAccountEntry`、`assertNotNep2ForPq`、`canonicalizeJcs`、`checkPqQuorumCompleteness`、`createPostRotationBackupRecord`、`verifySpareDeviceRebinding`（Drill 3 备用设备重绑）、`buildOffchainLoginChallenge`、`verifyOffchainLogin`（Drill 1 实时登录验签）、`validateHardwareSignerCapability`、`assertHardwareSigningPreflight`、`buildClearSigningPacket`、`encodeHardwareFrames`、`decodeHardwareFrames`、`createHardwareFrameReassembler` 与 `verifyHardwareFirmwareManifest`。
 
 请注意：本地 SDK 测试与隔离 RPC 检验不代表公网硬分叉已激活。发布前务必核对费用模拟并查看[运维说明](OPERATIONS.zh-CN.md)与[开放边界台账](SA-NATIVE-OPEN-BOUNDARIES.json)。
+
+### 显示消息签名的应用域
+
+构造 `DsaMsg` 时，`buildClearSigningPacket` 的 `appDomain` 可传字符串或对应的 UTF-8 字节。长度按 UTF-8 编码计算，范围为 1 至 256 字节。例如 `neo.𠀀` 的末字为 U+20000，域名共占 8 字节。两种输入显示相同的文本，摘要均与 `messageDigest` 一致。构包时会拒绝未配对的 UTF-16 代理码元、无效的 UTF-8、控制字符和禁用的双向文本格式标记。
 
 ### 估算首次授权与撤销
 
@@ -87,9 +91,29 @@ const plan = await sdk.prepareSingleKeyGasPayment(chain, { accountId, recipient,
 
 首笔准备从 4 次 RPC 降到 1 次，后续单签从 5 次降到 1 次。含开户的回执确认仍需独立读取交易日志。以上按内置算法、已完成节点发现计算，不含报价、广播或额外算法描述符查询。读取出错立即停止，不混用其他快照。节点状态在签名后仍可能改变，每笔重新查询并核对执行结果。详见[复验方法](../tests/localchain/README.md)。
 
+### 批量读取账户权限
+
+网关支持 `invokescript` 时，可单独开启 `batchAccountReads`。默认关闭，与签名前读取选项独立。 使用下文导出的 `identityBackup` 和备用设备从密钥重新派生的原始公钥 `candidatePublicKey`。示例要求备份包含网络编号。
+
+```js
+const chain = await sdk.discoverAccount(rpc, trust, { batchAccountReads: true })
+if (identityBackup.networkMagic !== chain.networkMagic) throw new Error('Network mismatch')
+const accountId = sdk.fromDisplayHash160(identityBackup.accountId)
+const { account, recovery, pqStatus } = await chain.getAccountWithPqStatus(accountId)
+const binding = await sdk.verifySpareDeviceRebinding(chain, {
+  accountId,
+  expectedReceivingAddress: identityBackup.receivingAddress,
+  candidatePublicKey,
+})
+```
+
+每次操作重新读取账户、恢复配置和协议状态。重绑还会核对收款地址。使用内置算法且没有守护人的单钥账户，每次操作只需一次 RPC。门限成员或守护人公钥按承诺去重、分批读取并逐项核对。只有地址时，重绑另需一次反向索引查询。首次发现扩展算法可能增加查询。不同批次可能跨高度，失败时本次操作停止。
+
+重绑成功时 `binding.bound === true`，`binding.accountId` 和 `binding.receivingAddress` 是 20 字节线序值，`binding.epoch` 和 `binding.rosterGen` 是 `bigint`。原始公钥必须唯一匹配当前权限中的一项。已带算法编号的公钥改用 `taggedPublicKey`，两种输入只传一种。匹配失败时函数抛错。检查 `binding.role` 区分单钥控制者 `single-custody` 与门限成员 `threshold-member`。匹配只确认当前成员身份，不能证明持有私钥或已满足门限。
+
 ### 单钥开户与后续支付
 
-新建可换钥账户默认由 SmartAccount 管理和鉴权。首次交易的 `0x01` 见证携带算法号、公钥和签名，入口调用 `bootstrapAccount` 登记密钥。后续单签见证只推入 `0x00 ‖ rawSig`，节点从当前账户和合约密钥表读取算法及公钥。ML-DSA-65 的调用脚本由 5,266 B 降至 3,313 B。普通无状态账户仍使用独立的 39 B 验证脚本。
+新账户使用 `proxyScript(accountId)`。首次 `0x01` 见证带算法号、公钥和签名。验证阶段只读，Application 阶段由 `bootstrapAccount` 前缀登记账户和密钥。确认执行结果与付款记录后，后续单签只推送 `0x00 || rawSig`。节点从当前链上状态读取算法和公钥。ML-DSA-65 调用脚本由 5,266 B 降至 3,313 B。
 
 两次调用分别对应开户和确认后的支付。`initialPublicKey` 由 `encodeTaggedPublicKey` 生成。保存开户计划中的 `accountId` 与 `receivingAddress`。支付时按返回的 `schemeId` 和 `taggedPublicKey` 选择签名器。先按计划的 `script`、代理签名者、作用域及费用构造最终交易，再传入其原始 32 字节哈希。状态不一致、签名错误或处于门限模式时停止。此 API 不广播交易。
 
@@ -115,13 +139,12 @@ const invocation = payment.buildInvocation(rawTxHash, await signer.sign(digest))
 
 ```js
 const sizes = sdk.measureSingleKeyWitnesses(4)
-sizes.native       // { invocationBytes: 5268, verificationBytes: 39, witnessBytes: 5311 }
 sizes.opening      // { invocationBytes: 5266, verificationBytes: 60, witnessBytes: 5330 }
 sizes.payment      // { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 }
 sizes.registrationBytes // 1990
 ```
 
-每份见证包含两个脚本及各自的长度前缀。见证总数、应用脚本（含开户调用）、其他签名者和费用均另计。第一行对应原生通用见证，不适用于传统 CheckSig 账户。后两行对应同一 SmartAccount 地址。后续付款省去已登记的算法编号和公钥，比开户见证少 1,953 B。首次写入新公钥行占用 1,990 B。使用已核对的存储单价和 `estimateRegisterKeyFee` 单独估算该行的登记成本。
+ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,953 B 正好是一把公钥和一个算法号。两者都包含脚本长度前缀。存储、执行和交易字节费应分别估算。
 
 未知算法或未定义长度时抛出异常。某条路径超出调用脚本上限时，仅该行返回 `null`。可计算大小不代表可用，仍要分别核对激活高度和实时算法状态。新增接口无需迁移状态或变更编码。
 
@@ -182,17 +205,28 @@ const plan = await sdk.prepareIdentityActivation(chain, identity.taggedPublicKey
 const script = plan.buildScript(await dailySigner.sign(plan.rotationDigest))
 ```
 
+日常密钥先签换钥摘要。确定脚本、签名人和费用后，开户密钥再签最终交易。上链确认后，按派生账户编号选择查找结果。示例对应编号 0。若后来又轮换过密钥，传入当前设备实际恢复的带编号公钥。
+
 ```js
 const accounts = await sdk.findAccountIdentities(chain, rootSeed, publicKeyFromSeed)
-const binding = await sdk.verifySpareDeviceRebinding(chain, { accountId, taggedPublicKey: dailyKey })
+const selected = accounts.find(item => item.account === 0)
+if (!selected) throw new Error('Origin account 0 was not found')
+const binding = await sdk.verifySpareDeviceRebinding(chain, {
+  accountId: selected.accountId,
+  expectedReceivingAddress: selected.receivingAddress,
+  taggedPublicKey: dailyKey,
+})
 ```
 
 ## 换钥与发现流程
 
+退回单钥时，从同一快照读取当前后备钥哈希和控制代际。构建提案摘要和交易脚本都要传入 `thresholdM=0` 与 `members=[custodyKeyHash]`。目标是完整的 32 B 哈希，不能用 20 B 账户标识代替。确认待定记录中的目标。若要更换后备钥，先完成换钥，再重新读取状态并收集签名。
+
 集成前请先阅读[打包指南](../sdk/js/PACKAGING.md)。
 
-- **链上发现（`discoverAccount`）：** 校验 `getversion`、`getblockhash(0)`、`getcontractstate` 对齐 `assertManifest`（23 方法 / 13 事件、`abiVersion = 1`、`profileParameterDigest = 66d442ce...`）、`getProtocolInfo()` 的 10 项返回值。其中 `schemeStatuses` 列表可含 7 到 255 条记录。每次报价重新读取 `storagePrice`。若接口不可用或网关报告 `activationHeight = -1`，暂停 SmartAccount 操作，独立核对轨道 A。
-- **账户查询**使用 `discoverScheme`、`hydrateActiveSchemes` 与基于 `0x11` 的 `resolveAccountIdFromReceivingAddress`。客户端支持单次 10 元组 `getAccount(accountId)`、经 SHA-256 二次核验的 `getKey(keyHash)`、`getSchemeInfo(schemeId)`（未配置描述符的 `> 7` 动态方案默认 fail-closed 为 `Unknown` / `isPostQuantum = false`）、`getSessionKey(accountId, sessionKeyHash)`、`getTxSessionKey(accountId)`、`getRecovery(accountId)`、`verifyMessage(accountId, appDomain, payloadHash, proof)`、`verifyByKeyHash(messageHash, keyHash, signature)` 以及每次实时刷新 `getProtocolInfo()` 状态的 `getAccountWithPqStatus(accountId)`（含 `hybridCoAuth` 与 5 级 `pqSecurityLevel`）。
+- `discoverAccount` 核对 `getversion`、`getblockhash(0)` 与 `getcontractstate`，再读取 `getProtocolInfo()`。原生 v1 返回 9 项，索引 6 至 8 依次为算法状态、存储价格和基础 CPU 单位。SDK 返回具名对象，从 `await chain.getProtocolInfo()` 读取 `schemeStatuses`、`storagePrice` 和 `baseCpuUnits`。实时报价用 `chain.quoteRegisterKeyFee`。若网关返回 `activationHeight = -1`，SDK 将抛错。发现失败时客户端应停止账户操作。
+- **账户查询**。用 `chain.resolveAccountIdFromReceivingAddress` 查询 `0x11` 反向索引。`chain.getAccount(accountId)` 将原生 10 元组转换为具名对象，包括 `exists`、`custodyKeyHash`、`mode`、`pendingChange` 和 `sessionEpoch` 等字段。`chain.getKey(keyHash)` 返回前会用 SHA-256 复核密钥承诺。会话与恢复读取分别使用 `getSessionKey`、`getTxSessionKey` 和 `getRecovery`。验签使用 `verifyMessage` 或 `verifyByKeyHash`。
+- **算法与权限**。`chain.getSchemeInfo(schemeId)` 返回具名描述符，不可见时返回 `null`。对于大于 7 的新编号，未提供可信分类时，`chain.schemes()` 中的算法族默认为 `Unknown`，并设置 `isPostQuantum = false`。每次 `chain.getAccountWithPqStatus(accountId)` 都刷新协议状态，结果中的 `pqStatus` 包含 `hybridCoAuth` 和五档 `pqSecurityLevel`。
 - **原址换钥（`rotateDigest` + `rotateCustodyScript`）：** 本地计算 32 字节 `rotateDigest(...)`（`DsaAdmin` tag `0x01`），可传空 `oldAuth`（`Uint8Array(0)`）走 Witness-First 入口帧实时自证（复核非 `OracleResponse` 的 `Transaction` 入口主签），也可由当前模式权威（Mode 0 单钥 `0x00` 或 Mode 1 `0x02` 法定人数，经典 ECDSA 签名可通过 `normalizeLowSEcdsa` 规范化）签名，并与已登记 `Active` 候任密钥签名共同通过 `rotateCustodyScript(...)` 构造交易脚本，收款地址（`proxyAddress`）永久不变。
 - **链下登录防重放钉定（`verifyOffchainLogin`）：** 默认强制传入 `expectedEpoch` 与 `expectedRosterGen`（并支持 `expectedNetworkMagic` 校验），未显式传入 `allowUnpinnedAuthority: true` 时拒绝无约束放行。
 - **内置 M-of-N 门限与多见证总费用预算（`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`）：** `proposeThresholdScript` 与 `setGuardiansScript` 会自动将成员 `keyHash` 按线序严格升序排列；使用 `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)`（`40,320` 15 s 基线下限 → `3 s` 主网 `201,600` 块）与 `estimateTransactionVerificationFee(...)` 核对全交易共享 `150,000,000` datoshi 上限后，在 `[readyHeight, endHeight]` 内无许可触发 `applyThresholdScript(accountId)`。
@@ -201,39 +235,73 @@ const binding = await sdk.verifySpareDeviceRebinding(chain, { accountId, taggedP
 
 同一个 `discoverAccount` 实例内，`discoverScheme`、`hydrateActiveSchemes` 和读取密钥时的自动发现共用正在进行的同编号描述符查询。例如 10 把尚未识别的同算法公钥仍各自核对 `getKey`，并发发现期间只需一次 `getSchemeInfo`。不同网络连接与算法编号互不共享。失败或空结果不会保留，后续可重新查询。显式 `getSchemeInfo` 和 `getProtocolInfo` 始终请求实时数据。描述符仅供解析，不能代替目标高度的算法状态或本地验签器。升级 SDK 无需改动节点或备份。
 
-## 抗量子 Keystore 与脚本构造器
+## 后量子密钥加密与换钥备份
 
-本 SDK 在纯内存环境中完整实现了 [nep-pq-keystore.md](../protocol/neps/nep-pq-keystore.md) 与 [nep-smartaccount-client-interop.md](../protocol/neps/nep-smartaccount-client-interop.md)（不隐式读写磁盘或发起网络广播）：
+[加密密钥](../protocol/neps/nep-pq-keystore.md)与[公开身份备份](../protocol/neps/nep-smartaccount-client-interop.md)分开保存。加密和备份格式转换在本地完成，重绑要从可信节点读取当前权限。
+
+| 字段 | 输入格式 |
+| --- | --- |
+| Keystore 的 `addressHint` | 原代理账户的 N3 Base58Check 地址 |
+| Keystore 的 `meta.accountId` | 原始账户 ID，使用 `0x` 开头的 40 位小写十六进制展示格式 |
+| 备份的 `accountId` 和 `receivingAddress` | 均接受 20 字节线序 `Uint8Array` 或 `0x` 展示哈希。N3 地址先用 `fromNeoAddress` 转换。 |
+| 重绑的 `expectedReceivingAddress` | 接受 N3 地址、线序字节或展示哈希。传入已保存的地址，与链上代理地址比对。 |
+
+以单钥模式下的 ML-DSA-65 日常密钥为例。示例按账户 0、索引 0 派生，使用原始账户 ID 和收款地址。`derive` 是钱包提供的同步 ML-DSA-65 公钥派生函数，输入 32 字节种子，输出 1,952 字节原始公钥。种子不写入 NEP-2。
 
 ```js
-import {
-  ARGON2ID_PROFILES,
-  mnemonicToRootSeed,
-  derivePqSeedXi,
-  encryptPqKeystore,
-  decryptPqKeystore,
-  createPostRotationBackupRecord,
-} from '@r3e-network/neo-smart-account';
+import * as sdk from '@r3e-network/neo-smart-account'
 
-const rootSeed = mnemonicToRootSeed(mnemonic24Words);
-const xi04 = derivePqSeedXi(rootSeed, 4, 0, 0); // 32 B ML-DSA-65 种子（严禁存入 NEP-2）
-const record = await encryptPqKeystore({
-  schemeId: 4,
-  mode: 'seed',
-  secretBytes: xi04,
-  password: userPassphrase,
-  params: ARGON2ID_PROFILES.mobile,
-  addressHint: receivingN3Address,
-  meta: { publicKey: pkLowerHex, keyHash: khLowerHex, accountId: accountIdDisplayHex },
-});
-const unlocked = await decryptPqKeystore(record, userPassphrase);
-const identityBackup = createPostRotationBackupRecord({
-  accountId: accountIdDisplayHex,
-  receivingAddress: receivingN3Address,
-  schemeId: 4,
-  keyHash: khLowerHex,
-  networkMagic: 860833102,
-  epoch: 1n,
-});
-void [unlocked, identityBackup];
+const rootSeed = sdk.mnemonicToRootSeed(mnemonic24Words)
+let xi04, record
+try {
+  xi04 = sdk.derivePqSeedXi(rootSeed, 4, 0, 0)
+  const publicKey = derive(xi04)
+  record = await sdk.encryptPqKeystore({
+    schemeId: 4,
+    mode: 'seed',
+    secretBytes: xi04,
+    password: userPassphrase,
+    params: sdk.ARGON2ID_PROFILES.mobile,
+    addressHint: receivingN3Address,
+    meta: {
+      publicKey: sdk.toHex(publicKey),
+      keyHash: sdk.toHex(sdk.keyHash(4, publicKey)),
+      accountId: accountIdDisplayHex,
+    },
+  })
+} finally {
+  xi04?.fill(0)
+  rootSeed.fill(0)
+}
 ```
+
+解密结果包含 `mode`、`schemeId` 和 `secretBytes` 等字段。用解密后的种子重新派生公钥，再核对链上权限。下面的单钥备份使用节点当前返回的代际及密钥承诺。门限成员不能作为单钥控制者写入。
+
+```js
+const unlocked = await sdk.decryptPqKeystore(record, userPassphrase)
+let candidatePublicKey
+try {
+  if (unlocked.mode !== 'seed' || unlocked.schemeId !== 4) throw new Error('Expected ML-DSA-65 seed')
+  candidatePublicKey = derive(unlocked.secretBytes)
+} finally {
+  unlocked.secretBytes?.fill(0)
+}
+
+const current = await sdk.verifySpareDeviceRebinding(chain, {
+  accountId: accountIdDisplayHex,
+  expectedReceivingAddress: receivingN3Address,
+  candidateSchemeId: 4,
+  candidatePublicKey,
+})
+if (current.role !== 'single-custody') throw new Error('Expected single-key custody')
+const identityBackup = sdk.createPostRotationBackupRecord({
+  accountId: accountIdDisplayHex,
+  receivingAddress: sdk.fromNeoAddress(receivingN3Address),
+  schemeId: current.candidateSchemeId,
+  keyHash: current.candidateKeyHash,
+  networkMagic: chain.networkMagic,
+  epoch: current.epoch,
+})
+```
+
+保存加密后的 `record` 和公开的 `identityBackup`。后者的 `accountId` 与 `receivingAddress` 是 `0x` 展示哈希，`accountIdWireHex` 与 `custodyKeyHash` 是无前缀的线序十六进制文本，`epoch` 是十进制字符串。恢复时按上文的批量读取示例核对当前权限，不能把旧代际当作当前值。

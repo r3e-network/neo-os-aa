@@ -14,7 +14,8 @@ protocol/smartaccount-native.abi.json text eol=lf
 protocol/vectors.json text eol=lf
 protocol/requirements.json text eol=lf
 protocol/neps/*.md text eol=lf
-formal/coq/SmartAccountWitnessFirst.v text eol=lf
+formal/coq/*.v text eol=lf
+tests/fixtures/session-slot-refinement.json text eol=lf
 tests/fixtures/native-smartaccount.manifest.json text eol=lf
 
 # Presentation decks and technical whitepaper PDFs under docs/.

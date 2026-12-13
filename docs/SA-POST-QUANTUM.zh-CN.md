@@ -10,26 +10,38 @@ SmartAccount 在可扩展的 `0x01..0xFF`（`1..255`）O(1) `CryptoLib` 描述�
 
 编号 `05` 永久保留。`03`、`06` 和 `07` 首发不可登记或验签，须在完成[开放门槛台账](SA-NATIVE-OPEN-BOUNDARIES.json)四项审查后随硬分叉启用；当首选 PQ 方案不可用时严禁静默降级。
 
-## Neo N3 双轨迁移架构
+## Neo N3 后量子签名与账户架构
 
 本升级只升级数字签名与交易授权，不加密交易载荷：
-- **轨道 A（原生统一抗量子见证）：** 39 B 模板 `0C 20 ‖ keyHash(schemeId, pk) ‖ 41 ‖ 2D 9C 41 32`（`System.Crypto.CheckSigGeneric`）+ 三项式 `InvocationScript`，签 37 B `Dnative`，全无状态不读登记表（`01/02` 102 B、`04` 5,268 B、`07` 7,894 B）。
-- **轨道 B（SmartAccount 原生代理）：** 60 B `proxyScript(accountId)` 调用 `SmartAccount.verify(accountId, proof)`，支持 `0x01` 单钥与 `0x04` 直接门限创世开户（零初始延迟）、原址 `rotateCustody`、异构 ECDSA+PQ 混合 M-of-N 门限（紧凑位图 `0x02` 原生支持 **10-of-10 ML-DSA-65** `33,096 B` / `0.806 GAS` 与 **8-of-10 SLH-DSA-SHA2-128s** `62,854 B` / `1.278 GAS`，支持 `hybridCoAuth` 5 级分类）、通用作用域委托 / `PolicyGuard`（`0x03`）与通用消息验签 `verifyMessage`（`DsaMsg`）。
+- **SmartAccount 原生代理：** 60 B `proxyScript(accountId)` 调用 `SmartAccount.verify(accountId, proof)`，支持 `0x01` 单钥与 `0x04` 直接门限创世开户（零初始延迟）、原址 `rotateCustody`、异构 ECDSA+PQ 混合 M-of-N 门限（紧凑位图 `0x02` 原生支持 **10-of-10 ML-DSA-65** `33,096 B` / `0.806 GAS` 与预留算法容量估算 **8-of-10 SLH-DSA-SHA2-128s** `62,854 B` / `1.278 GAS`，支持 `hybridCoAuth` 5 级分类）、通用作用域委托 / `PolicyGuard`（`0x03`）与通用消息验签 `verifyMessage`（`DsaMsg`）。
 
 ## 激活高度与共识边界
 
-三层解耦激活：Layer 0（`HF_PostQuantum`）初始化密码算法注册表，轨道 A（`PostQuantumWitnessHeight >= HF_PostQuantum`）独立开关无状态原生统一 PQ 见证而不依赖 `SmartAccountEnabled`，轨道 B（`SmartAccountEnabled` / `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，且 `H_SA >= HF_PostQuantum`）独立启用 SmartAccount。整笔交易上限保持 `102,400 B`，见证 Invocation 上限 `67,072 B`，单交易验证费上限 `MaxVerificationGas = 1.5 GAS`。dBFT 验证人共识消息（`ExtensiblePayload` `1,024 B`）留在独立后续轨道。
+按目标高度先判断算法是否已引入。引入前单查返回 Null，列表省略该编号。可见编号依次经历预留（0）、启用（1）、过渡（2）与完全停用（0）。过渡期可继续验证既有授权，已有成员可留任，已登记但未入选的钥匙不能补位。完全停用后保留编号供历史查询。主授权、恢复、委托、待生效变更和验证人签名须分别评估。
+
+`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
+
+若在 H_SA 才首次部署，父状态尚无服务。当块合格见证已经可以使用扩展上限，首次开户通常要等到 H_SA + 1 才能通过验证。创世已部署时按实际父状态判断。
 
 ## 费用与体积实测
 
-使用 ML-DSA-65 时，原生后量子付款的完整见证为 5,311 B，代理单钥开户为 5,330 B，后续单签为 3,377 B。两种日常付款相差 1,934 B，已包含验证脚本和两个长度前缀。同一 SmartAccount 开户与日常单签相差 1,953 B，对应算法号和已登记公钥。参见[钱包对照表](SA-WALLET-EXPERIENCE.zh-CN.md)及换钥前的确认说明。下列预留算法的登记费仅为容量估算。
+ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,953 B 正好是一把公钥和一个算法号。两者都包含脚本长度前缀。存储、执行和交易字节费应分别估算。
 
 `registerKey` 按真实 37 B 数据库键计费 `(37 + 1 + len(pk)) * StoragePrice`（以 100,000 datoshi/B 计：`01/02` = **0.071 GAS**、`04` ML-DSA-65 = **1.990 GAS**、`07` SLH-DSA = **0.070 GAS**、`03` UOV = **66.614 GAS**、`06` Falcon = **0.935 GAS**）；彻底取消操作解码附加费。
 
 ## keystore 与助记词备份
 
-依据 [PQ Keystore 标准](../protocol/neps/nep-pq-keystore.md)，钱包采用 BIP39 24 词助记词 + SHAKE256 平坦域分隔派生 `ξ(schemeId, account, index)` 并向可扩展 `1..255`（`0x01..0xFF`）未来 PQ 方案开放（`03/04/07` 及未来 PQ 方案存 32 B 种子，`06` 存完整展开私钥）；`neo-pq-keystore` 使用 Argon2id + AES-256-GCM，严禁进入 NEP-2。[硬件签名器标准](../protocol/neps/nep-pq-hardware-signer.md)同时支持多方案与混合 `coSignatures` 固件清单验签。
+[密钥派生规范](../protocol/neps/nep-pq-key-derivation.md)定义如何从 BIP39 根种子、方案号、账户和密钥索引通过 SHAKE256 派生 32 B 种子。[加密容器规范](../protocol/neps/nep-pq-keystore.md)按具体算法规定备份材料。
+
+| 算法 | 恢复所需材料 |
+| --- | --- |
+| `04` | ML-DSA-65 的 32 B 种子。 |
+| `03` | 32 B 种子，或指向已缓存展开私钥的外部引用。 |
+| `06` | 使用 `sk` 保存展开私钥，或使用 `ref` 引用该加密记录。仅有种子无法恢复。 |
+| `07` | 32 B 种子，或使用 `sk` 保存 48 B 或 64 B 展开私钥。 |
+
+上述四种方案只有 `04` 在首发配置启用。`05` 永久保留。未来算法须单独规定恢复格式。密钥容器使用 Argon2id 和 AES-256-GCM，后量子种子不得写入 NEP-2。设备能力和固件签名见[硬件签名器草案](../protocol/neps/nep-pq-hardware-signer.md)。
 
 ## 实际验证覆盖
 
-`CryptoLib.PostQuantum.cs` 已接入 Bouncy Castle `MLDsaSigner`（FIPS 204）与 `SlhDsaSigner`（FIPS 205）（并保持轨道 A/B 一致的 `KeyValidator` 与单账户入池 `16` 笔 PQ 配额），在全量 NeoVM C# 测试（`1,576/1,576` 通过，含三层解耦激活、统一 `keyHash`、`0x04` 门限创世、`0x12`/`0x80` 未来 PQ 敏捷性与 `WitnessRules` 委托子作用域实测）与 Node.js（`@noble/post-quantum` 与 Node 24+ 内置 `node:crypto`，SDK `44/44` 通过，含动态未知 `> 7` 算法 fail-closed `Unknown` 与 `Retiring` 外发迁移前置校验）完成跨语言实测验签。
+实现使用 Bouncy Castle `MLDsaSigner` 和 `SlhDsaSigner`。首发启用 ML-DSA-65，SLH-DSA-SHA2-128s 仍为 Reserved。实现验证库不改变链上算法状态。

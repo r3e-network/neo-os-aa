@@ -14,14 +14,14 @@ using static Neo.UnitTests.SmartContract.Native.SmartAccountTestSupport;
 
 namespace Neo.UnitTests.SmartContract.Native
 {
-    public partial class UT_NativeUnifiedWitness
+    public partial class UT_AccountWitness
     {
         public TestContext TestContext { get; set; }
 
         [TestMethod]
         public void WitnessPerformanceRegistryReadDoesNotCopyPqPayload()
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             var pq = TestSignerKey.CreateMlDsa65(0x61);
             var ec = TestSignerKey.CreateEcdsa(0x62);
@@ -33,7 +33,7 @@ namespace Neo.UnitTests.SmartContract.Native
             {
                 RegisterKeyOnChain(snapshot, settings, key);
                 Assert.IsTrue(SmartAccount.TryResolveRegisteredKey(snapshot, key.KeyHash, out var scheme, out var bytes));
-                Assert.AreEqual(key.SchemeId, scheme);
+                Assert.AreEqual(key.SchemeId, scheme.Id);
                 ReadOnlyMemory<byte> view = bytes;
                 Assert.IsTrue(view.Span.SequenceEqual(key.PublicKey));
                 const int iterations = 256;
@@ -53,14 +53,14 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void WitnessPerformanceSessionParserBorrowsProofSlices()
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             var key = TestSignerKey.CreateMlDsa65(0x65);
             RegisterKeyOnChain(snapshot, settings, key);
             byte[] signature = key.Sign(new byte[CryptoLib.KeyHashSize]);
             byte[] proof = BuildSessionProofBlob(key.KeyHash, signature);
             Assert.IsTrue(SmartAccountProtocol.TryParseSessionProof(snapshot, proof,
-                sid => CryptoLib.GetSchemeStatus(settings, 1, sid),
+                settings, 1,
                 out var borrowedHash, out var entry));
             Assert.AreEqual(key.SchemeId, entry.SchemeId);
             Assert.AreEqual(CryptoLib.VerificationCpuUnits(entry.SchemeId), entry.CpuUnits);
@@ -69,7 +69,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual<ReadOnlyMemory<byte>>(proof.AsMemory(1, CryptoLib.KeyHashSize), borrowedHash);
             Assert.AreEqual<ReadOnlyMemory<byte>>(proof.AsMemory(1 + CryptoLib.KeyHashSize), entry.Signature);
             Assert.IsFalse(SmartAccountProtocol.TryParseSessionProof(snapshot, proof.AsMemory(0, proof.Length - 1),
-                sid => CryptoLib.GetSchemeStatus(settings, 1, sid), out _, out _));
+                settings, 1, out _, out _));
         }
 
         private static long BytesPerParse(Action parse)
@@ -84,7 +84,7 @@ namespace Neo.UnitTests.SmartContract.Native
         [TestMethod]
         public void WitnessPerformanceThresholdBuffersAndSelectedSignerCosts()
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             var keys = Enumerable.Range(1, 10).Select(i => i % 2 == 0
                 ? TestSignerKey.CreateEcdsa((byte)i) : TestSignerKey.CreateMlDsa65((byte)i)).ToList();
@@ -96,8 +96,11 @@ namespace Neo.UnitTests.SmartContract.Native
             var genesis = BuildThresholdBootstrapProofBlob(2, roster, signatures);
             var threshold = BuildThresholdProofBlob(roster, signatures);
             long cpu = CryptoLib.VerificationCpuUnits(first.SchemeId) + CryptoLib.VerificationCpuUnits(last.SchemeId);
-            static SignatureSchemeStatus Status(byte _) => SignatureSchemeStatus.Active;
-            Assert.IsTrue(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, Status,
+            var delayed = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1) };
+            // A structural check has no inclusion height. Height zero is a real pre-fork block here.
+            Assert.IsTrue(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, delayed, null, out _, out _, out _, out _));
+            Assert.IsFalse(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, delayed, 0, out _, out _, out _, out _));
+            Assert.IsTrue(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, delayed, 1,
                 out var m, out var hashes, out var members, out var actualCpu));
             Assert.AreEqual((byte)2, m);
             Assert.AreEqual(cpu, actualCpu);
@@ -123,6 +126,10 @@ namespace Neo.UnitTests.SmartContract.Native
             };
             long Quote(ReadOnlyMemory<byte> proof) => Neo.SmartContract.Helper.EstimateProxyWitnessMinimumFee(
                 snapshot, settings, 0, 1, tx, founder.AccountId, proof);
+            Assert.AreEqual(0L, BytesPerParse(() =>
+            {
+                if (Quote(ReadOnlyMemory<byte>.Empty) != -1) Assert.Fail("Empty proofs cannot be priced.");
+            }), "Rejecting an empty proof should not allocate a captured status callback.");
             long expected = SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, 0, threshold.Length, cpu);
             Assert.AreEqual(expected, Quote(threshold));
             long mixedFee = Neo.Wallets.Helper.CalculateNetworkFee(tx, snapshot, settings);
@@ -140,11 +147,11 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.IsGreaterThan(mixedFee, unsignedFee);
             Assert.AreEqual(-1L, Quote(threshold.AsMemory(0, threshold.Length - 1)));
             Assert.IsFalse(SmartAccountProtocol.TryParseBootstrapThresholdProof(
-                genesis.AsMemory(0, genesis.Length - 1), Status, out _, out _, out _, out _));
+                genesis.AsMemory(0, genesis.Length - 1), settings, 1, out _, out _, out _, out _));
 
             long creation = BytesPerParse(() =>
             {
-                if (!SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, Status, out _, out _, out _, out long sum)
+                if (!SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, settings, 1, out _, out _, out _, out long sum)
                     || sum != cpu) Assert.Fail("Genesis parsing changed across iterations.");
             });
             long estimate = BytesPerParse(() =>
@@ -158,7 +165,7 @@ namespace Neo.UnitTests.SmartContract.Native
             });
             TestContext.WriteLine($"Threshold B/op: genesis={creation}, fee={estimate}, unsigned={wallet}");
             Assert.IsLessThan(1500L, creation, "Do not allocate staging arrays per genesis roster.");
-            Assert.IsLessThan(1640L, estimate, "Fee-only parsing should not build the verifier's entry array.");
+            Assert.IsLessThan(1500L, estimate, "Fee-only parsing should not allocate a signer array or a per-call status delegate.");
             Assert.IsLessThan(3440L, wallet, "Unsigned sizing should reuse bounded scratch space.");
         }
 
@@ -186,13 +193,12 @@ namespace Neo.UnitTests.SmartContract.Native
         }
 
         [TestMethod]
-        [DataRow(true, 1, 5362, 13_226_538L)]
-        [DataRow(false, 1, 3428, 13_258_922L)]
-        [DataRow(false, 2, 3494, 14_307_962L)]
-        [DataRow(false, 10, 33211, 113_820_802L)]
-        public void WitnessPerformanceSignedBatch(bool trackA, int signers, int expectedBytes, long expectedFee)
+        [DataRow(1, 3428, 13_258_922L)]
+        [DataRow(2, 3494, 14_307_962L)]
+        [DataRow(10, 33211, 113_820_802L)]
+        public void WitnessPerformanceSignedBatch(int signers, int expectedBytes, long expectedFee)
         {
-            var settings = SaAndNativeWitnessSettings;
+            var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
             var founder = TestSignerKey.CreateMlDsa65(0x41);
             var roster = Enumerable.Range(0, signers).Select(i => i == 0 ? founder
@@ -200,12 +206,11 @@ namespace Neo.UnitTests.SmartContract.Native
                 : TestSignerKey.CreateMlDsa65((byte)(0x41 + i))).ToList();
             if (signers > 1)
                 (_, roster) = SetupThresholdAccount(snapshot, settings, (byte)signers, roster);
-            else if (!trackA)
+            else
                 BootstrapAccountOnChain(snapshot, settings, founder);
 
             Transaction Sign(uint nonce)
             {
-                if (trackA) return MakeUnifiedTx(founder, settings, nonce);
                 var tx = new Transaction
                 {
                     Nonce = nonce,
@@ -249,7 +254,7 @@ namespace Neo.UnitTests.SmartContract.Native
             }
             Array.Sort(times);
             Array.Sort(allocations);
-            TestContext.WriteLine($"Witness track={(trackA ? "A" : "B")} signers={signers} txBytes={transactions[0].Size} " +
+            TestContext.WriteLine($"Witness signers={signers} txBytes={transactions[0].Size} " +
                 $"networkFee={fee} datoshi medianUs={times[samples / 2]:F1} medianBytes={allocations[samples / 2]}");
         }
     }

@@ -39,7 +39,7 @@ async function buildVector() {
         getKey: async () => ({ schemeId: sid, keyHash: custodyKeyHash, publicKey: pk }),
       };
     }
-    const recipient = sdk.nativeUnifiedAddress(schemeId, publicKey);
+    const recipient = sdk.proxyAddress(sdk.accountIdFromKeyHash(sdk.keyHash(1, p256.getPublicKey(newSecret, true))));
     const transferHex = new sc.ScriptBuilder()
       .emitAppCall(CONST.NATIVE_CONTRACT_HASH.GasToken, 'transfer', [
         sc.ContractParam.hash160(sdk.toDisplayHash160(receivingAddress)),
@@ -64,7 +64,7 @@ async function buildVector() {
     const rotatedPayment = await sdk.prepareSingleKeyTransaction(registered(newPublicKey, 1, 2n, 3), { accountId, script: transfer });
     const vector = { networkMagic, accountId: sdk.toHex(accountId), receivingAddress: sdk.toHex(receivingAddress),
       keyHash: sdk.toHex(keyHash), publicKey: sdk.toHex(publicKey),
-      newKeyHash: sdk.toHex(newKeyHash), newPublicKey: sdk.toHex(newPublicKey) };
+      recipient: sdk.toHex(recipient), newKeyHash: sdk.toHex(newKeyHash), newPublicKey: sdk.toHex(newPublicKey) };
     for (const [name, plan, nonce] of [
       ['opening', opening, 1], ['payment', payment, 2], ['rotation', rotation, 3], ['rotatedPayment', rotatedPayment, 4],
     ]) {

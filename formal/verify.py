@@ -115,8 +115,36 @@ MUTATIONS = {
         "  | 2 => match mode c with ModeThreshold => has_quorum | ModeSingleKey => false end\n  | 3 => true\n  | _ => false",
     ),
     "disable-threshold-allows-unspendable-custody": (
+        "      if custody_spendable && explicit_custody_target c (prop_members p) then",
+        "      if explicit_custody_target c (prop_members p) then",
+    ),
+    "exit-accepts-empty-target": (
+        "  match mode c, targets with",
+        "  match mode c, targets with\n  | ModeThreshold, [] => true",
+    ),
+    "exit-accepts-other-key": (
+        "| ModeThreshold, [(key, _)] => N.eqb key (custody_key c)",
+        "| ModeThreshold, [(key, _)] => true",
+    ),
+    "exit-accepts-multiple-targets": (
+        "| ModeThreshold, [(key, _)] => N.eqb key (custody_key c)",
+        "| ModeThreshold, (key, _) :: _ => N.eqb key (custody_key c)",
+    ),
+    "exit-accepts-single-mode": (
+        "| ModeThreshold, [(key, _)] => N.eqb key (custody_key c)",
+        "| _, [(key, _)] => N.eqb key (custody_key c)",
+    ),
+    "exit-proposal-ignores-spendability": (
+        "then custody_spendable && explicit_custody_target c new_members",
+        "then explicit_custody_target c new_members",
+    ),
+    "exit-proposal-drops-target": (
+        "(epoch c) (roster_gen c) new_m new_members)",
+        "(epoch c) (roster_gen c) new_m (if new_m =? 0 then [] else new_members))",
+    ),
+    "exit-apply-ignores-target": (
+        "      if custody_spendable && explicit_custody_target c (prop_members p) then",
         "      if custody_spendable then",
-        "      if true then",
     ),
     "propose-overwrite-same-roster-gen": (
         "           | Some _ => Control (custody_key c0) (custody_is_pq c0) (mode c0) (epoch c0) (N.succ (roster_gen c0)) (session_epoch c0) (guardian_gen c0)",
@@ -222,9 +250,34 @@ MUTATIONS = {
         "    | Some _, None, None => true",
         "    | Some _, None, None => false",
     ),
-    "track-a-drops-layer0-floor": (
-        "  | Some wn => N.leb h_pq wn && N.leb wn now",
-        "  | Some wn => N.leb wn now",
+    "proxy-ignores-disabled": (
+        "  match h_pq, enabled with",
+        "  match h_pq, true with",
+    ),
+    "proxy-drops-pq-floor": (
+        "      if layer0_pq_active pq h then Some h else None",
+        "      Some h",
+    ),
+    "proxy-ignores-later-height": (
+        "      let h := match explicit with Some sa => sa | None => pq end in",
+        "      let h := pq in",
+    ),
+    "proxy-defaults-to-genesis": (
+        "      let h := match explicit with Some sa => sa | None => pq end in",
+        "      let h := match explicit with Some sa => sa | None => 0%N end in",
+    ),
+    "proxy-excludes-activation-height": (
+        "  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate",
+        "  | Some p, Some h => N.ltb h candidate && N.eqb (N.succ p) candidate",
+    ),
+    "proxy-allows-missing-parent": (
+        "  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with",
+        "  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with\n"
+        "  | None, Some h => N.leb h candidate",
+    ),
+    "proxy-accepts-unrelated-state": (
+        "  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate",
+        "  | Some p, Some h => N.leb h candidate",
     ),
     "threshold-genesis-allows-retiring-member": (
         "     valid_roster_dims init_m init_members &&\n     all_members_active then",

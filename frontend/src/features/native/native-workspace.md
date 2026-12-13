@@ -18,8 +18,8 @@ A completed lookup replaces the preview with the snapshot. Derive the proxy once
 
 Endpoint verification checks `getversion`, `getblockhash(0)`, `getblockcount`,
 the native SmartAccount manifest (23 methods, 13 events, `abiVersion = 1`,
-`profileParameterDigest = 66d442ce...`), and the 10-element `getProtocolInfo()`
-tuple (`pqWitnessHeight`, 7 to 255 scheme statuses starting with `01..07`, height-bound
+`profileParameterDigest = 66d442ce...`), and the 9-element `getProtocolInfo()`
+tuple (7 to 255 scheme statuses starting with `01..07`, height-bound
 `storagePrice`, and `baseCpuUnits = 32768`).
 
 Account lookup derives the 60-byte `proxyScript(accountId)` via `shared/nativeSmartAccount.mjs`,
@@ -47,10 +47,9 @@ The inspector uses the SDK's `timelockStatus` with the observed ledger height. T
 
 ## Lookup by ID or receiving address
 
-The SDK and inspector accept independent Track A and B schedules. A node
-with witness height 50, SmartAccount height 100 and current height 110
-supports both. A missing witness height disables Track A only. A disabled
-or not-yet-active Track B cannot serve an account lookup.
+The SDK and inspector use the SmartAccount activation height. A disabled
+or inactive service cannot serve an account lookup. Scheme registration
+alone does not enable payments. Refresh discovery before estimating fees.
 
 `lookup(input)` accepts the display ID as before, or an N3 Base58Check
 receiving address. After endpoint checks the address path requests

@@ -1,4 +1,5 @@
 import { ABI_VERSION, expectedSignatures } from '../../shared/nativeManifest.mjs';
+import { RPC_MAX_RESPONSE_BYTES, keyBatchCapacity } from '../../shared/nativeDiscovery.mjs';
 import {
   BASE_CPU_UNITS,
   CORE_HASH,
@@ -86,7 +87,6 @@ function endpointURL(value) {
   return url.href;
 }
 
-const RPC_MAX_RESPONSE_BYTES = 1_048_576;
 const SESSION_BATCH_MAX = 10;
 
 function createRpc(endpoint) {
@@ -243,10 +243,10 @@ function vmRawBytes(item, label) {
 }
 
 async function resolveSchemesFromProtocol(send, item, currentSchemes = SCHEMES, schemeDescriptors = null) {
-  if (item?.type !== 'Array' || !Array.isArray(item.value) || item.value.length !== 10) {
+  if (item?.type !== 'Array' || !Array.isArray(item.value) || item.value.length !== 9) {
     fail('Invalid protocol info shape.');
   }
-  const rawSchemes = item.value[7];
+  const rawSchemes = item.value[6];
   if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < 7 || rawSchemes.value.length > 255) {
     fail('Invalid schemeStatuses shape.');
   }
@@ -289,10 +289,10 @@ async function resolveSchemesFromProtocol(send, item, currentSchemes = SCHEMES, 
 }
 
 function checkProtocol(item, magic, genesis, activation, schemes = SCHEMES) {
-  // 10-element tuple:
-  // [1, networkMagic, genesisHash, core20, profileDigest, activationHeight, pqWitnessHeight, schemeStatuses, storagePrice, baseCpuUnits]
-  const [spec, network, rpcGenesis, contract, digest, rawActivation, rawPqWitness, rawSchemes, rawStoragePrice, rawBaseCpu] =
-    tuple(item, 10, 'protocol info');
+  // 9-element tuple:
+  // [1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]
+  const [spec, network, rpcGenesis, contract, digest, rawActivation, rawSchemes, rawStoragePrice, rawBaseCpu] =
+    tuple(item, 9, 'protocol info');
   const label = 'protocol info';
   if (rawActivation?.type === 'Integer' && rawActivation.value === '-1') fail('SmartAccount is disabled on this network.');
   if (
@@ -305,11 +305,6 @@ function checkProtocol(item, magic, genesis, activation, schemes = SCHEMES) {
     || vmUint(rawBaseCpu, VM_UINT, label) !== BASE_CPU
   ) {
     fail('The node protocol info does not match the configured network, ABI, profile and activation.');
-  }
-  let pqWitnessHeight = null;
-  if (!isNull(rawPqWitness)) {
-    const wh = Number(vmUint(rawPqWitness, U32, 'pqWitnessHeight'));
-    pqWitnessHeight = wh;
   }
   if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < 7 || rawSchemes.value.length > 255) {
     fail('Invalid schemeStatuses shape.');
@@ -343,11 +338,11 @@ function checkProtocol(item, magic, genesis, activation, schemes = SCHEMES) {
       signatureBytes: profile.signatureBytes,
     };
   });
-  return { pqWitnessHeight, schemeStatuses, statusMap, storagePrice: String(rawPrice), baseCpuUnits: String(BASE_CPU) };
+  return { schemeStatuses, statusMap, storagePrice: String(rawPrice), baseCpuUnits: String(BASE_CPU) };
 }
 
 function parseAccountTuple(item, height, schemes = SCHEMES) {
-  // 10-element tuple:
+  // 9-element tuple:
   // [exists, custodySchemeId, custodyKeyHash, mode, epoch, rosterGen, thresholdM, members, pendingChange, sessionEpoch]
   const [rawExists, rawSchemeId, rawKeyHash, rawMode, rawEpoch, rawGen, rawM, rawMembers, rawPending, rawSessionEpoch] =
     tuple(item, 10, 'account');
@@ -408,7 +403,9 @@ function parseAccountTuple(item, height, schemes = SCHEMES) {
       fail('Invalid pending member list.');
     }
     const pendingMembers = rawPMembers.value.map((m) => vmBytes(m, 32, 'pending member key hash'));
-    if (pendingM === 0 && pendingMembers.length !== 0) fail('Invalid pending disable threshold proposal.');
+    if (pendingM === 0 && (mode !== 1 || pendingMembers.length !== 1 || pendingMembers[0] !== custodyKeyHash)) {
+      fail('Pending threshold exit requires Mode 1 and exactly the current custody key hash.');
+    }
     if (pendingM > 0 && pendingMembers.length < pendingM) fail('Invalid pending M-of-N threshold dimensions.');
     assertSortedUniqueHex(pendingMembers, 'pending threshold roster');
     const pendingPEpoch = vmUint(rawPEpoch, U64, 'pending epoch');
@@ -569,14 +566,6 @@ async function resolveAddressIndex(send, proxy) {
   return vmBytes({ type: 'ByteString', value: result }, 20, 'address index', true);
 }
 
-// Reserve space for the JSON envelope, base64 key rows and optional session metadata.
-function keyBatchCapacity(schemes, session = false) {
-  const largestKey = Math.max(...Object.values(schemes).map(s => s.keyBytes ?? 0));
-  const rowBudget = Math.ceil(largestKey / 3) * 4 + 256 + (session ? 1024 : 0);
-  const overhead = session ? 8192 : 4096;
-  return Math.max(1, Math.floor((RPC_MAX_RESPONSE_BYTES - overhead) / rowBudget));
-}
-
 function checkSessionCount(count, limit) {
   if (count > limit) {
     throw new InspectorInputError('sessionBatchTooLarge', `Submit at most ${limit} distinct session key hashes at a time.`);
@@ -628,7 +617,7 @@ export function createNativeAccountInspector(input, sendOverride) {
     const [info] = await invokeRead(send, PROTOCOL_CALL, 1);
     const schemes = await resolveSchemesFromProtocol(send, info, SCHEMES, input?.schemeDescriptors ?? null);
     const { statusMap, ...protocolDetails } = checkProtocol(info, magic, genesis, activation, schemes);
-    const sessionBatchLimit = Math.min(SESSION_BATCH_MAX, keyBatchCapacity(schemes, true));
+    const sessionBatchLimit = Math.min(SESSION_BATCH_MAX, keyBatchCapacity(schemes, { session: true }));
     // This discovery hint may differ from the Policy clock. Never use it for eligibility.
     const ms = version.protocol.msperblock;
     const reportedBlockMs = Number.isInteger(ms) && ms > 0 && ms <= Number(U32) ? ms : null;

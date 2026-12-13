@@ -104,8 +104,8 @@ Inductive control_step : account_control -> account_control -> Prop :=
 | StepRotate : forall st key pq,
     control_step (st_ctrl st) (st_ctrl (rotate_custody st key pq))
 | StepRevokeAll : forall c, control_step c (revoke_all_sessions c)
-| StepPropose : forall c pending h m xs c' p,
-    propose_threshold_state (State c pending) h m xs = Some (State c' p) ->
+| StepPropose : forall c pending h m xs spendable c' p,
+    propose_threshold_state (State c pending) h m xs spendable = Some (State c' p) ->
     control_step c c'
 | StepApply : forall c p h spendable c' r,
     apply_threshold c p h spendable = Some (c', r) -> control_step c c'
@@ -129,10 +129,10 @@ Lemma step_counters_monotone :
 Proof.
   intros c next Step. destruct Step; unfold counters_le; simpl; try lia.
   - unfold propose_threshold_state in H. cbn [st_ctrl st_pending] in H.
-    destruct pending; destruct (propose_threshold _ h m xs); inversion H; simpl; lia.
+    destruct pending; destruct (propose_threshold _ h m xs spendable); inversion H; simpl; lia.
   - unfold apply_threshold in H.
     destruct (_ && _)%bool; try discriminate.
-    destruct (prop_m p =? 0); [destruct spendable | destruct (valid_roster_dims _ _)];
+    destruct (prop_m p =? 0); [destruct (spendable && explicit_custody_target _ _) | destruct (valid_roster_dims _ _)];
       inversion H; simpl; lia.
   - unfold cancel_threshold in H. destruct (_ && _)%bool; inversion H; simpl; lia.
   - unfold set_guardians in H. destruct (_ && _)%bool; try discriminate.
@@ -221,7 +221,154 @@ Proof.
 Qed.
 Print Assumptions active_adoption_implies_existing_verification.
 
-Theorem retirement_is_permanent_for_fixed_schedule :
+(* Resolve fork names to heights before applying the registry rules.
+   Invalid configuration, an absent row and visible status 0 are distinct. *)
+Record scheme_schedule := Schedule {
+  introduced_at : option N;
+  active_at : option N;
+  retiring_at : option N;
+  retired_at : option N
+}.
+
+Definition consecutive (ordered : N -> N -> bool) (a b : option N) : bool :=
+  match a, b with
+  | _, None => true
+  | None, Some _ => false
+  | Some x, Some y => ordered x y
+  end.
+
+Definition schedule_ok (s : scheme_schedule) : bool :=
+  consecutive N.leb (introduced_at s) (active_at s) &&
+  consecutive N.ltb (active_at s) (retiring_at s) &&
+  consecutive N.ltb (retiring_at s) (retired_at s).
+
+Inductive registry_result :=
+| InvalidSchedule
+| HiddenScheme
+| VisibleScheme (status : scheme_status).
+
+Definition reached (h : N) (at_height : option N) : bool :=
+  match at_height with None => false | Some t => N.leb t h end.
+
+Definition registry_at (sid : nat) (s : scheme_schedule) (h : N) : registry_result :=
+  if schedule_ok s then
+    if reached h (introduced_at s) then
+      if reached h (retired_at s) then VisibleScheme StatusReserved
+      else VisibleScheme (resolve_declarative_scheme_status sid (active_at s) (retiring_at s) h)
+    else HiddenScheme
+  else InvalidSchedule.
+
+Definition follows (order : N -> N -> Prop) (a b : option N) : Prop :=
+  match b with
+  | None => True
+  | Some y => match a with Some x => order x y | None => False end
+  end.
+
+Theorem invalid_schedule_rejected_iff :
+  forall sid s h, registry_at sid s h <> InvalidSchedule <->
+    follows N.le (introduced_at s) (active_at s) /\
+    follows N.lt (active_at s) (retiring_at s) /\
+    follows N.lt (retiring_at s) (retired_at s).
+Proof.
+  intros sid s h.
+  assert (ok : registry_at sid s h <> InvalidSchedule <-> schedule_ok s = true).
+  { unfold registry_at. destruct (schedule_ok s), (reached h (introduced_at s)),
+      (reached h (retired_at s)); split; intros; congruence. }
+  rewrite ok. unfold schedule_ok. repeat rewrite andb_true_iff.
+  destruct s as [[i|] [a|] [r|] [t|]]; cbn [introduced_at active_at retiring_at retired_at consecutive follows];
+    rewrite ?N.leb_le, ?N.ltb_lt; intuition congruence.
+Qed.
+Print Assumptions invalid_schedule_rejected_iff.
+
+Theorem scheme_visibility_before_introduction :
+  forall sid s h, schedule_ok s = true ->
+    (registry_at sid s h = HiddenScheme <->
+     match introduced_at s with None => True | Some i => (h < i)%N end).
+Proof.
+  intros sid s h valid. unfold registry_at. rewrite valid.
+  destruct (introduced_at s) as [i|]; cbn [reached]; [|tauto].
+  destruct (N.leb i h) eqn:H.
+  - apply N.leb_le in H. destruct (reached h (retired_at s)); split; intro; [discriminate|lia|discriminate|lia].
+  - apply N.leb_gt in H. tauto.
+Qed.
+Print Assumptions scheme_visibility_before_introduction.
+
+Theorem complete_scheme_timeline :
+  forall sid i a r t h, sid <> 0 -> sid <> BANNED_SCHEME_FALCON_UNPADDED ->
+    (i <= a < r)%N -> (r < t)%N ->
+    let row := registry_at sid (Schedule (Some i) (Some a) (Some r) (Some t)) h in
+    ((h < i)%N -> row = HiddenScheme) /\
+    ((i <= h < a)%N -> row = VisibleScheme StatusReserved) /\
+    ((a <= h < r)%N -> row = VisibleScheme StatusActive) /\
+    ((r <= h < t)%N -> row = VisibleScheme StatusRetiring) /\
+    ((t <= h)%N -> row = VisibleScheme StatusReserved).
+Proof.
+  intros sid i a r t h nonzero allowed [ia ar] rt.
+  assert (ok : schedule_ok (Schedule (Some i) (Some a) (Some r) (Some t)) = true).
+  { unfold schedule_ok. repeat rewrite andb_true_iff.
+    cbn [consecutive introduced_at active_at retiring_at retired_at].
+    now rewrite N.leb_le, !N.ltb_lt. }
+  unfold registry_at. rewrite ok.
+  cbn [introduced_at active_at retiring_at retired_at reached].
+  unfold resolve_declarative_scheme_status.
+  apply Nat.eqb_neq in nonzero. apply Nat.eqb_neq in allowed.
+  rewrite nonzero, allowed. cbn [orb].
+  destruct (N.leb_spec0 i h), (N.leb_spec0 t h),
+           (N.leb_spec0 a h), (N.leb_spec0 r h);
+    repeat split; intros; try reflexivity; lia.
+Qed.
+Print Assumptions complete_scheme_timeline.
+
+Theorem full_retirement_is_permanent :
+  forall sid s h later, schedule_ok s = true ->
+    reached h (introduced_at s) = true -> reached h (retired_at s) = true ->
+    (h <= later)%N -> registry_at sid s later = VisibleScheme StatusReserved /\
+    scheme_allows_existing_verify sid StatusReserved = false /\
+    scheme_allows_new_adoption sid StatusReserved = false.
+Proof.
+  intros sid s h later valid intro cutoff le.
+  assert (forward : forall start, reached h start = true -> reached later start = true).
+  { intros [t|] H; [|discriminate]. cbn [reached] in *. apply N.leb_le.
+    apply N.leb_le in H. lia. }
+  unfold registry_at. rewrite valid, (forward _ intro), (forward _ cutoff).
+  unfold scheme_allows_existing_verify, scheme_allows_new_adoption.
+  rewrite andb_false_r. now repeat split.
+Qed.
+Print Assumptions full_retirement_is_permanent.
+
+Theorem permanently_reserved_row :
+  forall s h status,
+    registry_at BANNED_SCHEME_FALCON_UNPADDED s h = VisibleScheme status ->
+    status = StatusReserved.
+Proof.
+  intros s h status. unfold registry_at. destruct (schedule_ok s),
+    (reached h (introduced_at s)), (reached h (retired_at s)); intros E; inversion E; reflexivity.
+Qed.
+Print Assumptions permanently_reserved_row.
+
+Definition role_allowed (sid : nat) (row : registry_result) (incumbent : bool) :=
+  match row with
+  | VisibleScheme status =>
+      scheme_allows_new_adoption sid status ||
+        (incumbent && scheme_allows_existing_verify sid status)
+  | _ => false
+  end.
+
+Theorem retiring_preserves_only_existing_roles :
+  forall sid s h incumbent, registry_at sid s h = VisibleScheme StatusRetiring ->
+    role_allowed sid (registry_at sid s h) incumbent = incumbent.
+Proof.
+  intros sid s h incumbent row.
+  assert (unbanned : sid <> BANNED_SCHEME_FALCON_UNPADDED).
+  { intro bad. subst. pose proof (permanently_reserved_row _ _ _ row). discriminate. }
+  apply Nat.eqb_neq in unbanned. rewrite row. unfold role_allowed.
+  unfold scheme_allows_new_adoption, scheme_allows_existing_verify.
+  rewrite unbanned. now destruct incumbent.
+Qed.
+Print Assumptions retiring_preserves_only_existing_roles.
+
+(* With no final cutoff, the inner resolver retains the migration state. *)
+Theorem retiring_without_cutoff_remains_usable :
   forall sid start stop h later,
     resolve_declarative_scheme_status sid start stop h = StatusRetiring ->
     (h <= later)%N ->
@@ -242,14 +389,13 @@ Proof.
   unfold scheme_allows_existing_verify, scheme_allows_new_adoption.
   rewrite A', R', B. now repeat split.
 Qed.
-Print Assumptions retirement_is_permanent_for_fixed_schedule.
+Print Assumptions retiring_without_cutoff_remains_usable.
 
 (* Widths of the fields before hashing in sections 4.1 and 4.3. *)
-Inductive signing_domain := Dnative | DsaTx | DsaAdmin | DsaGuardian | DsaMsg.
+Inductive signing_domain := DsaTx | DsaAdmin | DsaGuardian | DsaMsg.
 
 Definition signing_width (d : signing_domain) : nat :=
   match d with
-  | Dnative => 4 + 32 + 1
   | DsaTx => 8 + 1 + 4 + 20 + 20 + 8 + 8 + 32
   | DsaAdmin => 11 + 1 + 4 + 20 + 20 + 8 + 8 + 1 + 32
   | DsaGuardian => 14 + 1 + 4 + 20 + 20 + 8 + 8 + 1 + 32
@@ -279,8 +425,7 @@ Definition threshold_invocation (genesis : bool) (n m : N) : N :=
   pushed_bytes ((if genesis then 5 + n * (1 + ML65_PK) else 3) + m * ML65_SIG)%N.
 
 Theorem ml_dsa_65_invocation_sizes :
-  (1 + pushed_bytes ML65_PK + pushed_bytes ML65_SIG = 5268 /\
-   pushed_bytes (1 + ML65_SIG) = 3313 /\
+  (pushed_bytes (1 + ML65_SIG) = 3313 /\
    pushed_bytes (2 + ML65_PK + ML65_SIG) = 5266 /\
    pushed_bytes (33 + ML65_SIG) = 3345 /\
    threshold_invocation false 10 10 = 33096 /\
@@ -361,3 +506,321 @@ End RegisteredPayments.
 Print Assumptions registered_payment_exact.
 Print Assumptions registered_payment_unrelated_rows.
 Print Assumptions registered_payment_old_epoch_after_rotation.
+
+(* Neither the scheme identifier nor the public key is a payment input.
+   The registered row supplies both. The existing predicate checks the binding,
+   authorization generations, height-specific eligibility and signature. *)
+Section OnChainCredential.
+  Variable make_commitment : N -> N -> N.
+  Variable confirms : N -> N -> bool.
+  Variable plan : N -> scheme_schedule.
+
+  Definition payment_eligible (h sid : N) :=
+    role_allowed (N.to_nat sid) (registry_at (N.to_nat sid) (plan sid) h) true.
+
+  Definition payment_at (h : N) (keys : N -> option (N * N))
+      (c : account_control) (ep gen : N) : bool :=
+    match keys (custody_key c) with
+    | None => false
+    | Some (sid, _) =>
+        registered_payment make_commitment (payment_eligible h) confirms keys c sid ep gen
+    end.
+
+  Theorem payment_resolves_registered_credential :
+    forall h keys c ep gen, payment_at h keys c ep gen = true <->
+      exists sid pk, keys (custody_key c) = Some (sid, pk) /\
+        make_commitment sid pk = custody_key c /\ payment_eligible h sid = true /\
+        mode c = ModeSingleKey /\ ep = epoch c /\ gen = roster_gen c /\
+        confirms sid pk = true.
+  Proof.
+    intros h keys c ep gen. unfold payment_at.
+    destruct (keys (custody_key c)) as [[sid pk]|] eqn:row.
+    - rewrite registered_payment_exact, row. split.
+      + intros [p [same rest]]. exists sid, p. exact (conj same rest).
+      + intros [s [p [same rest]]]. injection same as Es Ep. subst s p.
+        exists pk. split; [reflexivity | exact rest].
+    - split; [discriminate|]. intros [s [p [contra _]]]. discriminate.
+  Qed.
+
+  Theorem retired_credential_cannot_pay :
+    forall sid pk h later keys c ep gen,
+      keys (custody_key c) = Some (sid, pk) ->
+      schedule_ok (plan sid) = true ->
+      reached h (introduced_at (plan sid)) = true -> reached h (retired_at (plan sid)) = true ->
+      (h <= later)%N -> payment_at later keys c ep gen = false.
+  Proof.
+    intros sid pk h later keys c ep gen key ok intro cutoff le.
+    apply Bool.not_true_is_false. rewrite payment_resolves_registered_credential.
+    intros [s [p [recorded [_ [can_pay _]]]]].
+    rewrite key in recorded. inversion recorded; subst s p.
+    destruct (full_retirement_is_permanent (N.to_nat sid) _ _ _ ok intro cutoff le)
+      as [status [verify adopt]].
+    unfold payment_eligible in can_pay. rewrite status in can_pay.
+    unfold role_allowed in can_pay. rewrite verify, adopt in can_pay. discriminate.
+  Qed.
+End OnChainCredential.
+
+Print Assumptions payment_resolves_registered_credential.
+Print Assumptions retired_credential_cannot_pay.
+
+(* Scale both stored endpoints once, when the proposal is recorded.  The
+   abstract core uses the 15 s baseline.  This adapter adds checked UInt32
+   heights without changing target selection, authorization or versions. *)
+Definition THRESHOLD_U32_MAX : N := 4294967295%N.
+
+Definition checked_threshold_window (height ms : N) : option (N * N) :=
+  let wait := effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms in
+  let width := effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms in
+  let ready := (height + wait)%N in
+  let last := (ready + width)%N in
+  if (height <=? THRESHOLD_U32_MAX)%N && (ms <=? THRESHOLD_U32_MAX)%N &&
+     (wait <=? THRESHOLD_U32_MAX)%N && (ready <=? THRESHOLD_U32_MAX)%N &&
+     (width <=? THRESHOLD_U32_MAX)%N && (last <=? THRESHOLD_U32_MAX)%N
+  then Some (ready, last) else None.
+
+Theorem checked_threshold_window_iff :
+  forall h ms ready last,
+    checked_threshold_window h ms = Some (ready, last) <->
+    (ms <= THRESHOLD_U32_MAX /\
+     ready = h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms /\
+     last = ready + effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms /\
+     last <= THRESHOLD_U32_MAX)%N.
+Proof.
+  intros h ms ready last.
+  assert (guard : forall (b : bool) (xy : N * N),
+    (if b then Some xy else None) = Some (ready, last) <->
+    b = true /\ xy = (ready, last)).
+  { intros [] xy; simpl; intuition congruence. }
+  unfold checked_threshold_window. rewrite guard, !andb_true_iff, !N.leb_le.
+  split.
+  - intros [H E]. inversion E; subst; lia.
+  - intros [H [R [L M]]]. subst last ready. split; [lia | reflexivity].
+Qed.
+Print Assumptions checked_threshold_window_iff.
+
+Theorem checked_threshold_window_profiles :
+  forall h,
+    checked_threshold_window h 3000%N =
+      (if (h <=? 4294564095)%N then Some (h + 201600, h + 403200)%N else None) /\
+    checked_threshold_window h 15000%N =
+      (if (h <=? 4294886655)%N then Some (h + 40320, h + 80640)%N else None) /\
+    checked_threshold_window h 0%N = checked_threshold_window h 15000%N.
+Proof.
+  intro h.
+  assert (at_rate : forall ms delay width limit,
+    (ms <= THRESHOLD_U32_MAX)%N ->
+    effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms = delay ->
+    effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms = width ->
+    (limit + delay + width = THRESHOLD_U32_MAX)%N ->
+    checked_threshold_window h ms =
+      (if (h <=? limit)%N then Some (h + delay, h + (delay + width))%N else None)).
+  { intros ms delay width limit M D W L.
+    destruct (h <=? limit)%N eqn:E.
+    - apply N.leb_le in E. apply checked_threshold_window_iff. rewrite D, W. lia.
+    - apply N.leb_gt in E. destruct (checked_threshold_window h ms) as [[r f]|] eqn:A; auto.
+      apply checked_threshold_window_iff in A. rewrite D, W in A. lia. }
+  split.
+  - exact (at_rate 3000%N 201600%N 201600%N 4294564095%N
+      (ltac:(unfold THRESHOLD_U32_MAX; lia)) eq_refl eq_refl eq_refl).
+  - split.
+    + exact (at_rate 15000%N 40320%N 40320%N 4294886655%N
+        (ltac:(unfold THRESHOLD_U32_MAX; lia)) eq_refl eq_refl eq_refl).
+    + reflexivity.
+Qed.
+Print Assumptions checked_threshold_window_profiles.
+
+Definition propose_threshold_at_interval (c : account_control) (h ms : N)
+    (m : nat) (xs : list (N * bool)) (spendable : bool) : option pending_proposal :=
+  match checked_threshold_window h ms, propose_threshold c h m xs spendable with
+  | Some (ready, last), Some p =>
+      Some (Proposal ready last (prop_epoch p) (prop_gen p) (prop_m p) (prop_members p))
+  | _, _ => None
+  end.
+
+Theorem propose_threshold_baseline_agrees :
+  forall c h m xs spendable, (h + 80640 <= THRESHOLD_U32_MAX)%N ->
+    propose_threshold_at_interval c h 15000%N m xs spendable =
+    propose_threshold c h m xs spendable.
+Proof.
+  intros c h m xs spendable H. unfold propose_threshold_at_interval.
+  rewrite (proj1 (proj2 (checked_threshold_window_profiles h))).
+  assert ((h <=? 4294886655)%N = true) as E
+    by (apply N.leb_le; unfold THRESHOLD_U32_MAX in H; lia).
+  rewrite E. destruct (propose_threshold c h m xs spendable) as [p|] eqn:P; auto.
+  apply propose_threshold_sets_40320_block_delay_and_window in P.
+  destruct p. simpl in P. destruct P as [-> ->]. reflexivity.
+Qed.
+Print Assumptions propose_threshold_baseline_agrees.
+
+Theorem timed_single_key_exit_iff :
+  forall c h ms xs spendable,
+    (exists p, propose_threshold_at_interval c h ms 0 xs spendable = Some p) <->
+    spendable = true /\ mode c = ModeThreshold /\
+    (exists pq, xs = [(custody_key c, pq)]) /\
+    (ms <= THRESHOLD_U32_MAX /\
+     h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms +
+         effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms <= THRESHOLD_U32_MAX)%N.
+Proof.
+  intros c h ms xs spendable. unfold propose_threshold_at_interval. split.
+  - intros [p P].
+    destruct (checked_threshold_window h ms) as [[ready last]|] eqn:W; try discriminate.
+    destruct (propose_threshold c h 0 xs spendable) as [base|] eqn:B; try discriminate.
+    apply propose_single_key_exit_iff in B. apply checked_threshold_window_iff in W.
+    destruct W as [M [R [L End]]]. subst last ready. tauto.
+  - intros [S [T [X [M End]]]].
+    assert (W : checked_threshold_window h ms =
+      Some (h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms,
+            h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms +
+                effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms)%N).
+    { apply checked_threshold_window_iff. auto. }
+    assert (B : exists p, propose_threshold c h 0 xs spendable = Some p).
+    { eexists. apply propose_single_key_exit_iff. repeat split; eauto. }
+    destruct B as [p B]. rewrite W, B. eauto.
+Qed.
+Print Assumptions timed_single_key_exit_iff.
+
+Theorem timed_single_key_apply_iff :
+  forall c h ms xs spendable p live now eligible next,
+    propose_threshold_at_interval c h ms 0 xs spendable = Some p ->
+    (apply_threshold live p now eligible = Some next <->
+     (h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms <= now <=
+      h + effective_timelock_blocks THRESHOLD_DELAY_BLOCKS ms +
+          effective_timelock_blocks THRESHOLD_WINDOW_BLOCKS ms)%N /\
+     epoch c = epoch live /\ roster_gen c = roster_gen live /\
+     eligible = true /\ mode live = ModeThreshold /\
+     (exists pq, xs = [(custody_key live, pq)]) /\
+     next = (Control (custody_key live) (custody_is_pq live) ModeSingleKey
+                     (N.succ (epoch live)) (N.succ (roster_gen live))
+                     (session_epoch live) (guardian_gen live), None)).
+Proof.
+  intros c h ms xs spendable p live now eligible next P.
+  unfold propose_threshold_at_interval in P.
+  destruct (checked_threshold_window h ms) as [[ready last]|] eqn:W; try discriminate.
+  destruct (propose_threshold c h 0 xs spendable) as [base|] eqn:B; try discriminate.
+  apply propose_single_key_exit_iff in B. destruct B as [_ [_ [_ ->]]].
+  apply checked_threshold_window_iff in W. destruct W as [_ [R [L _]]].
+  subst last ready. inversion P; subst p.
+  apply apply_single_key_exit_iff. reflexivity.
+Qed.
+Print Assumptions timed_single_key_apply_iff.
+
+From Coq Require Import Strings.Byte.
+
+Section VerificationScriptV1.
+  (* Wire order. The witness proof is an invocation item, outside these bytes. *)
+  Definition sa_v1_target : list byte :=
+    [x84; x80; x15; x0c; x39; x37; x99; xce; xd5; x3e;
+     x53; xc5; xfa; x7e; x7d; x22; xf0; xc3; x8d; x39].
+
+  Definition sa_v1_tail : list byte :=
+    [x12; xc0; x15;                            (* PUSH2, PACK, ReadOnly *)
+     x0c; x06; x76; x65; x72; x69; x66; x79;  (* PUSHDATA1 "verify" *)
+     x0c; x14] ++ sa_v1_target ++
+    [x41; x62; x7d; x5b; x52].               (* System.Contract.Call *)
+
+  Definition sa_v1_script (id : list byte) : list byte :=
+    x0c :: x14 :: (id ++ sa_v1_tail).
+
+  Definition sa_v1_extract (wire : list byte) := firstn 20 (skipn 2 wire).
+
+  Definition sa_v1_id (id : list byte) : Prop :=
+    length id = 20 /\ id <> repeat x00 20.
+
+  (* Slicing is internal. Recognition checks the entire canonical encoding. *)
+  Definition sa_v1_recognize (wire : list byte) : option (list byte) :=
+    if Nat.eq_dec (length wire) 60 then
+      let id := sa_v1_extract wire in
+      if list_eq_dec byte_eq_dec id (repeat x00 20) then None
+      else if list_eq_dec byte_eq_dec wire (sa_v1_script id) then Some id else None
+    else None.
+
+  Theorem sa_v1_script_length :
+    forall id, length (sa_v1_script id) = 60 <-> length id = 20.
+  Proof.
+    intro id. change (2 + length (id ++ sa_v1_tail) = 60 <-> length id = 20).
+    rewrite app_length. change (2 + (length id + 38) = 60 <-> length id = 20). lia.
+  Qed.
+
+  Theorem sa_v1_extract_exact :
+    forall id, length id = 20 -> sa_v1_extract (sa_v1_script id) = id.
+  Proof.
+    intros id L. change (firstn 20 (id ++ sa_v1_tail) = id).
+    rewrite firstn_app, L, Nat.sub_diag, firstn_all2 by lia.
+    now rewrite app_nil_r.
+  Qed.
+
+  Theorem sa_v1_fixed_call :
+    forall id, length id = 20 -> skipn 22 (sa_v1_script id) = sa_v1_tail.
+  Proof.
+    intros id L. change (skipn 20 (id ++ sa_v1_tail) = sa_v1_tail).
+    rewrite skipn_app, L, Nat.sub_diag, skipn_all2 by lia. reflexivity.
+  Qed.
+
+  Theorem sa_v1_recognize_exact :
+    forall wire id, sa_v1_recognize wire = Some id <->
+      sa_v1_id id /\ wire = sa_v1_script id.
+  Proof.
+    intros wire id. split.
+    - unfold sa_v1_recognize.
+      destruct (Nat.eq_dec (length wire) 60) as [Size|]; [|discriminate].
+      destruct (list_eq_dec byte_eq_dec (sa_v1_extract wire) (repeat x00 20))
+        as [|NZ]; [discriminate|].
+      destruct (list_eq_dec byte_eq_dec wire (sa_v1_script (sa_v1_extract wire)))
+        as [Canonical|]; [|discriminate].
+      intro Found. inversion Found; subst id.
+      split; [split|]; [apply sa_v1_script_length; now rewrite <- Canonical | exact NZ | exact Canonical].
+    - intros [[Size NZ] ->]. unfold sa_v1_recognize.
+      rewrite sa_v1_extract_exact by exact Size.
+      apply sa_v1_script_length in Size.
+      destruct (Nat.eq_dec (length (sa_v1_script id)) 60); [|contradiction].
+      destruct (list_eq_dec byte_eq_dec id (repeat x00 20)); [contradiction|].
+      destruct (list_eq_dec byte_eq_dec (sa_v1_script id) (sa_v1_script id)); congruence.
+  Qed.
+
+  (* After each control change, rebuild from the ID recognized in the previous
+     wire bytes. No equality between the old and new script is assumed. *)
+  Inductive sa_v1_history (initial : list byte) (c : account_control)
+      : list byte -> account_control -> Prop :=
+  | V1Start : sa_v1_history initial c initial c
+  | V1Append : forall prior mid id next,
+      sa_v1_history initial c prior mid ->
+      sa_v1_recognize prior = Some id ->
+      control_step mid next ->
+      sa_v1_history initial c (sa_v1_script id) next.
+
+  Theorem sa_v1_history_exact :
+    forall id c wire final, sa_v1_id id ->
+      (sa_v1_history (sa_v1_script id) c wire final <->
+       wire = sa_v1_script id /\ control_trace c final).
+  Proof.
+    intros id c wire final Valid. split.
+    - intro H. induction H as [|prior mid found next _ [Same Path] Read Step].
+      + split; [reflexivity|constructor].
+      + apply sa_v1_recognize_exact in Read as [_ Canonical].
+        split; [now rewrite <- Canonical|eapply TraceAppend; eassumption].
+    - intros [-> Path]. induction Path as [|start mid last _ IH Step].
+      + constructor.
+      + eapply V1Append; [exact IH| |exact Step].
+        apply sa_v1_recognize_exact. now split.
+  Qed.
+
+  Corollary sa_v1_rotation_changes_authority :
+    forall id st key pq commit eligible signed keys sid gen, sa_v1_id id ->
+      sa_v1_history (sa_v1_script id) (st_ctrl st)
+        (sa_v1_script id) (st_ctrl (rotate_custody st key pq)) /\
+      registered_payment commit eligible signed keys (st_ctrl (rotate_custody st key pq))
+        sid (epoch (st_ctrl st)) gen = false.
+  Proof.
+    intros id st key pq commit eligible signed keys sid gen Valid. split.
+    - apply sa_v1_history_exact; [exact Valid|]. split; [reflexivity|].
+      eapply TraceAppend; [constructor|apply StepRotate].
+    - apply registered_payment_old_epoch_after_rotation.
+  Qed.
+End VerificationScriptV1.
+
+Print Assumptions sa_v1_script_length.
+Print Assumptions sa_v1_extract_exact.
+Print Assumptions sa_v1_fixed_call.
+Print Assumptions sa_v1_recognize_exact.
+Print Assumptions sa_v1_history_exact.
+Print Assumptions sa_v1_rotation_changes_authority.

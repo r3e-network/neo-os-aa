@@ -17,6 +17,14 @@ ABI_PATH = ROOT / "smartaccount-native.abi.json"
 VECTORS_PATH = ROOT / "vectors.json"
 REQ_PATH = ROOT / "requirements.json"
 NEPS_DIR = ROOT / "neps"
+PROTOCOL_INFO_V1 = "[1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]"
+
+
+def valid_protocol_info_readback(gates):
+    """Check each ledger against the v1 wire layout even if both drift together."""
+    rows = [g.get("evidence") for g in gates if g.get("id") == "CURRENT-PROFILE-ARTIFACT-READBACK"]
+    return (len(rows) == 1 and isinstance(rows[0], str)
+            and f"getProtocolInfo() 9-element tuple {PROTOCOL_INFO_V1}" in rows[0])
 
 
 def sha256(data: bytes) -> bytes:
@@ -114,18 +122,10 @@ def main():
     check(len(core_script) == 38, "Core script != 38 B")
     check(hash160(core_script).hex() == vectors["core"]["wireHex"], "Core wireHex mismatch")
     check("0x" + hash160(core_script)[::-1].hex() == "0x398dc3f0227d7efac5533ed5ce9937390c158084", "Core display mismatch")
-    check(sha256(b"System.Crypto.CheckSigGeneric")[:4].hex() == "2d9c4132", "CheckSigGeneric interop4 mismatch")
     check(sha256(b"System.Contract.Call")[:4].hex() == "627d5b52", "Contract.Call interop4 mismatch")
 
-    # 3. 39 B native script & 60 B proxy script + Neo N3 Base58Check (0x35 || wire20)
+    # Single 60 B account template
     fix = vectors["fixtures"]
-    native_script = bytes.fromhex(fix["nativeUnifiedVerifScriptHex"])
-    check(len(native_script) == 39, "Native unified script != 39 B")
-    native_addr_wire = hash160(native_script)
-    check(native_addr_wire.hex() == fix["nativeUnifiedAddressWireHex"], "Native address mismatch")
-    check(neo_address(native_addr_wire) == fix["nativeUnifiedAddressBase58"], "Native Base58Check address mismatch")
-    check(fix["nativeUnifiedCommitmentCHex"] == fix["sampleKeyHash04Hex"], "Track A commitment must match unified keyHash")
-    check(fix["nativeUnifiedAddressBase58"] == "Ng1qqttnacsrrihgAQ1ZUNETZDcGUATtLK", "Native Base58Check pin mismatch")
     proxy_script = bytes.fromhex(fix["smartAccountProxyScriptHex"])
     check(len(proxy_script) == 60, "SmartAccount proxy script != 60 B")
     check(proxy_script[22:25] == bytes([0x12, 0xC0, 0x15]), "proxyScript must use PUSH2 PACK PUSH5(ReadOnly)")
@@ -153,9 +153,6 @@ def main():
     account_id_wire = bytes.fromhex(fix["sampleAccountIdWireHex"])
     check(account_id_wire == sample_key_hash_04[:20], "accountId != keyHash[0..19]")
 
-    dnative_pre = struct.pack("<I", magic_mainnet) + tx_hash_wire + bytes([0x04])
-    check(dnative_pre.hex() == sd["Dnative"]["preimageHex"] and len(dnative_pre) == 37, "Dnative preimage mismatch")
-    check(sha256(dnative_pre).hex() == sd["Dnative"]["digestHex"], "Dnative digest mismatch")
 
     dsatx_pre = b"NeoSA/Tx\x01" + struct.pack("<I", magic_mainnet) + core20_wire + account_id_wire + struct.pack(">QQ", 1, 0) + tx_hash_wire
     check(dsatx_pre.hex() == sd["DsaTx"]["preimageHex"] and len(dsatx_pre) == 101, "DsaTx preimage mismatch")
@@ -179,6 +176,11 @@ def main():
     check(prop_ph.hex() == sd["DsaAdminProposeThreshold"]["payloadHashHex"], "DsaAdminProposeThreshold payloadHash mismatch")
     check(prop_rid.hex() == sd["DsaAdminProposeThreshold"]["ridHex"], "DsaAdminProposeThreshold rid mismatch")
 
+    exit_row = sd["DsaAdminReturnToSingle"]
+    exit_ph = sha256(struct.pack("<IBB", expiry_block, 0, 1) + sample_key_hash_04)
+    check(exit_row["targetKeyHashHex"] == sample_key_hash_04.hex(), "Return target mismatch")
+    check(exit_row["payloadHashHex"] == exit_ph.hex(), "Return payload mismatch")
+    check(exit_row["ridHex"] == admin_digest(2, 1, 0x02, exit_ph).hex(), "Return request mismatch")
     check(admin_digest(2, 1, 0x03, prop_rid).hex() == sd["DsaAdminCancelThreshold"]["digestHex"], "DsaAdminCancelThreshold digest mismatch")
 
     gs = sd["DsaAdminGrantSession"]
@@ -245,13 +247,10 @@ def main():
             check(row["keyBytes"] is None and row["signatureBytes"] is None, f"schemeMetrics reserved-null mismatch for {s['id']}")
             continue
         pk_b, sig_b, cpu = s["keyBytes"], s["signatureBytes"], s["verificationCpuUnits"]
-        exp_native_inv = 1 + len(push_bytes(bytes(pk_b))) + len(push_bytes(bytes(sig_b)))
-        exp_native_gas = ((cpu * 1000 + 7242) * 300_000 + 9_999_999) // 10_000_000
         exp_db_row = 37 + 1 + pk_b
         exp_sa_inv = len(push_bytes(bytes(1 + sig_b)))
         exp_sa_gas = (((32768 + profile["baseCpuUnits"] + cpu) * 1000 + 17381) * 300_000 + 9_999_999) // 10_000_000
-        check(row["nativeUnifiedInvocationBytes"] == exp_native_inv, f"scheme {s['id']} nativeUnifiedInvocationBytes mismatch")
-        check(row["nativeUnifiedGasAtF300k"] == exp_native_gas, f"scheme {s['id']} nativeUnifiedGasAtF300k mismatch")
+        check(row["smartAccountOpeningInvocationBytes"] == len(push_bytes(bytes(2 + pk_b + sig_b))), "opening size mismatch")
         check(row["dbKeyRowBytes"] == exp_db_row and row["storageFeeDatoshiAt100k"] == exp_db_row * 100_000, f"scheme {s['id']} storage fee mismatch")
         check(row["smartAccountSingleInvocationBytes"] == exp_sa_inv, f"scheme {s['id']} smartAccountSingleInvocationBytes mismatch")
         check(row["smartAccountSingleGasAtF300k"] == exp_sa_gas, f"scheme {s['id']} smartAccountSingleGasAtF300k mismatch")
@@ -269,7 +268,7 @@ def main():
         check(row["maxThresholdInvocationBytes"] == exp_max_inv, f"scheme {s['id']} maxThresholdInvocationBytes mismatch")
         check(row["maxThresholdGasAtF300k"] == exp_max_gas, f"scheme {s['id']} maxThresholdGasAtF300k mismatch")
 
-    # 4c. Independently verify Layer-2 vectors (BIP39, neo-pq-seed/v1, neo-pq-slh128s/v1, Dmsg, hardware framing & firmware KAT)
+    # 4c. Independently verify Layer-2 vectors (BIP39, neo-pq-seed/v1, neo-pq-slh128s/v1, hardware framing & firmware KAT)
     l2 = vectors.get("layer2Vectors")
     check(isinstance(l2, dict), "vectors.json missing layer2Vectors")
     if isinstance(l2, dict):
@@ -296,24 +295,12 @@ def main():
             check(len(pre88) == 88 and hashlib.shake_256(pre88).digest(32).hex() == row["xiHex"], f"pqSeedV1 xi mismatch {row}")
         xi07 = hashlib.shake_256(b"\x0eneo-pq-seed/v1\x07" + struct.pack(">II", 0, 0) + zoo_root).digest(32)
         check(pq_seed["slh128sExpanded48Hex"] == hashlib.shake_256(b"\x11neo-pq-slh128s/v1" + xi07).digest(48).hex(), "neo-pq-slh128s/v1 48B mismatch")
-        csg4 = bytes.fromhex("2d9c4132")
         kh04 = bytes.fromhex(pq_seed["mldsa65Xi04_0_0KeyHashHex"])
-        check(neo_address(hash160(push_bytes(kh04) + b"\x41" + csg4)) == "NYu4LAN2eQexnjDUbVqMYLizhdqJjLhNt6", "xi(04,0,0) Track A address mismatch")
+        check(neo_address(hash160(push_bytes(kh04[:20]) + proxy_script[22:])) == pq_seed["mldsa65Xi04_0_0ProxyAddress"], "ML-DSA proxy mismatch")
         pk01_watch = bytes.fromhex(pq_seed["watchOnlyP256PublicKeyHex"])
         kh01_watch = sha256(b"\x01" + pk01_watch)
         check(pq_seed["watchOnlyP256KeyHashHex"] == kh01_watch.hex(), "watch-only P-256 keyHash mismatch")
-        check(neo_address(hash160(push_bytes(kh01_watch) + b"\x41" + csg4)) == "NQ47j3VVpUSUfXCL8c42RfKFQMCo7uUBgH", "watch-only P-256 Track A address mismatch")
-
-        dm = l2["dmsg"]
-        app_b = dm["appId"].encode("utf-8")
-        msg_b = dm["message"].encode("utf-8")
-        for mag, sid, key in [
-            (168496141, 4, "testMagic168496141Scheme04DigestHex"),
-            (168496141, 1, "testMagic168496141Scheme01DigestHex"),
-            (860833102, 4, "mainnet860833102Scheme04DigestHex"),
-        ]:
-            pre_dm = struct.pack("<I", mag) + b"\x11neo-native-msg/v1" + bytes([sid]) + struct.pack(">I", len(app_b)) + app_b + msg_b
-            check(len(pre_dm) == 107 and sha256(pre_dm).hex() == dm[key], f"Dmsg mismatch for {key}")
+        check(neo_address(hash160(push_bytes(kh01_watch[:20]) + proxy_script[22:])) == pq_seed["watchOnlyP256ProxyAddress"], "watch-only proxy mismatch")
 
         hw = l2["hardwareSigner"]
         check(hw["frameMagicAscii"] == "SA" and hw["frameHeaderBytes"] == 16, "Hardware frame header spec mismatch")
@@ -330,8 +317,6 @@ def main():
             check(row["xiHex"] in derivation_txt, f"nep-pq-key-derivation.md missing xi KAT {row['xiHex']}")
         check(l2["bip39"]["abandon12TrezorRootSeedHex"] in derivation_txt, "nep-pq-key-derivation.md missing abandon12+TREZOR rootSeed")
         check(l2["bip39"]["abandon12EmptyRootSeedHex"] in derivation_txt, "nep-pq-key-derivation.md missing abandon12+empty rootSeed")
-        for key in ("testMagic168496141Scheme04DigestHex", "testMagic168496141Scheme01DigestHex", "mainnet860833102Scheme04DigestHex"):
-            check(dm[key] in ci_txt, f"nep-smartaccount-client-interop.md missing Dmsg KAT {dm[key]}")
         fw_kat = hw["firmwareKat04"]
         check(fw_kat["vendorPkSha256Hex"] in hw_txt, "nep-pq-hardware-signer.md missing vendor pk SHA-256")
         check(fw_kat["firmwareImageSha256Hex"] in hw_txt, "nep-pq-hardware-signer.md missing firmware image SHA-256")
@@ -377,13 +362,13 @@ def main():
     ]
     # The singleton itself is height-gated. A disabled network cannot promise
     # an RPC result from a contract it has not deployed (REQ-SA-ACT-001).
-    check("未启用返回 `-1`" not in spec_text, "Disabled Track B cannot guarantee getProtocolInfo()")
+    check("未启用返回 `-1`" not in spec_text, "Disabled SmartAccount cannot guarantee getProtocolInfo()")
     for nf in nep_files:
         if not nf.exists():
             errors.append(f"Missing NEP file: {nf.name}")
             continue
         txt = nf.read_text(encoding="utf-8")
-        check("`activationHeight = -1` when Track B is disabled" not in txt
+        check("`activationHeight = -1` when SmartAccount is disabled" not in txt
               and "`activationHeight = -1` in `getProtocolInfo()` when disabled" not in txt,
               f"{nf.name} promises getProtocolInfo() from a disabled singleton")
         cjk = [c for c in txt if "\u4e00" <= c <= "\u9fff"]
@@ -420,10 +405,14 @@ def main():
             check(int(m_row.group(2).replace(",", "")) == actual_bytes, f"neps/README.md bytes mismatch for {nf.name}: {m_row.group(2)} != {actual_bytes}")
             check(m_row.group(3) == actual_sha, f"neps/README.md sha256 mismatch for {nf.name}: {m_row.group(3)} != {actual_sha}")
 
-    # 9. contracts/native/profile.json & docs/SA-NATIVE-OPEN-BOUNDARIES.json parity
+    # 9. Protocol discovery layout and independent release readback requirements.
+    discovery = [line for line in spec_text.splitlines() if line.startswith("| `getProtocolInfo()` |")]
+    check(len(discovery) == 1 and PROTOCOL_INFO_V1 in discovery[0], "getProtocolInfo() v1 tuple mismatch in spec")
     native_profile = json.loads((repo_root / "contracts/native/profile.json").read_text(encoding="utf-8"))
     open_boundaries = json.loads((repo_root / "docs/SA-NATIVE-OPEN-BOUNDARIES.json").read_text(encoding="utf-8"))
-    for label, doc in [("contracts/native/profile.json", native_profile), ("docs/SA-NATIVE-OPEN-BOUNDARIES.json", open_boundaries)]:
+    for label, doc, key in [("contracts/native/profile.json", native_profile, "openGates"),
+                            ("docs/SA-NATIVE-OPEN-BOUNDARIES.json", open_boundaries, "boundaries")]:
+        check(valid_protocol_info_readback(doc.get(key, [])), f"{label} getProtocolInfo() v1 readback mismatch")
         check(doc.get("profileDigest") == digest, f"{label} profileDigest mismatch")
         check(doc.get("protocolVersion") == 1, f"{label} protocolVersion != 1")
         check(doc.get("abiVersion") == 1, f"{label} abiVersion != 1")

@@ -10,7 +10,9 @@ Use a white canvas, ink (#092621), jade (#00664f) and a pale mint wash (#edf9f4)
 
 ## Reading and projection
 
-The A4 edition includes a linked contents page with twelve destinations, running page numbers, repeated table heads and unbroken rows. Check both language editions after pagination. Keep the slides wide, with sentence-level titles, editable tables, a prominent topic and consistent page navigation. Use at least 12 pt for table content. Long code and reference identifiers need a separate line or a wider column. Preserve 23 notes for SmartAccount and 20 for the signature protocol, with matching script headings.
+Each A4 whitepaper has 12 chapters. Keep the linked contents page, chapter bookmarks, running page numbers, repeated table heads and unbroken rows. In both English and Chinese, the new account authorization diagram appears on slide 3 and PDF page 4 for both protocols. Move subsequent content forward one page and verify each link after pagination.
+
+SmartAccount has 25 slides and 32 PDF pages. The post-quantum signature protocol has 22 slides and 24 PDF pages. Give every slide, including the cover, speaker notes and a matching script heading. Keep the slides wide, with sentence-level titles, editable tables, a prominent topic and consistent page navigation. Use at least 12 pt for table content. Long code and reference identifiers need a separate line or a wider column.
 
 ## Reproduction
 
@@ -35,7 +37,7 @@ The guide starts with the payment decision and keeps the derivation formulas and
 
 ## Comparing address types
 
-Link the address benefit on the home page and the account inspector to `/docs?doc=compare`. Show the native address in cobalt and the two steps of a single SmartAccount in jade. Keep the choice of address separate from choosing a signing algorithm. Identify the 39 B and 60 B sizes as verification scripts so readers can distinguish them from address lengths. Provide a word label and exact byte count for every bar. Switching between launch algorithms or languages must preserve the route and selection, recompute all three rows without fetching account data, and keep the numeric breakdown legible at 320 px. Explain the key row separately from full fees. Keep live fee estimates under the inspector's verified network. Use the installed SDK and existing site build, with no new service, background RPC or stored preference.
+The byte map has six fields. Both publications identify the same 60 B verification script and the 20 B account ID.
 
 ## Transaction references and historical records
 
@@ -49,4 +51,4 @@ Deploy through the usual frontend build with SPA route fallback. No database, on
 
 ### One verification script
 
-Lead the comparison page with the single SmartAccount lifecycle and the fixed 60 B script. Mark opening, regular signing and key rotation in order. Keep the 39 B and traditional formats in an optional comparison for existing addresses. Use the same size calculator for the opening and later payments. A change of algorithm in this calculator updates the estimates only. Keep scheme and optional comparison state when switching languages. Narrow layouts should read in the same order with no horizontal page scroll.
+Show the two payment stages by default. Offer the traditional 40 B template in the optional comparison.

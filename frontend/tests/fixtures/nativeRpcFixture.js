@@ -75,7 +75,6 @@ export function createNativeFixture() {
       H(core),
       B(manifest.extra.smartAccount.profileParameterDigest),
       I(100),
-      I(100),
       defaultSchemeStatuses(),
       I(100000),
       I(32768),
@@ -89,7 +88,7 @@ export function createNativeFixture() {
       I(2),
       I(2),
       A(members.map(B)),
-      A([B('aa'.repeat(32)), I(40430), I(80750), I('9007199254740993'), I(2), I(0), A([])]),
+      A([B('aa'.repeat(32)), I(40430), I(80750), I('9007199254740993'), I(2), I(0), A([B(custodyKeyHash)])]),
       I(0),
     ]),
     keys: new Map([

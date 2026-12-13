@@ -2,7 +2,7 @@
 
 - Deck: `Neo-SmartAccount-Protocol-Design-en-US.pptx`
 - Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
-- Slides: 24 (16:9 widescreen, zero hidden slides)
+- Slides: 25 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
 
@@ -21,17 +21,17 @@ Follow a payment through a key change and examine how quorum rules, delegation a
 
 ## Slide 2: Which account keeps its address after rotation?
 
-One 60 B script covers post-quantum signing and later quorum changes. All three examples can pay directly.
+Traditional signatures keep their original rules. A new account keeps one 60 B verification script from its first post-quantum payment through shared control.
 
 - Traditional account · The 40 B single-signature script embeds a P-256 key. A new key changes the address.
-- Native PQ account · The 39 B script commits to the scheme and key. Changing either changes the address.
-- SmartAccount · The 60 B proxy binds an account ID. Start with a post-quantum key and rotate in place.
+- Single-key opening · Register ML-DSA-65 under a 60 B proxy in the first payment.
+- Key rotation · Update authority on the same account. Keep the original script and QR code.
 
-Moving funds from either fixed-key account to a SmartAccount requires a transfer.
+Moving from a traditional account requires a transfer. Rotating a SmartAccount key keeps funds in place.
 
 ### Narration
 
-A merchant prints a payment address on a five-year contract. A traditional single-signature script embeds the public key. A native post-quantum account can use ML-DSA-65 and supplies a scheme ID, public key and signature with each payment. Both scripts bind a particular key. Replacing it means amending the contract and reconciling late payments.
+A merchant wants to print one payment code on a five-year contract. A traditional single-signature script includes a public key, so replacing it changes the script hash and requires notifying every payer. The SmartAccount script instead refers to a permanent account ID and a native service.
 
 On a supporting network, a merchant who needs both properties can start with a single-key ML-DSA-65 SmartAccount. The first payment can register its scheme and public key. Later payments resolve current authority by the original ID. The merchant signs and can pay GAS as Signers[0]. Sponsorship is optional.
 
@@ -39,7 +39,52 @@ On a supporting network, a merchant who needs both properties can start with a s
 
 - protocol/NEO_SmartAccount_Protocol.md §1, §4
 
-## Slide 3: The opening proof fixes the account ID
+## Slide 3: One address, three ways to authorize a transaction
+
+The address stays fixed. The on-chain record determines who can sign.
+
+```mermaid
+flowchart TD
+    A["Unified account address"]
+    B["60 B VerificationScript"]
+    C["SmartAccount.verify"]
+    D["On-chain authorization record"]
+    E["Single key"]
+    F["Threshold"]
+    G["Session delegation"]
+    H["Shared signature registry"]
+    I["ECDSA"]
+    J["ML-DSA-65"]
+    K["Future schemes"]
+    L["Key rotation and social recovery"]
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    D --> G
+    E --> H
+    F --> H
+    G --> H
+    H --> I
+    H --> J
+    H --> K
+    D --> L
+```
+
+Key rotation and social recovery update the record while preserving the address.
+
+### Narration
+
+A shop owner can start with one key, switch to a quorum and delegate a limited action to a payment terminal. Customers keep using the same receiving address through each change.
+
+For a registered account, verification reads the record and uses one scheme registry for all three paths. Rotation and recovery require separate authorization and update the record during Application. Future schemes require network activation.
+
+**Sources**
+
+- protocol/neps/nep-smartaccount.md
+
+## Slide 4: The opening proof fixes the account ID
 
 The initial commitment identifies the account. The control record determines who may spend today.
 
@@ -61,7 +106,7 @@ Applying that formula to a replacement key would derive a different candidate ac
 
 - protocol/NEO_SmartAccount_Protocol.md §1, §4.2
 
-## Slide 4: Two payments span a change of signer
+## Slide 5: Two payments span a change of signer
 
 In the single-node Neo Express trace, both 1 GAS payments originate from the same 60 B proxy.
 
@@ -82,7 +127,7 @@ At block 20 the wallet signs with the new key and epoch. This trace tests addres
 
 - docs/engineering/NEO-EXPRESS-GAS-PAYMENT.json
 
-## Slide 5: How a node finds the current public key
+## Slide 6: How a node finds the current public key
 
 The proxy stays fixed. The node reads signing authority from the current snapshot.
 
@@ -104,9 +149,9 @@ For single custody the control record points to one key. A quorum also needs the
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 6: The 60-byte proxy VerificationScript
+## Slide 7: The 60-byte proxy VerificationScript
 
-Band widths follow byte counts. B identifies the account. Rotation preserves all 60 bytes.
+B holds the account ID. Rotation preserves the native target, call convention and all 60 bytes.
 
 - A   0–1   ·   2 B · Push 20 bytes · 0C 14
 - B   2–21   ·   20 B · Account ID · accountId[20]
@@ -125,15 +170,15 @@ Offsets are inclusive from zero. The script hash excludes the 0x3C prefix and pr
 
 Read the verification script from left to right. In A, 0C is PUSHDATA1 and 14 encodes a length of 20. B holds the original accountId. In C, PUSH2 and PACK combine that identifier with the proof already on the stack. PUSH5 selects read-only call flags.
 
-Bytes 27–32 in D spell verify in ASCII. Bytes 35–54 in E contain the service hash in wire order. F is SYSCALL followed by a four-byte service ID. This example uses the protocol fixture, independently of the earlier local payment trace.
+Bytes 27–32 spell verify. Bytes 35–54 hold the service hash. F invokes System.Contract.Call. Future releases must retain this target, method, argument order, read-only flags and Boolean return to keep the address usable. This separate test vector gives address NcPhtxey1bKhrn31BFPXd8xnpFFQhuavov.
 
 **Sources**
 
 - protocol/neps/nep-smartaccount-verification-script.md
 
-## Slide 7: One transaction can open and pay
+## Slide 8: One transaction can open and pay
 
-Supply initialPublicKey once. Check for a pending opening before selecting a proof.
+Supply initialPublicKey once. Fund the address with GAS or use a funded sponsor at Signers[0].
 
 - Read getAccount · Is the single-key account registered?
 - First use · 0x01 · Send scheme, key and signature
@@ -153,7 +198,7 @@ Application verifies again before writing control and address records. A FAULT r
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 8: A later payment saves 1,953 invocation bytes
+## Slide 9: A later payment saves 1,953 invocation bytes
 
 For ML-DSA-65 a single minimal push adds three bytes around the proof.
 
@@ -162,21 +207,21 @@ For ML-DSA-65 a single minimal push adds three bytes around the proof.
 - Pay 0x00 · 3 + 1 + 3,309 = 3,313 B
 - Difference · 1 B scheme + 1,952 B key
 
-A routine single-key witness is 1,934 B smaller than a native ML-DSA-65 payment witness.
+The serialized witness also shrinks by 1,953 B after opening.
 
 ### Narration
 
 Hold the signature at 3,309 bytes. Both proofs have a one-byte tag. Opening must also demonstrate which scheme and public key produce the initial ID. Once these are registered, a node can resolve both locally. Later invocations save 1,953 B.
 
-Count both scripts and both length prefixes. One SmartAccount witness occupies 5,330 B at opening and 3,377 B on later payments. A native PQ payment uses 5,311 B. The two routine payments differ by 1,934 B because both the verification scripts and invocation encodings differ. Price the initial state write separately.
+With both scripts and their length prefixes, opening takes 5,330 B and later payments take 3,377 B. Both witnesses use the same verification script and prefix widths. A full transaction estimate also includes the opening call, account record and key registration.
 
 **Sources**
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §6
 
-## Slide 9: What a signature can authorize
+## Slide 10: What a signature can authorize
 
-Each domain binds the network, native contract and account. SHA-256 reduces its preimage to 32 bytes.
+Each domain binds the network, contract and account. SHA-256 yields a 32-byte digest.
 
 - Domain · Preimage · Additional commitment
 - DsaTx · 101 B · Transaction hash and account generations
@@ -196,14 +241,14 @@ For login, verifyMessage takes an appDomain of 1 to 256 bytes and a 32-byte payl
 
 - protocol/NEO_SmartAccount_Protocol.md §4.3
 
-## Slide 10: Direct calls can reuse a transaction witness
+## Slide 11: Direct calls can reuse a transaction witness
 
 A wallet calling directly and a third party forwarding an instruction present different evidence.
 
 - Direct call · An empty authProof needs a live primary witness and CheckWitness.
 - Forwarding · Supply a DsaAdmin proof covering the action and its parameters.
 - Acceptance · rotateCustody always requires newSig from the incoming key.
-- Sponsorship · The payer signs first in the list with scope None. Both sign one tx.Hash.
+- Sponsorship · Signers[0] pays with scope None. Both signatures bind one transaction.
 
 Changing fees or expiry changes the transaction hash. Collect fresh transaction signatures.
 
@@ -217,7 +262,7 @@ Sponsorship addresses a separate question of who pays. Fix payer, signer order, 
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 11: Which requests does rotation cancel?
+## Slide 12: Which requests does rotation cancel?
 
 Rotation cancels the pending threshold proposal and the recovery request
 
@@ -238,7 +283,7 @@ In a local four-node run the account opened at height 4, set a guardian at 5, pr
 
 - tests/localchain/neo-express-governance.integration.cjs
 
-## Slide 12: A backup needs identity and signing capability
+## Slide 13: A backup needs identity and signing capability
 
 Recover the original address first. Then check whether the device can meet the current signing rule.
 
@@ -260,7 +305,7 @@ Compare getAccountAddress with the backup, then read account and guardian state.
 
 - protocol/neps/nep-smartaccount-client-interop.md
 
-## Slide 13: How a treasury encodes two of three signatures
+## Slide 14: How a treasury encodes two of three signatures
 
 The roster is sorted by key hash and indexed 0, 1, 2. Members 0 and 2 approve a payment.
 
@@ -281,9 +326,9 @@ The node checks that unused high bits are zero and exactly M bits are set. In a 
 
 - protocol/NEO_SmartAccount_Protocol.md §4.2
 
-## Slide 14: When must a quorum include a PQ signer?
+## Slide 15: When must a quorum include a PQ signer?
 
-Let C count classical keys. Every valid quorum needs at least one post-quantum signature exactly when C < M.
+All members in these examples can sign. Every quorum needs a PQ signature only when the classical count C is below M.
 
 - Quorum · Classical · Post-quantum · Minimum PQ signatures
 - 2 / 3 · 2 · 1 · 0
@@ -297,13 +342,13 @@ The minimum number of PQ signatures is max(0, M − C).
 
 Fill as many of the M seats as possible with classical keys. If there are at least M classical members, one entire quorum can be classical. Replacing a classical member with a PQ signer changes the guarantee only once the classical count falls below the threshold.
 
-Show the weakest eligible combination. Evaluate guardians, fallback credentials and sessions separately. A quorum rule for ordinary payments says nothing about credentials installed through recovery. Check the largest possible signature set and the most expensive verification set independently.
+Report an unavailable quorum if too few members remain eligible. Assess control and recovery separately. Do not count retiring or unknown keys as active PQ. List delegation scope, algorithms and pending changes separately. Account policy alone says nothing about validator signatures.
 
 **Sources**
 
 - protocol/neps/nep-smartaccount-client-interop.md
 
-## Slide 15: A mature proposal still needs execution
+## Slide 16: A mature proposal still needs execution
 
 A proposal lands at height 100 with a three-second block interval. Delay and window each span 201,600 blocks.
 
@@ -325,9 +370,9 @@ Read proposal version and current height h from one snapshot. Evaluate the next 
 
 - protocol/NEO_SmartAccount_Protocol.md §6
 
-## Slide 16: Which pending request takes effect?
+## Slide 17: Who takes control and which requests expire?
 
-When both windows are open, the first successful call takes effect
+M=0, N=1 names the current custody key. The quorum stays in force until execution.
 
 - Operation · Counters advanced · Effect on pending requests
 - rotateCustody · epoch · Cancel both and keep the current mode
@@ -336,19 +381,19 @@ When both windows are open, the first successful call takes effect
 - cancelThreshold · rosterGen · Keep recovery and invalidate old sessions
 - cancelRecovery · guardianGen · Keep the proposal and current sessions
 
-Cancelling one request leaves the other in place. Rotation or execution clears both.
+Both steps check custodyKeyHash. Rotate custody first to select a different key.
 
 ### Narration
 
-Payments bind epoch and rosterGen. Sessions also require sessionEpoch. Revoking all sessions advances only that counter. Recovery binds epoch and guardianGen. Incidental cancellation adds no extra increment. The first threshold proposal leaves rosterGen unchanged. Replacing or cancelling it advances rosterGen and invalidates prior sessions.
+At group opening the first sorted key fills the custody slot. Only a quorum can approve a return to single control. The pending record carries a 61-byte header and a 32-byte target. Both steps require the same registered Active or Retiring custody key. The key need not sign again, so the proposal does not prove current possession.
 
-Both execution calls take only accountId. Before submission, check each request ID, target and window. Name the request that will be cancelled. State can still change before inclusion. After confirmation, compare the IDs in the events and read the account and guardian records again.
+To name someone else, first rotate custody with the quorum and the new key, then propose under the new epoch. Cancellation leaves the rotation intact. If recovery and a roster change are both ready, the first successful change cancels the other. Check events and final state.
 
 **Sources**
 
 - protocol/NEO_SmartAccount_Protocol.md §4.5, §5
 
-## Slide 17: A session fee cap does not cap transfers
+## Slide 18: A session fee cap does not cap transfers
 
 A delegated operator needs a target, an expiry and a per-transaction fee ceiling. Business limits need their own policy.
 
@@ -369,7 +414,7 @@ A session references its 0x59 grant by key hash. The owner can call revokeSessio
 
 - protocol/NEO_SmartAccount_Protocol.md §4.2, §5, §8
 
-## Slide 18: The guard checks limits before the business call
+## Slide 19: The guard checks limits before the business call
 
 For a recurring payment, CalledByGuard limits the authorized business call to the immediate hop from a named guard.
 
@@ -390,7 +435,7 @@ An asynchronous operation can span many blocks. By the time an Oracle response a
 
 - protocol/NEO_SmartAccount_Protocol.md §8
 
-## Slide 19: Guardian approval starts a recovery delay
+## Slide 20: Guardian approval starts a recovery delay
 
 Guardians authorize a particular successor credential. The current primary authority may cancel while the request is pending.
 
@@ -411,7 +456,7 @@ Anyone can submit finalization inside the window. The contract still checks the 
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 20: What remains possible when a scheme retires
+## Slide 21: What remains possible when a scheme retires
 
 Rotation depends on the current authority, an eligible replacement scheme and the recovery options configured earlier.
 
@@ -433,7 +478,7 @@ Guardians using the same scheme or custody device may become unavailable alongsi
 
 - protocol/NEO_SmartAccount_Protocol.md §2, §7
 
-## Slide 21: What it costs to register a large key
+## Slide 22: What it costs to register a large key
 
 At 100,000 datoshi per byte a new ML-DSA-65 public key row costs 1.990 GAS.
 
@@ -454,7 +499,7 @@ Individual revocation reduces a session value to 25 B while retaining its genera
 
 - protocol/NEO_SmartAccount_Protocol.md §5, §6
 
-## Slide 22: Why a ten-member treasury may stage registration
+## Slide 23: Why a ten-member treasury may stage registration
 
 Opening with ten new ML-DSA-65 keys can exceed a network’s example block budget on storage alone.
 
@@ -475,15 +520,15 @@ The wallet may register some members in advance and reprice system fees against 
 
 - protocol/NEO_SmartAccount_Protocol.md §6
 
-## Slide 23: What the formal evidence covers
+## Slide 24: What the formal evidence covers
 
-Rocq 9.0.1 checks the protocol models and selected compiled instructions at different levels.
+Coq 8.18.0 checks the protocol models and selected compiled instructions at different levels.
 
 - Evidence · Count · Coverage
-- Protocol models · 47 + 19 + 10 = 76 · Core, joint and session models
+- Protocol models · 54 + 38 + 10 = 102 · Core, joint and session models
 - CIL proofs · 11 · Properties of selected methods
-- Mutation checks · 52 · Known changes to the checked inputs
-- Native tests · 1,598 · Passing tests in the latest Release run
+- Mutation checks · 65 · Model changes the proofs rejected
+- Native tests · 1,605 · Passing tests in the Release build
 
 Full compiler, runtime, NeoVM and worst-case resource coverage remain open.
 
@@ -491,7 +536,7 @@ Full compiler, runtime, NeoVM and worst-case resource coverage remain open.
 
 The models establish state transitions under explicit assumptions. Applying a result to a running node requires a link to compiled methods, an account of runtime semantics and evidence that the node runs the inspected build. The three method comparisons cover quorum masks, push lengths and the policy clock.
 
-The publication baseline recorded 1,576 native and 335 frontend tests. On 13 December 2026 the rerun passed 1,598 native, 344 frontend and 58 SDK tests. The four validators ran on one host. The results apply to that setup. The governance and payment examples used separate local chains.
+New proofs cover stable script bytes, activation, scheme retirement and the window for restoring single-key control. The 13 December 2026 run covered 1,605 native, 345 frontend and 70 SDK unit tests. Three CIL comparisons passed for the tested build. Four nodes on one host confirmed opening at height 4 and the proposal at 5. Native snapshots verified the switch at maturity.
 
 **Sources**
 
@@ -499,20 +544,20 @@ The publication baseline recorded 1,576 native and 335 frontend tests. On 13 Dec
 - protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeSessionKey, rotateCustody, setGuardians, verify, verifyMessage
 - protocol/smartaccount-native.abi.json · events · KeyRegistered, AccountCreated, CustodyRotated, ThresholdProposed, ThresholdApplied, ThresholdCancelled, SessionKeyGranted, SessionKeyRevoked, AllSessionsRevoked, GuardiansUpdated, RecoveryInitiated, RecoveryFinalized, RecoveryCancelled
 
-## Slide 24: When a wallet may offer account creation
+## Slide 25: When a wallet may offer account creation
 
 A node that returns protocol parameters gives the wallet a starting point for network checks.
 
 - Enablement · Check SmartAccountEnabled and the network identity.
 - Activation · H_SA = SmartAccountActivationHeight ?? HF_PostQuantum
-- Compatibility · Match getProtocolInfo and getSchemeInfo to the target profile.
+- Parent state · The committed parent must contain the service.
 - Settlement · Check creation, current authority and the business result.
 
-Public activation is pending. Keep viewing and export available and explain the restriction.
+A first deployment at H_SA normally permits opening from the next block.
 
 ### Narration
 
-A network with the feature disabled cannot offer opening on height alone. On an enabled network, the path is unavailable before H_SA. At and after activation the scheme, budget and account state still matter. Pool admission targets the next block. Historical replay follows the original block height and rules.
+H_SA cannot precede HF_PostQuantum. Queries may be unavailable before deployment. Then check getProtocolInfo and getSchemeInfo. Height alone cannot enable a disabled service. In the test, block 3 allowed the longer witness but its parent lacked the service. The same transaction passed at block 4. Check genesis deployments separately.
 
 Explain the proxy and registration cost when a long-lived receiving address is created. Later algorithm changes, quorum adoption and recovery can all preserve that identity. After each operation, read the resulting state before offering the next action.
 

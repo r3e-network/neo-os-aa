@@ -186,10 +186,9 @@ namespace Neo.Network.P2P.Payloads
         }
 
         private static bool RequiresTransactionChecks(Transaction tx) =>
-            tx.Script.Length > ushort.MaxValue ||
+            tx.Script.Length > Transaction.LegacyMaxScriptLength ||
             tx.Witnesses.Any(w => w.InvocationScript.Length > Witness.LegacyMaxInvocationScript ||
                 w.VerificationScript.Length > Witness.MaxVerificationScript ||
-                SmartContract.Helper.IsUnifiedSignatureContract(w.VerificationScript.Span) ||
                 SmartAccountProtocol.IsProxyVerificationScript(w.VerificationScript.Span, out _));
 
         // Transaction verification resolves the inclusion height from the committed tip, so a cached parent
@@ -266,10 +265,9 @@ namespace Neo.Network.P2P.Payloads
                 && (Header.Witness.InvocationScript.Length > Witness.LegacyMaxInvocationScript
                     || Header.Witness.VerificationScript.Length > Witness.MaxVerificationScript))
                 return false;
-            bool active = settings.IsHardforkEnabled(Hardfork.HF_PostQuantum, Index);
-            bool pqWitnessActive = settings.IsPostQuantumWitnessEnabled(Index);
-            int invocationMaximum = active ? Witness.MaxInvocationScript : Witness.LegacyMaxInvocationScript;
-            int scriptMaximum = active ? Transaction.MaxTransactionSize : ushort.MaxValue;
+            bool saActive = settings.IsSmartAccountEnabled(Index);
+            int invocationMaximum = saActive ? Witness.MaxInvocationScript : Witness.LegacyMaxInvocationScript;
+            int scriptMaximum = saActive ? Transaction.MaxTransactionSize : Transaction.LegacyMaxScriptLength;
             foreach (Transaction tx in Transactions)
             {
                 if (tx.Size > Transaction.MaxTransactionSize || tx.Script.Length > scriptMaximum) return false;
@@ -279,13 +277,9 @@ namespace Neo.Network.P2P.Payloads
                         witness.InvocationScript.Length > invocationMaximum)
                         return false;
                     if (witness.InvocationScript.Length <= Witness.LegacyMaxInvocationScript) continue;
-                    bool isValidPqTemplate =
-                        (SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out _)
-                            && SmartAccountProtocol.TryReadSingleDataPush(witness.InvocationScript, Witness.MaxInvocationScript, out _))
-                        || (pqWitnessActive
-                            && SmartContract.Helper.IsUnifiedSignatureContract(witness.VerificationScript.Span)
-                            && SmartAccountProtocol.TryReadNativeUnifiedInvocation(witness.InvocationScript, Witness.MaxInvocationScript, out _, out _, out _));
-                    if (!isValidPqTemplate) return false;
+                    if (!SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out _)
+                        || !SmartAccountProtocol.TryReadSingleDataPush(witness.InvocationScript, Witness.MaxInvocationScript, out _))
+                        return false;
                 }
             }
             return true;

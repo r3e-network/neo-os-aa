@@ -1,27 +1,47 @@
 // Emit concrete Coq equality goals using the actual JS serializers. These
-// fixtures exercise wire widths only, without generating or verifying signatures.
+// fixtures check wire widths and both proxy encodings without signing.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   PROFILE_DIGEST, SCHEMES, THRESHOLD_ROSTER_MAX, buildBootstrapProof,
   buildSessionProof, buildSingleProof, buildThresholdBootstrapProof,
-  buildThresholdProof, nativeUnifiedInvocation, smartAccountInvocation,
+  buildThresholdProof, proxyScript, smartAccountInvocation,
 } from '../shared/nativeSmartAccount.mjs';
 
 const vectors = JSON.parse(await readFile(new URL('../protocol/vectors.json', import.meta.url), 'utf8'));
 assert.equal(vectors.profileDigest, PROFILE_DIGEST);
 const goals = [
-  'From Coq Require Import NArith.BinNat.',
+  'From Coq Require Import NArith.BinNat Strings.Byte Lists.List.',
+  'Import ListNotations.',
   'Require Import SmartAccountPostQuantum.',
 ];
+function byteList(bytes) {
+  return `[${Array.from(bytes, b => 'x' + b.toString(16).padStart(2, '0')).join('; ')}]`;
+}
+
+function proxyExample(name, idHex, scriptHex) {
+  const id = Buffer.from(idHex, 'hex');
+  const script = Buffer.from(proxyScript(id));
+  assert.equal(script.toString('hex'), scriptHex);
+  const idTerm = byteList(id);
+  const scriptTerm = byteList(script);
+  goals.push(`Example ${name} : and (sa_v1_script ${idTerm} = ${scriptTerm})`,
+    `  (sa_v1_recognize ${scriptTerm} = Some ${idTerm}).`,
+    'Proof. vm_compute. now split. Qed.', `Print Assumptions ${name}.`);
+}
+
+const { sampleAccountIdWireHex, smartAccountProxyScriptHex, thresholdGenesis2of3 } = vectors.fixtures;
+proxyExample('wire_single_proxy', sampleAccountIdWireHex, smartAccountProxyScriptHex);
+proxyExample('wire_threshold_proxy', thresholdGenesis2of3.accountIdWireHex, thresholdGenesis2of3.proxyScriptHex);
+
 function example(name, term, length, scope = 'N') {
   assert.ok(Number.isSafeInteger(length) && length > 0);
   goals.push(`Example ${name} : (${term} = ${length})%${scope}.`,
     'Proof. vm_compute. reflexivity. Qed.', `Print Assumptions ${name}.`);
 }
 
-for (const domain of ['Dnative', 'DsaTx', 'DsaAdmin', 'DsaGuardian', 'DsaMsg']) {
+for (const domain of ['DsaTx', 'DsaAdmin', 'DsaGuardian', 'DsaMsg']) {
   const rows = Object.entries(vectors.signingDomains).filter(([name]) => name.startsWith(domain));
   assert.ok(rows.length > 0);
   const width = rows[0][1].preimageBytes;
@@ -48,8 +68,6 @@ const keys = Array.from({ length: THRESHOLD_ROSTER_MAX }, (_, index) => {
 }).sort((a, b) => Buffer.compare(a.keyHash, b.keyHash));
 const { publicKey, keyHash } = keys[0];
 const size = proof => smartAccountInvocation(proof).length;
-example('wire_native', '1 + pushed_bytes ML65_PK + pushed_bytes ML65_SIG',
-  nativeUnifiedInvocation(schemeId, publicKey, signature).length);
 example('wire_single', 'pushed_bytes (1 + ML65_SIG)', size(buildSingleProof(signature, schemeId)));
 example('wire_bootstrap', 'pushed_bytes (2 + ML65_PK + ML65_SIG)',
   size(buildBootstrapProof(schemeId, publicKey, signature)));

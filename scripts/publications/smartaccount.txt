@@ -1,13 +1,19 @@
 ## 账户身份与托管权~Identity and custody
 # rows §1, §4
 哪种账户换钥后还能沿用收款码~Which account keeps its address after rotation?
-新账户从后量子单签到多人授权，始终使用同一份 60 B 验证脚本。下表对照三种可直接付款的地址。~One 60 B script covers post-quantum signing and later quorum changes. All three examples can pay directly.
+传统单签沿用原有规则。新账户从后量子单签到多人授权，始终使用同一份 60 B 验证脚本。~Traditional signatures keep their original rules. A new account keeps one 60 B verification script from its first post-quantum payment through shared control.
 传统账户|40 B 单签脚本内嵌 P-256 公钥。换钥后地址改变。~Traditional account|The 40 B single-signature script embeds a P-256 key. A new key changes the address.
-原生后量子账户|39 B 脚本承诺算法和公钥。换钥或换算法后地址改变。~Native PQ account|The 39 B script commits to the scheme and key. Changing either changes the address.
-SmartAccount|60 B 代理脚本绑定账户标识。可以用后量子密钥开户，换钥后地址不变。~SmartAccount|The 60 B proxy binds an account ID. Start with a post-quantum key and rotate in place.
-已有传统账户或原生后量子账户的资产，需要转账迁入 SmartAccount。~Moving funds from either fixed-key account to a SmartAccount requires a transfer.
-一家商户要把收款码印在五年期合同上。传统单签账户把公钥写进验证脚本。原生后量子账户可以用 ML-DSA-65 签名，每笔交易提供算法号、公钥和签名。两种脚本都绑定了具体的密钥，换钥后要更新合同，通知客户并核对旧地址上迟到的款项。~A merchant prints a payment address on a five-year contract. A traditional single-signature script embeds the public key. A native post-quantum account can use ML-DSA-65 and supplies a scheme ID, public key and signature with each payment. Both scripts bind a particular key. Replacing it means amending the contract and reconciling late payments.
+单钥开户|在 60 B 代理脚本下登记 ML-DSA-65。首次付款即可开户。~Single-key opening|Register ML-DSA-65 under a 60 B proxy in the first payment.
+同址换钥|在原账户上更新权限，验证脚本和收款码保持不变。~Key rotation|Update authority on the same account. Keep the original script and QR code.
+传统账户若要使用 SmartAccount，需要转入新地址。已开户的用户换钥无需转账。~Moving from a traditional account requires a transfer. Rotating a SmartAccount key keeps funds in place.
+一家商户要把收款码印在五年期合同上。传统单签账户把公钥写进验证脚本。更换这把公钥会改变脚本哈希，商户需要通知每个付款人。使用 SmartAccount 时，用于收款的脚本只引用固定的账户标识与原生验证服务。~A merchant wants to print one payment code on a five-year contract. A traditional single-signature script includes a public key, so replacing it changes the script hash and requires notifying every payer. The SmartAccount script instead refers to a permanent account ID and a native service.
 如果商户希望从第一天就用后量子签名，并能保留收款码，可在支持的网络上直接建立单钥 ML-DSA-65 SmartAccount。首次付款可同时登记算法和公钥。之后节点按原标识读取当前权限。商户自己签名，作为 Signers[0] 支付 GAS，代付完全可选。~On a supporting network, a merchant who needs both properties can start with a single-key ML-DSA-65 SmartAccount. The first payment can register its scheme and public key. Later payments resolve current authority by the original ID. The merchant signs and can pay GAS as Signers[0]. Sponsorship is optional.
+# authority protocol/neps/nep-smartaccount.md
+一个地址，三种交易授权方式~One address, three ways to authorize a transaction
+收款码始终指向同一个账户。谁能签名，由链上记录决定。~The address stays fixed. The on-chain record determines who can sign.
+换钥和社会恢复会更新授权记录，收款地址保持不变。~Key rotation and social recovery update the record while preserving the address.
+以一家商店为例。店主先用一把钥匙付款，后来改为多人审批，也可以只把特定操作委托给收银设备。顾客继续使用原来的收款码。~A shop owner can start with one key, switch to a quorum and delegate a limited action to a payment terminal. Customers keep using the same receiving address through each change.
+图中展示已登记账户。验证阶段只读，三种授权方式共用算法表。右侧的换钥与社会恢复需要单独授权，在应用阶段更新记录。未来算法须经网络激活后才可使用。~For a registered account, verification reads the record and uses one scheme registry for all three paths. Rotation and recovery require separate authorization and update the record during Application. Future schemes require network activation.
 # table §1, §4.2
 开户时只派生一次账户标识~The opening proof fixes the account ID
 开户承诺回答“这是哪个账户”。此后节点根据控制记录回答“现在谁能花钱”。~The initial commitment identifies the account. The control record determines who may spend today.
@@ -43,7 +49,7 @@ Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理�
 在单钥模式下，控制记录指向当前托管密钥。门限模式还要读 0x57 名册，会话要读 0x59 授权。三条路径都用密钥哈希找到算法和公钥。getKey 返回登记材料，只有相应的控制记录或授权才能说明该密钥能做什么。~For single custody the control record points to one key. A quorum also needs the roster at 0x57, while a session needs its grant at 0x59. All three resolve key material by hash. A getKey result establishes registration. The applicable control record or grant establishes what that key can do.
 # wire protocol/neps/nep-smartaccount-verification-script.md
 60 字节代理验证脚本的布局~The 60-byte proxy VerificationScript
-色带按字节数绘制。B 段是账户标识。换钥时，脚本的 60 个字节都不变。~Band widths follow byte counts. B identifies the account. Rotation preserves all 60 bytes.
+B 段存放账户标识。换钥后，原生目标、调用约定和 60 字节脚本全部保留。~B holds the account ID. Rotation preserves the native target, call convention and all 60 bytes.
 压入 20 字节~Push 20 bytes
 账户标识~Account ID
 打包参数并设为只读~Pack arguments, read only
@@ -52,11 +58,11 @@ Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理�
 调用 System.Contract.Call~System.Contract.Call
 偏移从 0 起，含首尾。外层长度 0x3C 和调用脚本中的证明都不参与地址哈希。~Offsets are inclusive from zero. The script hash excludes the 0x3C prefix and proof.
 从左往右读取验证脚本。A 段的 0C 是 PUSHDATA1，14 是十六进制的长度 20。B 段放入原始 accountId。C 段的 12、C0、15 分别是 PUSH2、PACK 和 PUSH5。前两条指令把账户标识和栈上的证明打包，最后一条指定只读调用。~Read the verification script from left to right. In A, 0C is PUSHDATA1 and 14 encodes a length of 20. B holds the original accountId. In C, PUSH2 and PACK combine that identifier with the proof already on the stack. PUSH5 selects read-only call flags.
-D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 35 到 54 存放线序合约哈希。F 段由 SYSCALL 和四字节服务编号组成。下例来自协议向量，独立于前面的本地付款记录。~Bytes 27–32 in D spell verify in ASCII. Bytes 35–54 in E contain the service hash in wire order. F is SYSCALL followed by a four-byte service ID. This example uses the protocol fixture, independently of the earlier local payment trace.
+D 段的第 27 至 32 字节拼成 verify。E 段的第 35 至 54 字节存放合约哈希。F 段调用 System.Contract.Call。升级服务时须保留原生目标、方法、参数顺序、只读标志和布尔返回值，已有地址才能继续验证。这里使用独立测试向量，地址为 @address。~Bytes 27–32 spell verify. Bytes 35–54 hold the service hash. F invokes System.Contract.Call. Future releases must retain this target, method, argument order, read-only flags and Boolean return to keep the address usable. This separate test vector gives address @address.
 ## 第一笔付款与日常交易~Opening and routine payments
 # rows.choice §4, §5
 开户和第一笔付款可以放在同一笔交易里~One transaction can open and pay
-首次付款提交 initialPublicKey。钱包先确认没有待处理的开户交易，再按链上状态选择证明。~Supply initialPublicKey once. Check for a pending opening before selecting a proof.
+开户时提交 initialPublicKey。新地址先备足 GAS，或由已注资的 Signers[0] 代付。~Supply initialPublicKey once. Fund the address with GAS or use a funded sponsor at Signers[0].
 查询 getAccount|单签账户已开户吗？~Read getAccount|Is the single-key account registered?
 未开户 · 0x01|提交算法、公钥和签名~First use · 0x01|Send scheme, key and signature
 开户并付款|bootstrapAccount 后转账~Open and pay|Run bootstrapAccount before transfer
@@ -72,13 +78,13 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 开户 0x01|3 + 1 + 1 + 1,952 + 3,309 = 5,266 B~Open 0x01|3 + 1 + 1 + 1,952 + 3,309 = 5,266 B
 日常 0x00|3 + 1 + 3,309 = 3,313 B~Pay 0x00|3 + 1 + 3,309 = 3,313 B
 差额|1 B 算法号 + 1,952 B 公钥~Difference|1 B scheme + 1,952 B key
-与原生后量子付款相比，日常单签的完整见证少 1,934 B。~A routine single-key witness is 1,934 B smaller than a native ML-DSA-65 payment witness.
+从开户到后续单签，完整见证也少了 1,953 B。~The serialized witness also shrinks by 1,953 B after opening.
 先将签名长度固定为 3,309 字节。两种证明各有一个标签字节。开户时还要证明算法和公钥与原始标识相符，登记之后节点可以从链上读取这两项。日常单签因此少传 1,953 B。~Hold the signature at 3,309 bytes. Both proofs have a one-byte tag. Opening must also demonstrate which scheme and public key produce the initial ID. Once these are registered, a node can resolve both locally. Later invocations save 1,953 B.
-把两个脚本和各自的长度前缀都算入单个见证，SmartAccount 开户为 5,330 B，后续单签为 3,377 B。原生后量子付款为 5,311 B。两种日常付款相差 1,934 B，因为原生与代理的验证脚本长度和调用编码都不同。开户写入费用另计。~Count both scripts and both length prefixes. One SmartAccount witness occupies 5,330 B at opening and 3,377 B on later payments. A native PQ payment uses 5,311 B. The two routine payments differ by 1,934 B because both the verification scripts and invocation encodings differ. Price the initial state write separately.
+把两个脚本和各自的长度前缀都算入单个见证，开户为 5,330 B，后续单签为 3,377 B。两次使用相同的验证脚本和相同长度的前缀。评估整笔交易费用时还要单独计入开户调用、账户记录与公钥登记的成本。~With both scripts and their length prefixes, opening takes 5,330 B and later payments take 3,377 B. Both witnesses use the same verification script and prefix widths. A full transaction estimate also includes the opening call, account record and key registration.
 ## 签名域与交易授权~Signing domains and transaction authority
 # table §4.3
 一份签名能批准什么~What a signature can authorize
-节点先按用途构造前像，再对前像求 SHA-256。四个域都绑定网络、原生合约与账户。~Each domain binds the network, native contract and account. SHA-256 reduces its preimage to 32 bytes.
+节点先按用途构造前像，再对前像求 SHA-256。四个域都绑定网络、原生合约与账户。~Each domain binds the network, contract and account. SHA-256 yields a 32-byte digest.
 签名域|前像|附加承诺~Domain|Preimage|Additional commitment
 DsaTx|101 B|交易哈希与当前账户代际~DsaTx|101 B|Transaction hash and account generations
 DsaAdmin|105 B|治理动作编号与参数摘要~DsaAdmin|105 B|Administrative action and payload digest
@@ -93,7 +99,7 @@ DsaMsg|134 B|应用域哈希与消息摘要~DsaMsg|134 B|Application domain hash
 入口直调|主权限见证有效且 CheckWitness 通过，才可使用空 authProof~Direct call|An empty authProof needs a live primary witness and CheckWitness.
 显式转发|提交绑定动作和参数的 DsaAdmin 证明~Forwarding|Supply a DsaAdmin proof covering the action and its parameters.
 新钥接受|rotateCustody 始终要求新密钥提供 newSig~Acceptance|rotateCustody always requires newSig from the incoming key.
-代付|付款方排在首位，作用域为 None，双方确认同一 tx.Hash~Sponsorship|The payer signs first in the list with scope None. Both sign one tx.Hash.
+代付|代付人在 Signers[0]，作用域为 None。双方签名绑定同一笔交易。~Sponsorship|Signers[0] pays with scope None. Both signatures bind one transaction.
 费用或有效期改变会改变交易哈希。修改后必须重新收集交易签名。~Changing fees or expiry changes the transaction hash. Collect fresh transaction signatures.
 钱包可将开户与 setGuardians 放进同一笔交易。对于支持这一路径的八项管理动作，原生合约会核对入口帧、交易容器、当前模式与实时见证。会话证明和 Oracle 回调不能代替主权限。空参数只省去了重复证明。~A wallet can combine opening with setGuardians. For the eight eligible actions the native contract checks the entry frame, container, current mode and live witness. Session proofs and Oracle callbacks cannot stand in for the primary signer. An empty argument removes a duplicate proof.
 代付还涉及另一个决定，即由谁承担手续费。钱包应在签名前固定付款方、签名人顺序、费用和有效期。付款方支付网络与执行费用，账户代理在自己的作用域内授权业务。代付和转发可以分别判断。~Sponsorship addresses a separate question of who pays. Fix payer, signer order, fees and expiry before collecting signatures. The payer covers network and execution costs, while the proxy authorizes the business operation in its own scope. Evaluate sponsorship independently from forwarding.
@@ -132,7 +138,7 @@ accountId|原 60 B 代理脚本|对照 receivingAddress~accountId|Original 60 B 
 节点检查超出名册的高位为零，置位数恰好等于 M。混合算法时，签名切分位置由对应成员的描述符决定。若成员 0 用 64 字节签名、成员 2 用 3,309 字节签名，证明共 3 + 64 + 3,309 = 3,376 字节，另计外层推送。~The node checks that unused high bits are zero and exactly M bits are set. In a mixed roster the selected descriptors determine signature boundaries. If member 0 signs with 64 bytes and member 2 with 3,309, the proof occupies 3 + 64 + 3,309 = 3,376 bytes before the outer push.
 # table protocol/neps/nep-smartaccount-client-interop.md
 混合门限何时一定需要后量子签名~When must a quorum include a PQ signer?
-把名册中的传统密钥数量记作 C。要让每个有效组合至少有一把后量子密钥，必须满足 C < M。~Let C count classical keys. Every valid quorum needs at least one post-quantum signature exactly when C < M.
+示例中所有成员都可验签，C 为传统密钥数。只有 C < M 时，任一法定人数才需要后量子签名。~All members in these examples can sign. Every quorum needs a PQ signature only when the classical count C is below M.
 门限|传统密钥|后量子密钥|每组至少含后量子签名~Quorum|Classical|Post-quantum|Minimum PQ signatures
 2 / 3|2|1|0
 2 / 3|1|2|1
@@ -140,7 +146,7 @@ accountId|原 60 B 代理脚本|对照 receivingAddress~accountId|Original 60 B 
 3 / 5|1|4|2
 每组至少需要 max(0, M − C) 份后量子签名。~The minimum number of PQ signatures is max(0, M − C).
 先让传统密钥尽量填满可选席位。如果传统成员人数已经达到门限，就存在一个完全由传统密钥组成的法定人数。把其中一人换成后量子成员，只有在传统人数降到门限以下时，所有组合才都需要后量子签名。~Fill as many of the M seats as possible with classical keys. If there are at least M classical members, one entire quorum can be classical. Replacing a classical member with a PQ signer changes the guarantee only once the classical count falls below the threshold.
-钱包应向用户展示最弱的可行组合，并独立评估守护人、后备凭据和会话。即使日常付款必须带后量子签名，这个算式也没有对恢复后的新凭据作出保证。混合名册还要按签名体积和验证费用分别检查最坏组合。~Show the weakest eligible combination. Evaluate guardians, fallback credentials and sessions separately. A quorum rule for ordinary payments says nothing about credentials installed through recovery. Check the largest possible signature set and the most expensive verification set independently.
+可验签人数少于门限时，应标明不可达。主授权与守护人分别计算，过渡或未知方案不计为已确认的 Active 后量子方案。另列委托的算法和范围、待生效的变更。仅凭主授权不能判断所有应用权限或验证人的签名方式。~Report an unavailable quorum if too few members remain eligible. Assess control and recovery separately. Do not count retiring or unknown keys as active PQ. List delegation scope, algorithms and pending changes separately. Account policy alone says nothing about validator signatures.
 ## 时间锁与状态变更~Timelocks and state transitions
 # table §6
 等待期结束后，还要执行门限变更~A mature proposal still needs execution
@@ -154,17 +160,17 @@ accountId|原 60 B 代理脚本|对照 receivingAddress~accountId|Original 60 B 
 proposeThreshold 提交新名册。按 15 秒基线，等待期与窗口各为 40,320 块。写入时取基线与向上取整后的 40,320 × 15,000 ÷ 出块毫秒数两者较大值。已存高度不随后续策略变化重算，两次高度加法都必须能装入 UInt32。~proposeThreshold records a candidate roster. The baseline is 40,320 blocks for each interval at 15 seconds. At creation take the larger of that baseline and the ceiling of 40,320 × 15,000 divided by milliseconds per block. Both height additions must fit UInt32. Later policy changes leave stored heights intact.
 钱包从同一快照读取提案版本和当前高度 h，用下一块 h + 1 判断时间条件。若已经确认第 403,300 块，即使界面显示的是截止高度，也来不及再提交。界面应同时显示区块区间和估算时间，并明确打包仍有不确定性。~Read proposal version and current height h from one snapshot. Evaluate the next block, h + 1. Once block 403,300 is confirmed, a new submission is too late. Show both the height range and a time estimate. Eligibility alone cannot promise inclusion.
 # table §4.5, §5
-门限提案和恢复请求并存时，哪项先执行？~Which pending request takes effect?
-两项各有执行窗口。若都可执行，链上先成功的操作决定结果。~When both windows are open, the first successful call takes effect
+单钥由谁接管，哪些请求会失效？~Who takes control and which requests expire?
+提案用 M=0, N=1 指明当前后备钥。等待期内，原门限继续生效。~M=0, N=1 names the current custody key. The quorum stays in force until execution.
 操作|递增的计数器|另一项请求或账户的变化~Operation|Counters advanced|Effect on pending requests
 rotateCustody|epoch|取消两项，保留当前模式~rotateCustody|epoch|Cancel both and keep the current mode
 applyThreshold|epoch、rosterGen|采用提案，取消恢复~applyThreshold|epoch, rosterGen|Apply the proposal and cancel recovery
 finalizeRecovery|epoch、rosterGen|回到单钥，取消门限提案~finalizeRecovery|epoch, rosterGen|Return to one key and cancel the proposal
 cancelThreshold|rosterGen|保留恢复请求，旧会话失效~cancelThreshold|rosterGen|Keep recovery and invalidate old sessions
 cancelRecovery|guardianGen|保留门限提案，会话不受影响~cancelRecovery|guardianGen|Keep the proposal and current sessions
-单独取消只移除指定请求。换钥或执行任一请求都会清空两项。~Cancelling one request leaves the other in place. Rotation or execution clears both.
-付款绑定 epoch 和 rosterGen。会话还要匹配 sessionEpoch，撤销全部会话只增加这个计数器。恢复绑定 epoch 和 guardianGen。连带取消不额外增加计数器。首次提出门限不改变 rosterGen，替换提案或单独取消提案会递增它，旧会话随之失效。~Payments bind epoch and rosterGen. Sessions also require sessionEpoch. Revoking all sessions advances only that counter. Recovery binds epoch and guardianGen. Incidental cancellation adds no extra increment. The first threshold proposal leaves rosterGen unchanged. Replacing or cancelling it advances rosterGen and invalidates prior sessions.
-执行门限和完成恢复只传入 accountId。钱包应在提交前核对两项请求的编号、目标和窗口，明确提醒用户哪一项会被取消。打包前状态仍可能变化。交易确认后，核对事件编号并重新读取账户和守护人记录。~Both execution calls take only accountId. Before submission, check each request ID, target and window. Name the request that will be cancelled. State can still change before inclusion. After confirmation, compare the IDs in the events and read the account and guardian records again.
+申请和执行都核对唯一目标 custodyKeyHash。接管人变化时先换后备钥。~Both steps check custodyKeyHash. Rotate custody first to select a different key.
+多人开户按公钥哈希排序，首项只占用后备槽。退回单钥时，共同管理人须签署明确的目标。待定记录由 61 字节头和 32 字节目标组成。申请和执行都要求目标仍是当前后备钥，并且处于 Active 或 Retiring。后备钥无需再次签名，提案不能证明接管人仍持有私钥。~At group opening the first sorted key fills the custody slot. Only a quorum can approve a return to single control. The pending record carries a 61-byte header and a 32-byte target. Both steps require the same registered Active or Retiring custody key. The key need not sign again, so the proposal does not prove current possession.
+若要交给其他人，先由现有门限和新钥共同完成换钥，再按新代际提案。取消提案不会撤销已完成的换钥。门限和恢复同时成熟时，首个成功的变更生效，并取消另一项。提交后应核对事件与最终状态。~To name someone else, first rotate custody with the quorum and the new key, then propose under the new epoch. Cancellation leaves the rotation intact. If recovery and a roster change are both ready, the first successful change cancels the other. Check events and final state.
 ## 受限委托与业务策略~Delegation and business policy
 # rows §4.2, §5, §8
 会话密钥的费用上限管不到转账金额~A session fee cap does not cap transfers
@@ -210,7 +216,7 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 守护人若共享相同的算法或同一个保管设备，恢复途径就可能与主钥同时失效。应提前检查这些依赖。紧急冻结需要另行协调网络规则，不能把常规退役、社会恢复或钱包提示当成已经生效的冻结机制。~Guardians using the same scheme or custody device may become unavailable alongside the primary key. Review these dependencies ahead of time. An emergency freeze would require separate network coordination. Routine retirement, social recovery and a wallet warning each have narrower effects.
 ## 状态成本与交易预算~State costs and transaction budgets
 # metric §5, §6
-登记大公钥的成本由谁承担~What it costs to register a large key
+登记一把大公钥要多少 GAS~What it costs to register a large key
 按每字节 100,000 datoshi 计，新增一行 ML-DSA-65 公钥记录需要 1.990 GAS。~At 100,000 datoshi per byte a new ML-DSA-65 public key row costs 1.990 GAS.
 1,990 B|一条新公钥记录的计费长度~1,990 B|billable bytes per new key row
 物理键|4 B 合约号 + 1 B 前缀 + 32 B 哈希~Storage key|4 B contract ID + 1 B prefix + 32 B hash
@@ -232,23 +238,23 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 ## 验证证据与适用范围~Evidence and its scope
 # table docs/engineering/VERIFICATION-AND-GATES.md
 哪些结论有形式化证据~What the formal evidence covers
-Rocq 9.0.1 复核的协议模型和编译指令证明处在不同层次，适用范围也不同。~Rocq 9.0.1 checks the protocol models and selected compiled instructions at different levels.
+Coq 8.18.0 复核的协议模型和编译指令证明处在不同层次，适用范围也不同。~Coq 8.18.0 checks the protocol models and selected compiled instructions at different levels.
 证据|数量|覆盖范围~Evidence|Count|Coverage
-协议模型|47 + 19 + 10 = 76|主模型、联合模型、会话模型~Protocol models|47 + 19 + 10 = 76|Core, joint and session models
+协议模型|54 + 38 + 10 = 102|主模型、联合模型、会话模型~Protocol models|54 + 38 + 10 = 102|Core, joint and session models
 CIL 证明|11|选定方法的指令级性质~CIL proofs|11|Properties of selected methods
-变异检查|52|检查验证流程能否发现预设偏差~Mutation checks|52|Known changes to the checked inputs
-原生测试|1,598|本轮 Release 回归测试通过数~Native tests|1,598|Passing tests in the latest Release run
+变异检查|65|模型证明拒绝的预设偏差~Mutation checks|65|Model changes the proofs rejected
+原生测试|1,605|本轮 Release 回归测试通过数~Native tests|1,605|Passing tests in the Release build
 完整的编译器、运行时、NeoVM 和最坏资源成本仍需独立验证。~Full compiler, runtime, NeoVM and worst-case resource coverage remain open.
 协议模型给出明确假设下的状态转移结论。要把结论应用到运行节点，还需说明编译后的方法符合模型、运行时按预期解释指令，并且节点实际使用的是这份制品。现有指令对照覆盖门限位图、推送长度和策略时钟的三个方法。~The models establish state transitions under explicit assumptions. Applying a result to a running node requires a link to compiled methods, an account of runtime semantics and evidence that the node runs the inspected build. The three method comparisons cover quorum masks, push lengths and the policy clock.
-首版台账记录了 1,576 项原生测试和 335 项前端测试。2026 年 12 月 13 日复验通过 1,598 项原生、344 项前端和 58 项 SDK 测试。四个验证节点在同一主机上运行，结果仅适用于这套本地配置。治理测试与前文的付款案例使用不同的链。~The publication baseline recorded 1,576 native and 335 frontend tests. On 13 December 2026 the rerun passed 1,598 native, 344 frontend and 58 SDK tests. The four validators ran on one host. The results apply to that setup. The governance and payment examples used separate local chains.
+新证明覆盖 60 字节脚本恒定、激活条件、算法停用与退回单钥的执行窗口。2026 年 12 月 13 日的验证记录包括 1,605 项原生、345 项前端和 70 项 SDK 单元测试。本轮测试构建的三个方法通过 CIL 对照。同机四节点在高度 4 确认开户，高度 5 确认提案。时锁到期切换由原生快照验证。~New proofs cover stable script bytes, activation, scheme retirement and the window for restoring single-key control. The 13 December 2026 run covered 1,605 native, 345 frontend and 70 SDK unit tests. Three CIL comparisons passed for the tested build. Four nodes on one host confirmed opening at height 4 and the proposal at 5. Native snapshots verified the switch at maturity.
 ## 网络启用与集成决策~Network activation and integration
 # rows §7, §9
 钱包何时可以向用户开放开户~When a wallet may offer account creation
 节点能够返回协议参数，只说明钱包可以开始核对网络配置。~A node that returns protocol parameters gives the wallet a starting point for network checks.
 网络开关|先确认 SmartAccountEnabled 和网络标识~Enablement|Check SmartAccountEnabled and the network identity.
 激活高度|H_SA = SmartAccountActivationHeight ?? HF_PostQuantum~Activation|H_SA = SmartAccountActivationHeight ?? HF_PostQuantum
-制品匹配|getProtocolInfo、getSchemeInfo 与目标配置一致~Compatibility|Match getProtocolInfo and getSchemeInfo to the target profile.
+父状态|验证开户交易前，父区块状态中须已有账户合约~Parent state|The committed parent must contain the service.
 交易确认|核对开户事件、当前权限和实际业务结果~Settlement|Check creation, current authority and the business result.
-公开网络尚未激活。钱包应保留观察和导出功能，并明确说明不可用原因。~Public activation is pending. Keep viewing and export available and explain the restriction.
-若网络关闭账户能力，钱包不能仅凭高度开放开户。启用后，以 H_SA 为界，激活前不接受新路径，激活块和之后还要检查当前算法、交易预算和账户状态。交易池面向下一块，历史重放使用原区块的高度和规则。~A network with the feature disabled cannot offer opening on height alone. On an enabled network, the path is unavailable before H_SA. At and after activation the scheme, budget and account state still matter. Pool admission targets the next block. Historical replay follows the original block height and rules.
+若服务在 H_SA 首次部署，首笔开户通常从下一块开始。~A first deployment at H_SA normally permits opening from the next block.
+H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核对 getProtocolInfo 与 getSchemeInfo。服务关闭时，达到高度也无法开户。实验链在第 3 块部署，第 3 块已允许扩展见证，但父状态中还没有服务，第 4 块才通过同一笔交易的验证。创世已部署的网络单独判断。~H_SA cannot precede HF_PostQuantum. Queries may be unavailable before deployment. Then check getProtocolInfo and getSchemeInfo. Height alone cannot enable a disabled service. In the test, block 3 allowed the longer witness but its parent lacked the service. The same transaction passed at block 4. Check genesis deployments separately.
 面向长期收款的用户，钱包应在第一次生成地址时讲清代理地址的含义和登记成本。后续升级签名算法、增加门限或恢复控制权都沿用这份身份。每次操作完成后，钱包重新核对链上结果，再展示可用的下一步。~Explain the proxy and registration cost when a long-lived receiving address is created. Later algorithm changes, quorum adoption and recovery can all preserve that identity. After each operation, read the resulting state before offering the next action.

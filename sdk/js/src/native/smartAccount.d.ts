@@ -41,12 +41,8 @@ export const TRANSACTION_MAX_BYTES: 102400;
 export const APP_DOMAIN_MAX_BYTES: 256;
 export const BASE_CPU_UNITS: 32768;
 export const CONTRACT_CALL_CPU_UNITS: 32768;
-export const HUYAO_UNIFIED_OPCODE_FEMTO_UNITS: 7242;
-export const HUYAO_UNIFIED_PUSHINT8_OPCODE_FEMTO_UNITS: 7853;
-export const HUYAO_UNIFIED_PUSHINT16_OPCODE_FEMTO_UNITS: 7900;
 export const HUYAO_PROXY_OPCODE_FEMTO_UNITS: 17381;
 export const MAX_VERIFICATION_GAS_DATOSHI: 150000000n;
-export const CHECKSIG_GENERIC_INTEROP: '2d9c4132';
 export const CONTRACT_CALL_INTEROP: '627d5b52';
 export const CRYPTOLIB_HASH: '0x726cb6e0cd8628a1350a611384688911ab75f51b';
 export const SESSION_SCOPE_DIRECT_CONTRACT: 1;
@@ -123,27 +119,11 @@ export interface SingleKeyWitnessSize {
 
 /** Per-signer sizes, excluding the witness count. A path above the invocation limit is null. */
 export function measureSingleKeyWitnesses(schemeId: number, options?: SchemeLookupOptions): {
-  readonly native: SingleKeyWitnessSize | null;
   readonly opening: SingleKeyWitnessSize | null;
   readonly payment: SingleKeyWitnessSize | null;
   readonly registrationBytes: number;
 };
 
-export function nativeUnifiedScript(commitment32: Bytes): Bytes;
-export function nativeUnifiedInvocation(
-  schemeId: number,
-  publicKey: Bytes,
-  signature: Bytes,
-  options?: SchemeLookupOptions,
-): Bytes;
-export function parseNativeUnifiedInvocation(
-  script: Bytes,
-  options?: SchemeLookupOptions,
-): {
-  readonly schemeId: number;
-  readonly publicKey: Bytes;
-  readonly signature: Bytes;
-};
 export function proxyScript(accountId: Bytes): Bytes;
 export function bootstrapPrefixScript(accountId: Bytes, trailingScript?: Bytes): Bytes;
 export function contractCallScript(
@@ -184,6 +164,7 @@ export function rotateCustodyScript(
   trailingScript?: Bytes,
   options?: SchemeLookupOptions,
 ): Bytes;
+/** For a return to single-key custody, pass M = 0 and [account.custodyKeyHash] from a current Mode 1 read. */
 export function proposeThresholdScript(
   accountId: Bytes,
   expiryBlock: number,
@@ -381,7 +362,6 @@ export function buildSponsoredSigners<T extends { readonly account: string }>(
   accountSigners: readonly T[],
 ): readonly [SponsoredSignerDescriptor, ...(readonly T[])];
 
-export function estimateUnifiedWitnessFee(sigCpuUnits: bigint | number, execFeeFactor?: bigint | number, schemeId?: number): bigint;
 export function estimateProxyWitnessFee(sigCpuSum: bigint | number, execFeeFactor?: bigint | number): bigint;
 export function estimateRegisterKeyFee(schemeId: number, storagePrice: bigint | number, options?: SchemeLookupOptions): bigint;
 export interface SessionStorageStep {
@@ -438,7 +418,6 @@ export function timelockStatus(
 export type TransactionWitnessFeeSpec =
   | bigint
   | number
-  | { readonly kind: 'unified'; readonly sigCpuUnits: bigint | number; readonly schemeId?: number }
   | { readonly kind: 'proxy'; readonly sigCpuUnits: bigint | number }
   | { readonly kind: 'thresholdGenesis'; readonly sigCpuUnits?: bigint | number; readonly selectedSchemeIds?: readonly number[] };
 
@@ -478,6 +457,7 @@ export interface PendingThresholdState {
   epoch: bigint;
   rosterGen: bigint;
   thresholdM: number;
+  /** For M = 0, exactly [custodyKeyHash]. The active roster is unchanged until execution. */
   members: Bytes[];
 }
 
@@ -609,7 +589,6 @@ export type HardwareSigningPreflightIntent = 'spend' | 'migrate' | 'register' | 
 
 export interface HardwareSigningPreflightRequest {
   readonly schemeId: number;
-  readonly track?: 'A' | 'B';
   readonly domain?: ClearSigningDomain;
   readonly intent?: HardwareSigningPreflightIntent;
   readonly witnessBytes?: number;
@@ -665,7 +644,7 @@ export interface OffchainLoginChallenge {
   readonly signingDigest: Bytes;
 }
 
-export type ClearSigningDomain = 'Dnative' | 'DsaTx' | 'DsaAdmin' | 'DsaGuardian' | 'DsaMsg' | 'Dmsg';
+export type ClearSigningDomain = 'DsaTx' | 'DsaAdmin' | 'DsaGuardian' | 'DsaMsg';
 
 export interface ClearSigningRequest {
   readonly domain: ClearSigningDomain;
@@ -708,16 +687,6 @@ export interface ClearSigningPacket {
   readonly displayFields: Readonly<Record<string, unknown>>;
 }
 
-export interface NativeOffchainMessageInput {
-  readonly networkMagic: number;
-  readonly schemeId: number;
-  readonly appId: string | Bytes;
-  readonly message: string | Bytes;
-  readonly publicKey: Bytes;
-  readonly signature: Bytes;
-  readonly expectedAddress?: Bytes | string | null;
-}
-
 export interface HardwareFrameReassembler {
   readonly pushFrame: (frame: Bytes) => {
     readonly complete: boolean;
@@ -750,12 +719,6 @@ export interface HardwareFirmwareManifestInput {
 
 export interface SmartAccountCrypto {
   readonly computeCommitment: (schemeId: number, publicKey: Bytes) => Bytes;
-  readonly nativeUnifiedAddress: {
-    (commitment: Bytes, isCommitment: true): Bytes;
-    (schemeId: number, publicKey: Bytes): Bytes;
-  };
-  readonly nativeDigest: (networkMagic: number, rawTxHash32: Bytes, schemeId: number) => Bytes;
-  readonly nativeMessageDigest: (networkMagic: number, schemeId: number, appId: string | Bytes, message: string | Bytes) => Bytes;
   readonly keyHash: (schemeId: number, publicKey: Bytes) => Bytes;
   readonly resolveAccountIdentity: typeof resolveAccountIdentity;
   readonly prepareSingleKeyTransaction: typeof prepareSingleKeyTransaction;
@@ -794,10 +757,6 @@ export interface SmartAccountCrypto {
     publicKey: Bytes,
     adapters?: Partial<Pick<SmartAccountCryptoAdapters, 'verifyEcdsa' | 'verifyMlDsa65' | 'verifySlhDsa128s' | 'verifiers' | 'schemes'>>,
   ) => boolean;
-  readonly verifyNativeOffchainMessage: (
-    input: NativeOffchainMessageInput,
-    adapters?: Partial<Pick<SmartAccountCryptoAdapters, 'verifyEcdsa' | 'verifyMlDsa65' | 'verifySlhDsa128s' | 'verifiers' | 'schemes'>>,
-  ) => boolean;
   readonly buildClearSigningPacket: (request: ClearSigningRequest, options?: SchemeLookupOptions) => ClearSigningPacket;
   readonly createHardwareFrameReassembler: (options: {
     readonly expectedSha256: Bytes;
@@ -820,9 +779,6 @@ export interface SmartAccountCrypto {
 export function createSmartAccountCrypto(adapters: SmartAccountCryptoAdapters): SmartAccountCrypto;
 
 export const computeCommitment: SmartAccountCrypto['computeCommitment'];
-export const nativeUnifiedAddress: SmartAccountCrypto['nativeUnifiedAddress'];
-export const nativeDigest: SmartAccountCrypto['nativeDigest'];
-export const nativeMessageDigest: SmartAccountCrypto['nativeMessageDigest'];
 export const keyHash: SmartAccountCrypto['keyHash'];
 export const accountIdFromKeyHash: SmartAccountCrypto['accountIdFromKeyHash'];
 export const thresholdGenesisHash: SmartAccountCrypto['thresholdGenesisHash'];
@@ -851,7 +807,6 @@ export const initiateRecoveryDigest: SmartAccountCrypto['initiateRecoveryDigest'
 export const cancelRecoveryDigest: SmartAccountCrypto['cancelRecoveryDigest'];
 export const buildOffchainLoginChallenge: SmartAccountCrypto['buildOffchainLoginChallenge'];
 export const verifySignature: SmartAccountCrypto['verifySignature'];
-export const verifyNativeOffchainMessage: SmartAccountCrypto['verifyNativeOffchainMessage'];
 export const buildClearSigningPacket: SmartAccountCrypto['buildClearSigningPacket'];
 export const createHardwareFrameReassembler: SmartAccountCrypto['createHardwareFrameReassembler'];
 export const decodeHardwareFrames: SmartAccountCrypto['decodeHardwareFrames'];
@@ -871,6 +826,8 @@ export interface NetworkTrust {
 export interface DiscoveryOptions {
   /** Use a single read-only invokescript per signing snapshot, opening confirmation or known-key storage quote. */
   readonly batchSigningReads?: boolean;
+  /** Group account status and spare-device reads. Requires invokescript. Defaults to false. */
+  readonly batchAccountReads?: boolean;
   readonly sha256?: (data: Bytes) => Bytes | Promise<Bytes>;
   readonly ripemd160?: (data: Bytes) => Bytes | Promise<Bytes>;
   readonly schemes?: SchemeRegistry | readonly SchemeDescriptor[];
@@ -915,7 +872,6 @@ export interface ProtocolInfoSnapshot {
   readonly coreHash: typeof CORE_HASH;
   readonly profileDigest: typeof PROFILE_DIGEST;
   readonly activationHeight: number;
-  readonly pqWitnessHeight: number | null;
   readonly schemeStatuses: Readonly<Record<number, SchemeStatus>>;
   readonly storagePrice: bigint;
   readonly baseCpuUnits: bigint;
@@ -1059,7 +1015,6 @@ export interface DiscoveredChain extends Readonly<NetworkTrust> {
   readonly profileDigest: typeof PROFILE_DIGEST;
   readonly height: number;
   readonly activationHeight: number;
-  readonly pqWitnessHeight: number | null;
   readonly schemeStatuses: Readonly<Record<number, SchemeStatus>>;
   readonly storagePrice: bigint;
   readonly baseCpuUnits: bigint;
@@ -1094,6 +1049,7 @@ export interface DiscoveredChain extends Readonly<NetworkTrust> {
   getRecovery(accountId: Bytes): Promise<RecoveryState | null>;
   verifyMessage(accountId: Bytes, appDomain: string | Bytes, payloadHash: Bytes, proof: Bytes): Promise<boolean>;
   verifyByKeyHash(messageHash: Bytes, keyHash: Bytes, signature: Bytes): Promise<boolean>;
+  /** Refreshes authority and recovery. Additional key batches can span block heights. */
   getAccountWithPqStatus(accountId: Bytes): Promise<{
     account: AccountState & { pendingChange: PendingThresholdState | null; sessionEpoch: bigint };
     recovery: RecoveryState | null;

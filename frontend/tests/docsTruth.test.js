@@ -979,8 +979,8 @@ test('both indices route to NEPs, decks/whitepapers, and open gates without dele
   const evidence = read('docs/engineering/VERIFICATION-AND-GATES.md');
   const nativeCount = evidence.match(/Full NeoVM & consensus overlay tests \(`([\d,]+)\/\1`/)?.[1];
   const sdkCount = evidence.match(/`(\d+)\/\1` unit tests/)?.[1];
-  assert.equal(nativeCount, '1,576');
-  assert.equal(sdkCount, '44');
+  assert.equal(nativeCount, '1,605');
+  assert.equal(sdkCount, '70');
   for (const lang of ['', '.zh']) {
     const help = read(`frontend/src/assets/docs/sdk-usage${lang}.md`);
     for (const token of ['prepareSingleKeyTransaction', 'confirmSingleKeyOpening', '5,266 B', '3,313 B']) assert.ok(help.includes(token), token);

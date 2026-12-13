@@ -48,21 +48,20 @@ flowchart TD
     K --> T["Verify the current signature"]
 ```
 
-The diagram follows a single-key SmartAccount. A traditional account embeds a P-256 key in a 40 B single-signature script. A native post-quantum account commits to a scheme and key in a 39 B generic script. Both can pay directly and change address when the key changes. A SmartAccount binds an account ID in a 60 B proxy. It can start with ML-DSA-65 and keep its address through rotation. All three can pay their own GAS as `Signers[0]`.
+A traditional account embeds a P-256 key in its 40 B single-signature script. A post-quantum account uses the 60 B SmartAccount script from its first payment. Its original account ID and receiving address stay fixed through key and algorithm changes. For self-funded payments the account occupies `Signers[0]`.
 
 ## Which address belongs to a restored post-quantum key?
 
-Check the account script first. A native commitment and a SmartAccount proxy have separate balances and histories even if both use the same public key. Restore the proxy from the saved account ID and receiving address, then check live authority. Offline, show the saved address with signing status “Awaiting network confirmation”. Never substitute an address derived from the replacement key.
+Back up the network, original `accountId`, `receivingAddress` and current key material. After rotation, reconstruct the proxy from the original ID and compare the current key with `getAccount`. Confirm a recovery path before retiring the old backup.
 
 For ML-DSA-65, each serialized witness includes both scripts and their length prefixes. It excludes the transaction body and the witness count.
 
 | Action | Verification script | Invocation script | One witness |
 | --- | ---: | ---: | ---: |
-| Direct native payment | 39 B | 5,268 B | 5,311 B |
 | Single-key SmartAccount opening | 60 B | 5,266 B | 5,330 B |
 | Later single-key SmartAccount payment | 60 B | 3,313 B | 3,377 B |
 
-Opening and routine signing on one SmartAccount differ by 1,953 B. Comparing the two routine payment witnesses gives a difference of 1,934 B. Estimate registration, execution and network fees separately.
+ML-DSA-65 uses a 5,330 B opening witness and a 3,377 B later single-key witness. The 1,953 B saving is exactly the public key plus its scheme ID. Both totals include the script length prefixes. Price storage, execution and transaction bytes separately.
 
 ## When a threshold proposal and recovery request coexist
 

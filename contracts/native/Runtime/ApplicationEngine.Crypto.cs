@@ -38,18 +38,6 @@ namespace Neo.SmartContract
         public static readonly InteropDescriptor System_Crypto_CheckMultisig = Register("System.Crypto.CheckMultisig", nameof(CheckMultisig), 0, CallFlags.None);
 
         /// <summary>
-        /// The <see cref="InteropDescriptor"/> of System.Crypto.CheckSigGeneric.
-        /// Statelessly verifies a signature under an assigned scheme (<c>0x01..0xFF</c>) against a 32-byte unified
-        /// key-hash commitment <c>C = SHA256(U8(schemeId) || publicKey)</c> over domain <c>Dnative</c> (Track A, REQ-SA-NATIVE-004).
-        /// </summary>
-        public static readonly InteropDescriptor System_Crypto_CheckSigGeneric = Register(
-            "System.Crypto.CheckSigGeneric",
-            nameof(CheckSigGeneric),
-            0,
-            CallFlags.None,
-            Hardfork.HF_PostQuantum);
-
-        /// <summary>
         /// The implementation of System.Crypto.CheckSig.
         /// Checks the signature for the current script container.
         /// </summary>
@@ -89,47 +77,6 @@ namespace Neo.SmartContract
                     return false;
             }
             return true;
-        }
-
-        /// <summary>
-        /// Stateless unified post-quantum witness check (REQ-SA-NATIVE-004).
-        /// Evaluation stack from top downward: <c>[C32, signature, publicKey, schemeId]</c>.
-        /// </summary>
-        protected internal bool CheckSigGeneric(byte[] commitment, byte[] signature, byte[] publicKey, BigInteger schemeId)
-        {
-            if (Trigger != TriggerType.Verification || ScriptContainer is not Network.P2P.Payloads.Transaction tx)
-                return false;
-            if (PersistingBlock is null && SnapshotCache is null)
-                return false;
-
-            uint verifyHeight = PersistingBlock?.Index ?? Native.ContractManagement.NextBlockIndex(SnapshotCache!);
-            if (!ProtocolSettings.IsPostQuantumWitnessEnabled(verifyHeight))
-                return false;
-
-            if (commitment is null || signature is null || publicKey is null
-                || commitment.Length != Native.CryptoLib.KeyHashSize)
-                return false;
-
-            if (!Native.CryptoLib.TryGetScheme(schemeId, out Native.CryptoLib.SignatureSchemeInfo info)
-                || info.PublicKeySize is not { } pkLen
-                || info.SignatureSize is not { } sigLen
-                || info.VerificationCpuUnits is not { } cpuUnits)
-                return false;
-
-            if (Native.CryptoLib.GetSchemeStatus(this, info.Id) is not (Native.SignatureSchemeStatus.Active or Native.SignatureSchemeStatus.Retiring))
-                return false;
-
-            if (publicKey.Length != pkLen || signature.Length != sigLen)
-                return false;
-
-            AddRequiredCpuFee(cpuUnits);
-            Span<byte> computedCommitment = stackalloc byte[32];
-            Native.CryptoLib.ComputeKeyHash(info.Id, publicKey, computedCommitment);
-            if (!computedCommitment.SequenceEqual(commitment))
-                return false;
-
-            byte[] digest = Native.SmartAccountProtocol.ComputeNativeDigest(ProtocolSettings.Network, tx.Hash.GetSpan(), info.Id);
-            return Native.CryptoLib.VerifySchemeSignature(info.Id, digest, publicKey, signature);
         }
     }
 }

@@ -4,7 +4,7 @@
 
 ## 原生实现与账户查询
 
-[合约入口](../contracts/native/SmartAccount/SmartAccount.cs)、[见证](../contracts/native/SmartAccount/SmartAccount.Witness.cs)和[治理](../contracts/native/SmartAccount/SmartAccount.Governance.cs)组成同一合约。三个文件合计从 1,916 行减至 1,701 行。按 `python scripts/native_source_budget.py` 的口径，原生专属目录从 3,830 行减至 3,611 行，排除共享的 `NativeContract.cs`。行数变化不能直接推算交易费或吞吐量。
+[合约入口](../contracts/native/SmartAccount/SmartAccount.cs)、[见证](../contracts/native/SmartAccount/SmartAccount.Witness.cs)和[治理](../contracts/native/SmartAccount/SmartAccount.Governance.cs)组成同一合约。三个文件合计从 1,916 行减至 1,701 行。按 `python scripts/native_source_budget.py` 的口径，原生专属目录从 3,830 行减至 3,611 行，排除共享的 `NativeContract.cs`。以上为该次精简的记录。12 月 13 日[复核实现](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md)时共用门限目标检查和名单写入逻辑，三文件从 1,698 行减至 1,683 行，同口径专属目录从 3,505 行减至 3,492 行。第二轮合并签名域公共字段的编码与开户状态读取，并复用已解析的算法描述。三文件现为 1,677 行，专属目录为 3,470 行。行数变化不能直接推算交易费或吞吐量。
 
 - 交易签名摘要调用点从 12 处收敛到 1 处，管理摘要从 8 处收敛到 1 处。各动作仍独立生成载荷，守护人签名继续使用自己的域。
 - 交易验证和运行时复核共用五种证明的分派。运行时复核仍检查当前账户状态。显式管理签名、消息验证和交易验证保留各自的计费要求。
@@ -31,7 +31,7 @@ dotnet build contracts/native/Neo.csproj -c Release --no-restore -p:BuildProject
 dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --no-restore -p:BuildProjectReferences=false -p:UovIsPkcSkip=true --filter "FullyQualifiedName~WitnessPerformance" --logger "console;verbosity=detailed"
 ```
 
-固定比较 Track A 与 B 的 ML-DSA-65 单签、经典与 PQ 各一把的 2/2 和 ML-DSA-65 的 10/10。每种场景采用独立本地快照，预先签署一组不同 nonce 的交易。计时只包含同步 `VerifyWitnesses`，按批取中位数。费用通过钱包接口单独计算。运行时间用于观测，回归条件只约束确定的行为和登记表分配预算。结果无法直接推导出块吞吐或实际扣费。
+固定比较已登记的 ML-DSA-65 单签、经典与 PQ 各一把的 2/2 和 ML-DSA-65 的 10/10。每种场景采用独立本地快照，预先签署一组不同 nonce 的交易。计时只包含同步 `VerifyWitnesses`，按批取中位数。费用通过钱包接口单独计算。运行时间用于观测，回归条件只约束确定的行为和登记表分配预算。结果无法直接推导出块吞吐或实际扣费。
 
 ### 本机 Release 结果
 
@@ -39,12 +39,11 @@ dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release
 
 | 交易 | 交易 B | 估算网络费 datoshi | 每笔分配 B，前 → 后 | 每笔耗时 μs，前 → 后 |
 | --- | ---: | ---: | ---: | ---: |
-| A 单签 | 5,362 | 13,226,538 | 205,488 → 205,488 | 603.0 → 565.4 |
-| B 单签 | 3,428 | 13,258,922 | 445,768 → 443,792 | 938.1 → 1,144.4 |
-| B 混合 2/2 | 3,494 | 14,307,962 | 4,985,088 → 4,979,016 | 6,737.4 → 6,212.1 |
-| B 门限 10/10 | 33,211 | 113,820,802 | 2,261,164 → 2,202,124 | 6,409.3 → 5,520.1 |
+| 单签 | 3,428 | 13,258,922 | 445,768 → 443,792 | 938.1 → 1,144.4 |
+| 混合 2/2 | 3,494 | 14,307,962 | 4,985,088 → 4,979,016 | 6,737.4 → 6,212.1 |
+| 门限 10/10 | 33,211 | 113,820,802 | 2,261,164 → 2,202,124 | 6,409.3 → 5,520.1 |
 
-单独连续读取 256 次登记记录，P-256 平均分配由 184 B 降至 120 B，ML-DSA-65 由 2,096 B 降至 120 B。10/10 交易每笔分配量的中位数减少 59,040 B，约 2.6%。A 无需查登记表，分配未变。B 单签交易虽少 1,934 B，费用估算仍高 32,384 datoshi，钱包不应只按大小排序。
+单独连续读取 256 次登记记录，P-256 平均分配由 184 B 降至 120 B，ML-DSA-65 由 2,096 B 降至 120 B。10/10 交易每笔分配量的中位数减少 59,040 B，约 2.6%。
 
 B 单签的本次定向耗时上升。另一轮全量测试中，四类交易每笔中位耗时分别为 854.1、1,739.7、8,170.6 和 8,520.0 μs。机器负载对结果影响明显，尚无法确认吞吐收益。
 
@@ -141,7 +140,7 @@ JSON 按 UTF-8 统计每次 `[method, params]` 与返回结果，不包含 HTTP 
 
 ## 钱包端见证编码
 
-普通后量子见证和 SmartAccount 共用 NeoVM 的最短数据推入规则。数据长度至多 255、65,535 和更大时，头部分别占 2、3、5 字节。普通见证先计算算法指令、公钥推入和签名推入的总长度，在一块输出缓冲区中写入各项。SmartAccount 的门限、会话和门限开户构造器只计算外层推入长度，不为检查大小临时生成整份见证。
+SmartAccount 始终将证明作为一个字节串推入 NeoVM。数据长度在 0–255、256–65,535 和 65,536 以上时，推送头分别占 2、3、5 字节。ML-DSA-65 开户证明构造器将 1,952 B 公钥与 3,309 B 签名各复制一次，合计 5,261 B。门限、会话和门限开户构造器直接计算外层长度，无需临时生成第二份见证。
 
 从仓库根目录执行 `node --test scripts/witness_encoding.test.mjs`。检查覆盖 255/256、65,535/65,536、67,072 B 上限和超限拒绝。测试按单次 `Uint8Array.set` 输入至少 1,024 B 的复制量统计，排除小头部与分配器开销。该指标只反映 SDK 构造阶段。序列化时间和最终输出空间均为 O(数据长度)，链上见证大小和节点计费不变。更新共享模块后同步前端镜像并重建 SDK。无需变更硬分叉参数或迁移账户。
 
@@ -149,7 +148,6 @@ JSON 按 UTF-8 统计每次 `[method, params]` 与返回结果，不包含 HTTP 
 
 | 构造器与样本 | 调整前 B | 调整后 B |
 | --- | ---: | ---: |
-| 普通见证，ML-DSA-65 | 10,528 | 5,261 |
 | 会话证明，ML-DSA-65 | 6,651 | 3,309 |
 | 10/10 门限证明，ML-DSA-65 | 66,183 | 33,090 |
 | 10/10 门限开户证明，已提供公钥哈希 | 105,235 | 52,610 |

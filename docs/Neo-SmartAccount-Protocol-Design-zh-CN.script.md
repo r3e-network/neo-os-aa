@@ -2,7 +2,7 @@
 
 - Deck: `Neo-SmartAccount-Protocol-Design-zh-CN.pptx`
 - Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
-- Slides: 24 (16:9 widescreen, zero hidden slides)
+- Slides: 25 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
 
@@ -21,17 +21,17 @@
 
 ## Slide 2: 哪种账户换钥后还能沿用收款码
 
-新账户从后量子单签到多人授权，始终使用同一份 60 B 验证脚本。下表对照三种可直接付款的地址。
+传统单签沿用原有规则。新账户从后量子单签到多人授权，始终使用同一份 60 B 验证脚本。
 
 - 传统账户 · 40 B 单签脚本内嵌 P-256 公钥。换钥后地址改变。
-- 原生后量子账户 · 39 B 脚本承诺算法和公钥。换钥或换算法后地址改变。
-- SmartAccount · 60 B 代理脚本绑定账户标识。可以用后量子密钥开户，换钥后地址不变。
+- 单钥开户 · 在 60 B 代理脚本下登记 ML-DSA-65。首次付款即可开户。
+- 同址换钥 · 在原账户上更新权限，验证脚本和收款码保持不变。
 
-已有传统账户或原生后量子账户的资产，需要转账迁入 SmartAccount。
+传统账户若要使用 SmartAccount，需要转入新地址。已开户的用户换钥无需转账。
 
 ### 讲解
 
-一家商户要把收款码印在五年期合同上。传统单签账户把公钥写进验证脚本。原生后量子账户可以用 ML-DSA-65 签名，每笔交易提供算法号、公钥和签名。两种脚本都绑定了具体的密钥，换钥后要更新合同，通知客户并核对旧地址上迟到的款项。
+一家商户要把收款码印在五年期合同上。传统单签账户把公钥写进验证脚本。更换这把公钥会改变脚本哈希，商户需要通知每个付款人。使用 SmartAccount 时，用于收款的脚本只引用固定的账户标识与原生验证服务。
 
 如果商户希望从第一天就用后量子签名，并能保留收款码，可在支持的网络上直接建立单钥 ML-DSA-65 SmartAccount。首次付款可同时登记算法和公钥。之后节点按原标识读取当前权限。商户自己签名，作为 Signers[0] 支付 GAS，代付完全可选。
 
@@ -39,7 +39,52 @@
 
 - protocol/NEO_SmartAccount_Protocol.md §1, §4
 
-## Slide 3: 开户时只派生一次账户标识
+## Slide 3: 一个地址，三种交易授权方式
+
+收款码始终指向同一个账户。谁能签名，由链上记录决定。
+
+```mermaid
+flowchart TD
+    A["统一账户地址"]
+    B["60 B VerificationScript"]
+    C["SmartAccount.verify"]
+    D["链上账户授权记录"]
+    E["单钥授权"]
+    F["多人门限"]
+    G["会话委托"]
+    H["统一密码算法注册表"]
+    I["ECDSA"]
+    J["ML-DSA-65"]
+    K["未来签名算法"]
+    L["原址换钥与社会恢复"]
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    D --> F
+    D --> G
+    E --> H
+    F --> H
+    G --> H
+    H --> I
+    H --> J
+    H --> K
+    D --> L
+```
+
+换钥和社会恢复会更新授权记录，收款地址保持不变。
+
+### 讲解
+
+以一家商店为例。店主先用一把钥匙付款，后来改为多人审批，也可以只把特定操作委托给收银设备。顾客继续使用原来的收款码。
+
+图中展示已登记账户。验证阶段只读，三种授权方式共用算法表。右侧的换钥与社会恢复需要单独授权，在应用阶段更新记录。未来算法须经网络激活后才可使用。
+
+**依据**
+
+- protocol/neps/nep-smartaccount.md
+
+## Slide 4: 开户时只派生一次账户标识
 
 开户承诺回答“这是哪个账户”。此后节点根据控制记录回答“现在谁能花钱”。
 
@@ -61,7 +106,7 @@
 
 - protocol/NEO_SmartAccount_Protocol.md §1, §4.2
 
-## Slide 4: 两次付款，换了密钥，地址不变
+## Slide 5: 两次付款，换了密钥，地址不变
 
 Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理脚本。
 
@@ -82,7 +127,7 @@ Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理�
 
 - docs/engineering/NEO-EXPRESS-GAS-PAYMENT.json
 
-## Slide 5: 节点如何从地址找到当前公钥
+## Slide 6: 节点如何从地址找到当前公钥
 
 代理固定了验证入口。节点每次按当前快照解析签名条件。
 
@@ -104,9 +149,9 @@ Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理�
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 6: 60 字节代理验证脚本的布局
+## Slide 7: 60 字节代理验证脚本的布局
 
-色带按字节数绘制。B 段是账户标识。换钥时，脚本的 60 个字节都不变。
+B 段存放账户标识。换钥后，原生目标、调用约定和 60 字节脚本全部保留。
 
 - A   0–1   ·   2 B · 压入 20 字节 · 0C 14
 - B   2–21   ·   20 B · 账户标识 · accountId[20]
@@ -125,15 +170,15 @@ Neo Express 单节点记录中，两笔 1 GAS 付款来自同一个 60 B 代理�
 
 从左往右读取验证脚本。A 段的 0C 是 PUSHDATA1，14 是十六进制的长度 20。B 段放入原始 accountId。C 段的 12、C0、15 分别是 PUSH2、PACK 和 PUSH5。前两条指令把账户标识和栈上的证明打包，最后一条指定只读调用。
 
-D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 35 到 54 存放线序合约哈希。F 段由 SYSCALL 和四字节服务编号组成。下例来自协议向量，独立于前面的本地付款记录。
+D 段的第 27 至 32 字节拼成 verify。E 段的第 35 至 54 字节存放合约哈希。F 段调用 System.Contract.Call。升级服务时须保留原生目标、方法、参数顺序、只读标志和布尔返回值，已有地址才能继续验证。这里使用独立测试向量，地址为 NcPhtxey1bKhrn31BFPXd8xnpFFQhuavov。
 
 **依据**
 
 - protocol/neps/nep-smartaccount-verification-script.md
 
-## Slide 7: 开户和第一笔付款可以放在同一笔交易里
+## Slide 8: 开户和第一笔付款可以放在同一笔交易里
 
-首次付款提交 initialPublicKey。钱包先确认没有待处理的开户交易，再按链上状态选择证明。
+开户时提交 initialPublicKey。新地址先备足 GAS，或由已注资的 Signers[0] 代付。
 
 - 查询 getAccount · 单签账户已开户吗？
 - 未开户 · 0x01 · 提交算法、公钥和签名
@@ -153,7 +198,7 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 8: 开户后，单签调用脚本缩短 1,953 字节
+## Slide 9: 开户后，单签调用脚本缩短 1,953 字节
 
 以 ML-DSA-65 为例，调用脚本只需一次最小推送，外层前缀占 3 字节。
 
@@ -162,19 +207,19 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 - 日常 0x00 · 3 + 1 + 3,309 = 3,313 B
 - 差额 · 1 B 算法号 + 1,952 B 公钥
 
-与原生后量子付款相比，日常单签的完整见证少 1,934 B。
+从开户到后续单签，完整见证也少了 1,953 B。
 
 ### 讲解
 
 先将签名长度固定为 3,309 字节。两种证明各有一个标签字节。开户时还要证明算法和公钥与原始标识相符，登记之后节点可以从链上读取这两项。日常单签因此少传 1,953 B。
 
-把两个脚本和各自的长度前缀都算入单个见证，SmartAccount 开户为 5,330 B，后续单签为 3,377 B。原生后量子付款为 5,311 B。两种日常付款相差 1,934 B，因为原生与代理的验证脚本长度和调用编码都不同。开户写入费用另计。
+把两个脚本和各自的长度前缀都算入单个见证，开户为 5,330 B，后续单签为 3,377 B。两次使用相同的验证脚本和相同长度的前缀。评估整笔交易费用时还要单独计入开户调用、账户记录与公钥登记的成本。
 
 **依据**
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §6
 
-## Slide 9: 一份签名能批准什么
+## Slide 10: 一份签名能批准什么
 
 节点先按用途构造前像，再对前像求 SHA-256。四个域都绑定网络、原生合约与账户。
 
@@ -196,14 +241,14 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - protocol/NEO_SmartAccount_Protocol.md §4.3
 
-## Slide 10: 入口直调可以复用交易见证
+## Slide 11: 入口直调可以复用交易见证
 
 相同的管理动作，经钱包直调和经第三方转发时，合约能看到的授权依据不同。
 
 - 入口直调 · 主权限见证有效且 CheckWitness 通过，才可使用空 authProof
 - 显式转发 · 提交绑定动作和参数的 DsaAdmin 证明
 - 新钥接受 · rotateCustody 始终要求新密钥提供 newSig
-- 代付 · 付款方排在首位，作用域为 None，双方确认同一 tx.Hash
+- 代付 · 代付人在 Signers[0]，作用域为 None。双方签名绑定同一笔交易。
 
 费用或有效期改变会改变交易哈希。修改后必须重新收集交易签名。
 
@@ -217,7 +262,7 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 11: 换钥时，哪些请求会被取消？
+## Slide 12: 换钥时，哪些请求会被取消？
 
 换钥成功后，待处理的门限提案和恢复请求都会取消。
 
@@ -238,7 +283,7 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - tests/localchain/neo-express-governance.integration.cjs
 
-## Slide 12: 备份要同时保存身份和当前签名能力
+## Slide 13: 备份要同时保存身份和当前签名能力
 
 恢复到新设备时，先找回原地址，再检查这台设备能否满足最新授权。
 
@@ -260,7 +305,7 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - protocol/neps/nep-smartaccount-client-interop.md
 
-## Slide 13: 三人金库如何编码两份签名
+## Slide 14: 三人金库如何编码两份签名
 
 假定链上名册按哈希排好序，编号为 0、1、2。成员 0 和 2 共同批准付款。
 
@@ -281,9 +326,9 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 - protocol/NEO_SmartAccount_Protocol.md §4.2
 
-## Slide 14: 混合门限何时一定需要后量子签名
+## Slide 15: 混合门限何时一定需要后量子签名
 
-把名册中的传统密钥数量记作 C。要让每个有效组合至少有一把后量子密钥，必须满足 C < M。
+示例中所有成员都可验签，C 为传统密钥数。只有 C < M 时，任一法定人数才需要后量子签名。
 
 - 门限 · 传统密钥 · 后量子密钥 · 每组至少含后量子签名
 - 2 / 3 · 2 · 1 · 0
@@ -297,13 +342,13 @@ D 段从偏移 27 到 32 存放 verify 的六个 ASCII 字节。E 段从偏移 3
 
 先让传统密钥尽量填满可选席位。如果传统成员人数已经达到门限，就存在一个完全由传统密钥组成的法定人数。把其中一人换成后量子成员，只有在传统人数降到门限以下时，所有组合才都需要后量子签名。
 
-钱包应向用户展示最弱的可行组合，并独立评估守护人、后备凭据和会话。即使日常付款必须带后量子签名，这个算式也没有对恢复后的新凭据作出保证。混合名册还要按签名体积和验证费用分别检查最坏组合。
+可验签人数少于门限时，应标明不可达。主授权与守护人分别计算，过渡或未知方案不计为已确认的 Active 后量子方案。另列委托的算法和范围、待生效的变更。仅凭主授权不能判断所有应用权限或验证人的签名方式。
 
 **依据**
 
 - protocol/neps/nep-smartaccount-client-interop.md
 
-## Slide 15: 等待期结束后，还要执行门限变更
+## Slide 16: 等待期结束后，还要执行门限变更
 
 假设提案在区块 100 写入，出块间隔为 3 秒。等待和执行窗口各按 201,600 块计算。
 
@@ -325,9 +370,9 @@ proposeThreshold 提交新名册。按 15 秒基线，等待期与窗口各为 4
 
 - protocol/NEO_SmartAccount_Protocol.md §6
 
-## Slide 16: 门限提案和恢复请求并存时，哪项先执行？
+## Slide 17: 单钥由谁接管，哪些请求会失效？
 
-两项各有执行窗口。若都可执行，链上先成功的操作决定结果。
+提案用 M=0, N=1 指明当前后备钥。等待期内，原门限继续生效。
 
 - 操作 · 递增的计数器 · 另一项请求或账户的变化
 - rotateCustody · epoch · 取消两项，保留当前模式
@@ -336,19 +381,19 @@ proposeThreshold 提交新名册。按 15 秒基线，等待期与窗口各为 4
 - cancelThreshold · rosterGen · 保留恢复请求，旧会话失效
 - cancelRecovery · guardianGen · 保留门限提案，会话不受影响
 
-单独取消只移除指定请求。换钥或执行任一请求都会清空两项。
+申请和执行都核对唯一目标 custodyKeyHash。接管人变化时先换后备钥。
 
 ### 讲解
 
-付款绑定 epoch 和 rosterGen。会话还要匹配 sessionEpoch，撤销全部会话只增加这个计数器。恢复绑定 epoch 和 guardianGen。连带取消不额外增加计数器。首次提出门限不改变 rosterGen，替换提案或单独取消提案会递增它，旧会话随之失效。
+多人开户按公钥哈希排序，首项只占用后备槽。退回单钥时，共同管理人须签署明确的目标。待定记录由 61 字节头和 32 字节目标组成。申请和执行都要求目标仍是当前后备钥，并且处于 Active 或 Retiring。后备钥无需再次签名，提案不能证明接管人仍持有私钥。
 
-执行门限和完成恢复只传入 accountId。钱包应在提交前核对两项请求的编号、目标和窗口，明确提醒用户哪一项会被取消。打包前状态仍可能变化。交易确认后，核对事件编号并重新读取账户和守护人记录。
+若要交给其他人，先由现有门限和新钥共同完成换钥，再按新代际提案。取消提案不会撤销已完成的换钥。门限和恢复同时成熟时，首个成功的变更生效，并取消另一项。提交后应核对事件与最终状态。
 
 **依据**
 
 - protocol/NEO_SmartAccount_Protocol.md §4.5, §5
 
-## Slide 17: 会话密钥的费用上限管不到转账金额
+## Slide 18: 会话密钥的费用上限管不到转账金额
 
 给自动化操作员授权时，钱包要分别说明目标、有效期、单笔费用和业务限额。
 
@@ -369,7 +414,7 @@ proposeThreshold 提交新名册。按 15 秒基线，等待期与窗口各为 4
 
 - protocol/NEO_SmartAccount_Protocol.md §4.2, §5, §8
 
-## Slide 18: 策略守卫在业务调用前核对额度
+## Slide 19: 策略守卫在业务调用前核对额度
 
 以定期支付为例，CalledByGuard 将一次业务调用限定在指定守卫发起的下一跳。
 
@@ -390,7 +435,7 @@ DirectContract 将允许范围收窄到目标合约。CalledByGuard 则要求 Wi
 
 - protocol/NEO_SmartAccount_Protocol.md §8
 
-## Slide 19: 守护人批准后，恢复仍要经过等待期
+## Slide 20: 守护人批准后，恢复仍要经过等待期
 
 守护人共同指定新托管凭据。等待期间，现有主权限仍可取消请求。
 
@@ -411,7 +456,7 @@ DirectContract 将允许范围收窄到目标合约。CalledByGuard 则要求 Wi
 
 - protocol/NEO_SmartAccount_Protocol.md §4, §5
 
-## Slide 20: 算法退役时，哪些选择仍然可行
+## Slide 21: 算法退役时，哪些选择仍然可行
 
 能否换钥取决于现行权限能否签名、候选算法是否启用，以及事先配置的恢复途径。
 
@@ -433,7 +478,7 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 
 - protocol/NEO_SmartAccount_Protocol.md §2, §7
 
-## Slide 21: 登记大公钥的成本由谁承担
+## Slide 22: 登记一把大公钥要多少 GAS
 
 按每字节 100,000 datoshi 计，新增一行 ML-DSA-65 公钥记录需要 1.990 GAS。
 
@@ -454,7 +499,7 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 
 - protocol/NEO_SmartAccount_Protocol.md §5, §6
 
-## Slide 22: 十人金库为什么可能要分批登记
+## Slide 23: 十人金库为什么可能要分批登记
 
 十把全新 ML-DSA-65 密钥直接开户，单是存储就可能超过示例网络的区块执行预算。
 
@@ -475,15 +520,15 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 
 - protocol/NEO_SmartAccount_Protocol.md §6
 
-## Slide 23: 哪些结论有形式化证据
+## Slide 24: 哪些结论有形式化证据
 
-Rocq 9.0.1 复核的协议模型和编译指令证明处在不同层次，适用范围也不同。
+Coq 8.18.0 复核的协议模型和编译指令证明处在不同层次，适用范围也不同。
 
 - 证据 · 数量 · 覆盖范围
-- 协议模型 · 47 + 19 + 10 = 76 · 主模型、联合模型、会话模型
+- 协议模型 · 54 + 38 + 10 = 102 · 主模型、联合模型、会话模型
 - CIL 证明 · 11 · 选定方法的指令级性质
-- 变异检查 · 52 · 检查验证流程能否发现预设偏差
-- 原生测试 · 1,598 · 本轮 Release 回归测试通过数
+- 变异检查 · 65 · 模型证明拒绝的预设偏差
+- 原生测试 · 1,605 · 本轮 Release 回归测试通过数
 
 完整的编译器、运行时、NeoVM 和最坏资源成本仍需独立验证。
 
@@ -491,7 +536,7 @@ Rocq 9.0.1 复核的协议模型和编译指令证明处在不同层次，适用
 
 协议模型给出明确假设下的状态转移结论。要把结论应用到运行节点，还需说明编译后的方法符合模型、运行时按预期解释指令，并且节点实际使用的是这份制品。现有指令对照覆盖门限位图、推送长度和策略时钟的三个方法。
 
-首版台账记录了 1,576 项原生测试和 335 项前端测试。2026 年 12 月 13 日复验通过 1,598 项原生、344 项前端和 58 项 SDK 测试。四个验证节点在同一主机上运行，结果仅适用于这套本地配置。治理测试与前文的付款案例使用不同的链。
+新证明覆盖 60 字节脚本恒定、激活条件、算法停用与退回单钥的执行窗口。2026 年 12 月 13 日的验证记录包括 1,605 项原生、345 项前端和 70 项 SDK 单元测试。本轮测试构建的三个方法通过 CIL 对照。同机四节点在高度 4 确认开户，高度 5 确认提案。时锁到期切换由原生快照验证。
 
 **依据**
 
@@ -499,20 +544,20 @@ Rocq 9.0.1 复核的协议模型和编译指令证明处在不同层次，适用
 - protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeSessionKey, rotateCustody, setGuardians, verify, verifyMessage
 - protocol/smartaccount-native.abi.json · events · KeyRegistered, AccountCreated, CustodyRotated, ThresholdProposed, ThresholdApplied, ThresholdCancelled, SessionKeyGranted, SessionKeyRevoked, AllSessionsRevoked, GuardiansUpdated, RecoveryInitiated, RecoveryFinalized, RecoveryCancelled
 
-## Slide 24: 钱包何时可以向用户开放开户
+## Slide 25: 钱包何时可以向用户开放开户
 
 节点能够返回协议参数，只说明钱包可以开始核对网络配置。
 
 - 网络开关 · 先确认 SmartAccountEnabled 和网络标识
 - 激活高度 · H_SA = SmartAccountActivationHeight ?? HF_PostQuantum
-- 制品匹配 · getProtocolInfo、getSchemeInfo 与目标配置一致
+- 父状态 · 验证开户交易前，父区块状态中须已有账户合约
 - 交易确认 · 核对开户事件、当前权限和实际业务结果
 
-公开网络尚未激活。钱包应保留观察和导出功能，并明确说明不可用原因。
+若服务在 H_SA 首次部署，首笔开户通常从下一块开始。
 
 ### 讲解
 
-若网络关闭账户能力，钱包不能仅凭高度开放开户。启用后，以 H_SA 为界，激活前不接受新路径，激活块和之后还要检查当前算法、交易预算和账户状态。交易池面向下一块，历史重放使用原区块的高度和规则。
+H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核对 getProtocolInfo 与 getSchemeInfo。服务关闭时，达到高度也无法开户。实验链在第 3 块部署，第 3 块已允许扩展见证，但父状态中还没有服务，第 4 块才通过同一笔交易的验证。创世已部署的网络单独判断。
 
 面向长期收款的用户，钱包应在第一次生成地址时讲清代理地址的含义和登记成本。后续升级签名算法、增加门限或恢复控制权都沿用这份身份。每次操作完成后，钱包重新核对链上结果，再展示可用的下一步。
 

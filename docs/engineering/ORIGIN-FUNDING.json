@@ -1,0 +1,62 @@
+[
+  {
+    "opening": "bootstrap",
+    "sponsored": false,
+    "bytes": 5450,
+    "network": 15280922,
+    "system": 222530866,
+    "total": 237811788,
+    "openingBalance": 237811788,
+    "empty": "InsufficientFunds",
+    "shortByOne": "InsufficientFunds",
+    "exact": "Succeed",
+    "proxyWireHex": "76796aae2fa2987775ba13dec45c6bea838f605a",
+    "epoch": 1,
+    "scheme": 4
+  },
+  {
+    "opening": "bootstrap",
+    "sponsored": true,
+    "bytes": 5600,
+    "network": 18380564,
+    "system": 222530866,
+    "total": 240911430,
+    "openingBalance": 0,
+    "empty": "InsufficientFunds",
+    "shortByOne": "InsufficientFunds",
+    "exact": "Succeed",
+    "proxyWireHex": "76796aae2fa2987775ba13dec45c6bea838f605a",
+    "epoch": 1,
+    "scheme": 4
+  },
+  {
+    "opening": "neo-sa-origin/v1",
+    "sponsored": false,
+    "bytes": 5703,
+    "network": 15533922,
+    "system": 236247425,
+    "total": 251781347,
+    "openingBalance": 251781347,
+    "empty": "InsufficientFunds",
+    "shortByOne": "InsufficientFunds",
+    "exact": "Succeed",
+    "proxyWireHex": "76796aae2fa2987775ba13dec45c6bea838f605a",
+    "epoch": 2,
+    "scheme": 1
+  },
+  {
+    "opening": "neo-sa-origin/v1",
+    "sponsored": true,
+    "bytes": 5853,
+    "network": 18633564,
+    "system": 236247425,
+    "total": 254880989,
+    "openingBalance": 0,
+    "empty": "InsufficientFunds",
+    "shortByOne": "InsufficientFunds",
+    "exact": "Succeed",
+    "proxyWireHex": "76796aae2fa2987775ba13dec45c6bea838f605a",
+    "epoch": 2,
+    "scheme": 1
+  }
+]

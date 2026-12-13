@@ -243,50 +243,14 @@ namespace Neo.SmartContract
             return true;
         }
 
-        /// <summary>
-        /// Determines whether the specified script is the fixed 39-byte Track A unified witness contract
-        /// (<c>0C 20 || C(32) || 41 || 2D 9C 41 32</c>).
-        /// </summary>
-        public static bool IsUnifiedSignatureContract(ReadOnlySpan<byte> script)
+        // The caller has already recognized the proxy script. Check its service in committed parent state.
+        internal static bool TryReadActiveProxyProof(ProtocolSettings settings, DataCache? snapshot,
+            uint activationHeight, Witness witness, out ReadOnlyMemory<byte> proof)
         {
-            if (script.Length != 39) return false;
-            return script[0] == (byte)OpCode.PUSHDATA1
-                && script[1] == 32
-                && script[34] == (byte)OpCode.SYSCALL
-                && BinaryPrimitives.ReadUInt32LittleEndian(script[35..]) == ApplicationEngine.System_Crypto_CheckSigGeneric;
-        }
-
-        internal static bool IsLongWitnessAllowed(ProtocolSettings settings, DataCache? snapshot,
-            uint activationHeight, Witness witness)
-        {
-            if (witness.VerificationScript.Length > Witness.MaxVerificationScript
-                || witness.InvocationScript.Length > Witness.MaxInvocationScript)
-                return false;
-
-            if (SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out _))
-            {
-                return snapshot is not null
-                    && settings.IsSmartAccountEnabled(activationHeight)
-                    && NativeContract.ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash) is not null
-                    && SmartAccountProtocol.TryReadSingleDataPush(witness.InvocationScript, Witness.MaxInvocationScript, out _);
-            }
-
-            if (IsUnifiedSignatureContract(witness.VerificationScript.Span))
-            {
-                if (!settings.IsPostQuantumWitnessEnabled(activationHeight))
-                    return false;
-                if (!SmartAccountProtocol.TryReadNativeUnifiedInvocation(witness.InvocationScript, Witness.MaxInvocationScript,
-                        out byte schemeId, out var pk, out var sig))
-                    return false;
-                if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
-                    || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen)
-                    return false;
-                if (CryptoLib.GetSchemeStatus(settings, activationHeight, schemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
-                    return false;
-                return pk.Length == pkLen && sig.Length == sigLen;
-            }
-
-            return false;
+            proof = default;
+            return snapshot is not null && settings.IsSmartAccountEnabled(activationHeight)
+                && NativeContract.ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash) is not null
+                && SmartAccountProtocol.TryReadSingleDataPush(witness.InvocationScript, Witness.MaxInvocationScript, out proof);
         }
 
         internal static long EstimateProxyWitnessMinimumFee(DataCache? snapshot, ProtocolSettings settings,
@@ -316,9 +280,8 @@ namespace Neo.SmartContract
                     try { control = SmartAccountRecordCodec.DecodeControl(item.Value); }
                     catch (FormatException) { return -1; }
                     if (control.Mode != SmartAccountProtocol.ModeSingleKey) return -1;
-                    if (CryptoLib.GetSchemeStatus(settings, activationHeight, control.CustodySchemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring))
-                        return -1;
                     if (!CryptoLib.TryGetScheme(control.CustodySchemeId, out CryptoLib.SignatureSchemeInfo info)
+                        || CryptoLib.GetVisibleSchemeStatus(settings, activationHeight, info) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
                         || info.SignatureSize is not { } sigLen || info.VerificationCpuUnits is not { } cpu)
                         return -1;
                     if (proof.Length != 1 + sigLen) return -1;
@@ -330,11 +293,8 @@ namespace Neo.SmartContract
                         || scriptAccount != accountId
                         || SmartAccount.AccountExists(snapshot, accountId))
                         return -1;
-                    if (!SmartAccountProtocol.TryParseBootstrapProof(proof, out byte schemeId, out _, out _))
-                        return -1;
-                    if (CryptoLib.GetSchemeStatus(settings, activationHeight, schemeId) != SignatureSchemeStatus.Active)
-                        return -1;
-                    if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
+                    if (!SmartAccountProtocol.TryParseBootstrapProof(proof, out var info, out _, out _)
+                        || CryptoLib.GetVisibleSchemeStatus(settings, activationHeight, info) != SignatureSchemeStatus.Active
                         || info.VerificationCpuUnits is not { } cpu)
                         return -1;
                     return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, cpu);
@@ -358,7 +318,7 @@ namespace Neo.SmartContract
                     try
                     {
                         if (!SmartAccountProtocol.TryParseThresholdProof(snapshot, proofBlob, roster.ThresholdM, roster.Members,
-                                sid => CryptoLib.GetSchemeStatus(settings, activationHeight, sid), default, out long sum))
+                                settings, activationHeight, default, out long sum))
                             return -1;
                         return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, sum);
                     }
@@ -381,7 +341,7 @@ namespace Neo.SmartContract
                     }
                     catch (FormatException) { return -1; }
                     if (!SmartAccountProtocol.TryParseSessionProof(snapshot, proofBlob,
-                            sid => CryptoLib.GetSchemeStatus(settings, activationHeight, sid), out _, out var entry))
+                            settings, activationHeight, out _, out var entry))
                         return -1;
                     return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, entry.CpuUnits);
                 }
@@ -392,8 +352,7 @@ namespace Neo.SmartContract
                         || SmartAccount.AccountExists(snapshot, accountId))
                         return -1;
                     if (!SmartAccountProtocol.TryParseBootstrapThresholdProof(
-                            proofBlob,
-                            sid => CryptoLib.GetSchemeStatus(settings, activationHeight, sid),
+                            proofBlob, settings, activationHeight,
                             out byte m,
                             out byte[][] sortedKeyHashes,
                             out SmartAccountProtocol.BootstrapThresholdMember[] members,
@@ -482,11 +441,10 @@ namespace Neo.SmartContract
             if (verifiable is Transaction vTx && snapshot is not null)
             {
                 uint pHeight = NativeContract.Ledger.CurrentIndex(snapshot);
-                uint aHeight = Native.ContractManagement.NextBlockIndex(snapshot);
+                uint aHeight = Native.ContractManagement.NextBlockIndex(pHeight);
                 long execFactor = NativeContract.Policy.GetExecFeeFactor(settings, snapshot, pHeight);
                 if (!TrySumDeterministicWitnessMinimumFees(vTx, settings, snapshot, pHeight, aHeight, execFactor, hashes,
-                        out bool invalidTemplate, out long totalMinFee)
-                    || invalidTemplate
+                        out long totalMinFee)
                     || totalMinFee > datoshi)
                 {
                     return false;
@@ -501,40 +459,13 @@ namespace Neo.SmartContract
             return true;
         }
 
-        internal static bool TryvalidateUnifiedWitnessHeader(
-            ProtocolSettings settings, DataCache? snapshot, uint parentHeight, uint activationHeight,
-            UInt160 hash, Witness witness, out long minFee)
-        {
-            minFee = -1;
-            if (snapshot is null || !settings.IsPostQuantumWitnessEnabled(activationHeight))
-                return false;
-            if (NativeContract.IsNative(hash) || hash != witness.ScriptHash)
-                return false;
-            if (!SmartAccountProtocol.TryReadNativeUnifiedInvocation(witness.InvocationScript, Witness.MaxInvocationScript,
-                    out byte schemeId, out var pk, out var sig))
-                return false;
-            if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info)
-                || info.PublicKeySize is not { } pkLen || info.SignatureSize is not { } sigLen
-                || info.VerificationCpuUnits is not { } cpu)
-                return false;
-            if (CryptoLib.GetSchemeStatus(settings, activationHeight, schemeId) is not (SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring)
-                || pk.Length != pkLen || sig.Length != sigLen)
-                return false;
-            Span<byte> pkDigest = stackalloc byte[32];
-            CryptoLib.ComputeKeyHash(info.Id, pk.Span, pkDigest);
-            if (!pkDigest.SequenceEqual(witness.VerificationScript.Span.Slice(2, 32)))
-                return false;
-            minFee = SmartAccountProtocol.ComputeUnifiedWitnessFee(settings, snapshot, parentHeight, pkLen, sigLen, cpu, schemeId);
-            return minFee >= 0;
-        }
-
         internal static bool TrySumDeterministicWitnessMinimumFees(
             Transaction tx, ProtocolSettings settings, DataCache? snapshot, uint parentHeight, uint activationHeight,
-            long execFeeFactor, UInt160[] hashes, out bool hasInvalidTemplateWitness, out long totalMinFee)
+            long execFeeFactor, UInt160[] hashes, out long totalMinFee)
         {
-            hasInvalidTemplateWitness = false;
             totalMinFee = 0;
             if (tx.Witnesses is null || tx.Witnesses.Length != hashes.Length) return false;
+            long sum = 0;
             for (int i = 0; i < hashes.Length; i++)
             {
                 Witness w = tx.Witnesses[i];
@@ -544,55 +475,30 @@ namespace Neo.SmartContract
                 {
                     if (!Transaction.IsSingleSignatureInvocationScript(w.InvocationScript, out _)
                         || NativeContract.IsNative(hashes[i]) || hashes[i] != w.ScriptHash)
-                    {
-                        hasInvalidTemplateWitness = true;
-                        return true;
-                    }
+                        return false;
                     minFee = execFeeFactor * SignatureContractCost();
                 }
                 else if (IsMultiSigContract(vSpan, out int m, out int n))
                 {
                     if (!Transaction.IsMultiSignatureInvocationScript(m, w.InvocationScript, out _)
                         || NativeContract.IsNative(hashes[i]) || hashes[i] != w.ScriptHash)
-                    {
-                        hasInvalidTemplateWitness = true;
-                        return true;
-                    }
+                        return false;
                     minFee = execFeeFactor * MultiSignatureContractCost(m, n);
-                }
-                else if (IsUnifiedSignatureContract(vSpan))
-                {
-                    if (!TryvalidateUnifiedWitnessHeader(settings, snapshot, parentHeight, activationHeight, hashes[i], w, out minFee))
-                    {
-                        hasInvalidTemplateWitness = true;
-                        return true;
-                    }
                 }
                 else if (SmartAccountProtocol.IsProxyVerificationScript(vSpan, out UInt160 accountId))
                 {
                     if (snapshot is null
                         || NativeContract.IsNative(hashes[i])
                         || hashes[i] != w.ScriptHash
-                        || !settings.IsSmartAccountEnabled(activationHeight)
-                        || NativeContract.ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash) is null
-                        || !SmartAccountProtocol.TryReadSingleDataPush(w.InvocationScript, Witness.MaxInvocationScript, out var proofBlob))
-                    {
-                        hasInvalidTemplateWitness = true;
-                        return true;
-                    }
+                        || !TryReadActiveProxyProof(settings, snapshot, activationHeight, w, out var proofBlob))
+                        return false;
                     minFee = EstimateProxyWitnessMinimumFee(snapshot, settings, parentHeight, activationHeight, tx, accountId, proofBlob);
-                    if (minFee < 0)
-                    {
-                        hasInvalidTemplateWitness = true;
-                        return true;
-                    }
+                    if (minFee < 0) return false;
                 }
 
-                if (minFee > long.MaxValue - totalMinFee)
-                    totalMinFee = long.MaxValue;
-                else
-                    totalMinFee += minFee;
+                sum = minFee > long.MaxValue - sum ? long.MaxValue : sum + minFee;
             }
+            totalMinFee = sum;
             return true;
         }
 
@@ -610,37 +516,21 @@ namespace Neo.SmartContract
 
         internal static bool VerifyWitness(this IVerifiable verifiable, ProtocolSettings settings, DataCache? snapshot, UInt160 hash, Witness witness, long datoshi, out long fee)
         {
-            return VerifyOrdinaryWitness(verifiable, settings, snapshot, hash, witness, datoshi, out fee);
-        }
-
-        private static bool VerifyOrdinaryWitness(IVerifiable verifiable, ProtocolSettings settings, DataCache? snapshot, UInt160 hash, Witness witness, long datoshi, out long fee)
-        {
             fee = 0;
             if (datoshi < 0 || witness.VerificationScript.Length > Witness.MaxVerificationScript || witness.InvocationScript.Length > Witness.MaxInvocationScript) return false;
             if (witness.VerificationScript.Length > 0 && (NativeContract.IsNative(hash) || hash != witness.ScriptHash))
                 return false;
             uint parentHeight = snapshot is null ? 0 : NativeContract.Ledger.CurrentIndex(snapshot);
-            uint activationHeight = snapshot is null ? 0 : Native.ContractManagement.NextBlockIndex(snapshot);
-            if (witness.InvocationScript.Length > Witness.LegacyMaxInvocationScript
-                && (verifiable is not Transaction || !IsLongWitnessAllowed(settings, snapshot, activationHeight, witness)))
-                return false;
-            if (verifiable is Transaction && IsUnifiedSignatureContract(witness.VerificationScript.Span))
-            {
-                if (!TryvalidateUnifiedWitnessHeader(settings, snapshot, parentHeight, activationHeight, hash, witness, out long minFee)
-                    || datoshi < minFee)
-                    return false;
-            }
+            uint activationHeight = snapshot is null ? 0 : Native.ContractManagement.NextBlockIndex(parentHeight);
             if (verifiable is Transaction tx && SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out UInt160 accountId))
             {
-                if (snapshot is null
-                    || !settings.IsSmartAccountEnabled(activationHeight)
-                    || NativeContract.ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash) is null)
-                    return false;
-                if (!SmartAccountProtocol.TryReadSingleDataPush(witness.InvocationScript, Witness.MaxInvocationScript, out var proofBlob))
+                if (!TryReadActiveProxyProof(settings, snapshot, activationHeight, witness, out var proofBlob))
                     return false;
                 long minFee = EstimateProxyWitnessMinimumFee(snapshot, settings, parentHeight, activationHeight, tx, accountId, proofBlob);
                 if (minFee < 0 || datoshi < minFee) return false;
             }
+            else if (witness.InvocationScript.Length > Witness.LegacyMaxInvocationScript)
+                return false;
             Script invocationScript;
             try
             {

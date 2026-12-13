@@ -9,6 +9,19 @@ from scripts import build_materials as bm
 
 
 class PublicationArchives(unittest.TestCase):
+    def test_fee_appendix_matches_invocations_and_fee_columns(self):
+        truth = bm.pq_materials.load(bm.PROTO)
+        for lang, labels in [("zh-CN", ["编号", "开户调用 B", "后续单签调用 B"]),
+                             ("en-US", ["ID", "Opening invocation B", "Later invocation B"])]:
+            appendix = bm.build_whitepaper_sections(truth, lang)[-1]["body"]
+            table = bm.exhibit([[*labels, "F 300,000", "F 300,001"], *truth["tc4"]], True)
+            self.assertTrue(table in appendix, lang)
+
+    def test_tables_reject_inconsistent_row_widths(self):
+        for rows in ([], [[]], [["ID", "Fee"], ["04"]], [["ID"], ["04", "Fee"]]):
+            with self.assertRaisesRegex(ValueError, "column"):
+                bm.exhibit(rows, True)
+
     def test_account_appendix_keeps_each_digest_and_owner_whole(self):
         truth = bm.load_truth()
         for _, _, pdf, lang in bm.outputs(truth):
@@ -21,8 +34,8 @@ class PublicationArchives(unittest.TestCase):
                 self.assertIn(row['owner'], lines, lang)
 
     def test_account_examples_in_both_opening_exhibits(self):
-        for lang, terms in (("zh-CN", ["传统账户", "原生后量子账户"]),
-                            ("en-US", ["Traditional account", "Native PQ account"])):
+        for lang, terms in (("zh-CN", ["传统", "单签"]),
+                            ("en-US", ["Traditional", "single"])):
             for family in ({}, {"protocol": "pq"}):
                 for deck, script, paper, language in bm.outputs(family):
                     if language != lang:
@@ -31,7 +44,7 @@ class PublicationArchives(unittest.TestCase):
                     with bm.pymupdf.open(paper) as pdf:
                         for section in (str(list(bm.slide_content(exhibit))), script.read_text(encoding="utf-8"),
                                         "".join(p.get_text() for p in list(pdf)[:5])):
-                            for term in (*terms, "SmartAccount", "40 B", "39 B", "60 B"):
+                            for term in (*terms, "SmartAccount", "40 B", "60 B"):
                                 self.assertIn(bm.compact(term), bm.compact(section), deck.name)
 
     def test_pack_and_verify_separate_bilingual_downloads(self):
@@ -118,8 +131,8 @@ class PublishedEvidence(unittest.TestCase):
             join = [(0, 1), (2, 3), (1, 4), (3, 4)]
             choice = [(0, 1), (0, 3), (1, 2), (3, 4)]
             for name, diagrams in (
-                ("SmartAccount", {4: [(1, 2), (2, 3)], 5: join, 7: choice, 11: chain, 18: chain, 19: chain}),
-                ("Post-Quantum", {3: join, 9: [(0, 3), (1, 3), (2, 3)], 12: chain, 14: chain, 18: chain, 20: choice}),
+                ("SmartAccount", {5: [(1, 2), (2, 3)], 6: join, 8: choice, 12: chain, 19: chain, 20: chain}),
+                ("Post-Quantum", {4: join, 10: [(0, 3), (1, 3), (2, 3)], 13: chain, 15: chain, 19: chain, 21: choice}),
             ):
                 with self.subTest(lang=lang, protocol=name):
                     with ZipFile(bm.DOCS / f"Neo-{name}-Protocol-Design-{lang}.pptx") as deck:
@@ -149,7 +162,7 @@ class PublishedEvidence(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"PASS: {task}", result.stdout)
         for lang in ("zh-CN", "en-US"):
-            for name, size in (("SmartAccount", 24), ("Post-Quantum", 21)):
+            for name, size in (("SmartAccount", 25), ("Post-Quantum", 22)):
                 stem = bm.DOCS / f"Neo-{name}-Protocol-Design-{lang}"
                 deck = bm.Presentation(stem.with_suffix(".pptx"))
                 self.assertEqual(len(deck.slides), size)
@@ -159,10 +172,10 @@ class PublishedEvidence(unittest.TestCase):
                     self.assertEqual(len(pdf[1].get_links()), 12)
                 visible = str([list(bm.slide_content(s)) for s in deck.slides])
                 if name == "Post-Quantum":
-                    self.assertIn("Dnative · 32 B", paper)
+                    self.assertIn("DsaTx · 32 B", paper)
                     self.assertEqual(next(s for s in deck.slides[0].shapes if hasattr(s, "image")).image.blob,
                                      (bm.ROOT / "scripts/templates/pq-lattice.jpg").read_bytes())
-                    for shape in deck.slides[7].shapes:
+                    for shape in deck.slides[8].shapes:
                         if shape.has_text_frame and len(shape.text) == 64:
                             self.assertGreaterEqual(shape.width, 800 * 9525, shape.text)
                 script = stem.with_suffix(".script.md").read_text(encoding="utf-8")
@@ -172,9 +185,9 @@ class PublishedEvidence(unittest.TestCase):
                         for key in ("rotateCustody", "grantSessionKey", "initiateRecovery"):
                             self.assertIn(key, text)
                     else:
-                        for key in ("CheckSigGeneric", "Dnative", "PostQuantumWitnessHeight", "ML-DSA-65"):
+                        for key in ("SmartAccount.verify", "DsaTx", "HF_PostQuantum", "ML-DSA-65"):
                             self.assertIn(key, text)
-                        for key in ("DsaAdmin", "rotateCustody", "Coq", "bootstrapAccount", "DsaTx"):
+                        for key in ("CheckSigGeneric", "PostQuantumWitnessHeight", "Dnative"):
                             self.assertNotIn(key, text)
 
     def test_template_binding(self):
@@ -211,7 +224,8 @@ class PublishedEvidence(unittest.TestCase):
         self.assertIn("Mode 1 = `0x02`/`0x04`", spec)
         for suffix in (".md", ".zh-CN.md"):
             operations = (bm.DOCS / ("OPERATIONS" + suffix)).read_text(encoding="utf-8")
-            self.assertIn("PostQuantumWitnessHeight >= HF_PostQuantum", operations)
+            self.assertIn("H_SA = SmartAccountActivationHeight ?? HF_PostQuantum", operations)
+            self.assertNotIn("PostQuantumWitnessHeight", operations)
             self.assertIn("SmartAccountActivationHeight", operations)
             pq = (bm.DOCS / ("SA-POST-QUANTUM" + suffix)).read_text(encoding="utf-8")
             self.assertIn("05", pq)
@@ -236,22 +250,22 @@ class PublishedEvidence(unittest.TestCase):
         from copy import deepcopy
         for truth, key, lengths in (
             (bm.load_truth(), "smartAccountProxyScriptHex", [2, 20, 3, 8, 22, 5]),
-            (bm.pq_materials.load(bm.PROTO), "nativeUnifiedVerifScriptHex", [2, 32, 1, 4]),
+                (bm.pq_materials.load(bm.PROTO), "smartAccountProxyScriptHex", [2, 20, 3, 8, 22, 5]),
         ):
             for deck, script, paper, lang in bm.outputs(truth):
-                layout = bm.build_slides_data(truth, lang)[5]
+                layout = bm.build_slides_data(truth, lang)[6]
                 self.assertEqual(layout["kind"], "wire")
                 literal = truth["vectors"]["fixtures"][key]
                 self.assertEqual(layout["widths"], lengths)
                 self.assertEqual(layout["wire"], literal)
-                band, = [s.table for s in bm.Presentation(deck).slides[5].shapes if s.has_table]
+                band, = [s.table for s in bm.Presentation(deck).slides[6].shapes if s.has_table]
                 self.assertEqual(len(band.columns), len(lengths))
                 unit = sum(col.width for col in band.columns) / sum(lengths)
                 for i, size in enumerate(lengths):
                     self.assertAlmostEqual(band.columns[i].width / unit, size, places=3)
                     self.assertEqual(band.cell(0, i).text, chr(65 + i))
                 with bm.pymupdf.open(paper) as pdf:
-                    self.assertIn(literal, bm.compact(pdf[6].get_text()))
+                    self.assertIn(literal, bm.compact(pdf[7].get_text()))
                 self.assertIn(literal, script.read_text("utf8"))
             for offset in (0, 2, sum(lengths) - 1, None):
                 bad = deepcopy(truth)
@@ -264,10 +278,45 @@ class PublishedEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "VerificationScript"):
                     bm.build_slides_data(bad, "en-US")
 
+    def test_registered_authority_map_is_editable_and_matches_both_papers(self):
+        from xml.etree import ElementTree as ET
+        expected = "AB BC CD DE DF DG EH FH GH HI HJ HK DL".split()
+        self.assertCountEqual(bm.AUTHORITY_EDGES, expected)
+        labels = {}
+        for truth in (bm.load_truth(), bm.pq_materials.load(bm.PROTO)):
+            for deck, script, paper, lang in bm.outputs(truth):
+                slide = bm.build_slides_data(truth, lang)[2]
+                names = [row[0] for row in slide["rows"]]
+                self.assertEqual(len(set(names)), 12)
+                self.assertEqual(names, labels.setdefault(lang, names))
+                with ZipFile(deck) as z:
+                    tree = ET.fromstring(z.read("ppt/slides/slide3.xml"))
+                nodes = {s.find(".//{*}cNvPr").get("id"): "".join(s.itertext())
+                         for s in tree.findall(".//{*}sp")}
+                codes = {key: chr(65 + names.index(text)) for key, text in nodes.items() if text in names}
+                self.assertEqual(len(codes), 12)
+                links = []
+                for edge in tree.findall(".//{*}cxnSp"):
+                    links.append("".join(codes[edge.find(".//{*}" + end).get("id")] for end in ("stCxn", "endCxn")))
+                    self.assertEqual(edge.find(".//{*}tailEnd").get("type"), "triangle")
+                self.assertCountEqual(links, expected)
+                html = bm.diagram_html(slide)
+                for edge in expected:
+                    self.assertEqual(html.count(f'data-edge="{edge}"'), 1)
+                with bm.pymupdf.open(paper) as pdf:
+                    self.assertEqual(len(pdf), 24 if truth.get("protocol") == "pq" else 32)
+                    visible = bm.compact(pdf[3].get_text())
+                for name in names:
+                    self.assertIn(bm.compact(name), visible)
+                    self.assertIn(name, script.read_text("utf8"))
+        self.assertEqual(labels["zh-CN"], ["统一账户地址", "60 B VerificationScript", "SmartAccount.verify",
+            "链上账户授权记录", "单钥授权", "多人门限", "会话委托", "统一密码算法注册表",
+            "ECDSA", "ML-DSA-65", "未来签名算法", "原址换钥与社会恢复"])
+
     def test_diagram_sources_and_printed_nodes(self):
         for truth, layouts in (
-            (bm.load_truth(), {4: "timeline", 5: "join", 7: "choice", 18: "handoff"}),
-            (bm.pq_materials.load(bm.PROTO), {3: "join", 9: "parts", 18: "handoff", 20: "choice"}),
+            (bm.load_truth(), {3: "authority", 5: "timeline", 6: "join", 8: "choice", 19: "handoff"}),
+            (bm.pq_materials.load(bm.PROTO), {3: "authority", 4: "join", 10: "parts", 19: "handoff", 21: "choice"}),
         ):
             for deck, script, paper, lang in bm.outputs(truth):
                 slides = bm.build_slides_data(truth, lang)
@@ -288,7 +337,7 @@ class PublishedEvidence(unittest.TestCase):
     def test_technical_edition(self):
         for lang in ("zh-CN", "en-US"):
             for name, terms in (("SmartAccount", ["0x0005", "20.385", "403,300", "3,313", "DsaGuardian"]),
-                                ("Post-Quantum", ["5,311", "4e454f33", "7,864,564", "SHAKE256", "Argon2id"])):
+                                ("Post-Quantum", ["5,330", "4e454f33", "9,830,955", "SHAKE256", "Argon2id"])):
                 with self.subTest(lang=lang, protocol=name):
                     slides = bm.Presentation(bm.DOCS / f"Neo-{name}-Protocol-Design-{lang}.pptx").slides
                     visible = bm.compact(str([list(bm.slide_content(s)) for s in slides]))
@@ -315,11 +364,11 @@ class PublishedEvidence(unittest.TestCase):
                 shutil.copyfile(bm.PROTO / "neps" / name, root / "neps" / name)
             for path, error in [
                 (("profileDigest",), "fingerprint"),
-                (("signingDomains", "Dnative", "digestHex"), "Dnative"),
-                (("fixtures", "nativeUnifiedVerifScriptHex"), "verification script"),
+                (("signingDomains", "DsaTx", "digestHex"), "DsaTx"),
+                (("fixtures", "smartAccountProxyScriptHex"), "verification script"),
                 (("schemeMetrics", 0, "signatureBytes"), "Descriptor mismatch"),
-                (("schemeMetrics", 0, "nativeUnifiedInvocationBytes"), "Invocation size"),
-                (("schemeMetrics", 0, "nativeUnifiedGasAtF300k"), "TC-4"),
+                (("schemeMetrics", 0, "smartAccountOpeningInvocationBytes"), "Invocation size"),
+                (("schemeMetrics", 0, "smartAccountSingleGasAtF300k"), "TC-4"),
             ]:
                 with self.subTest(field=path):
                     vectors = json.loads((bm.PROTO / "vectors.json").read_text("utf8"))
@@ -337,28 +386,28 @@ class PublishedEvidence(unittest.TestCase):
                 with self.subTest(protocol=truth.get("protocol"), lang=lang):
                     slides = bm.build_slides_data(truth, lang)
                     narrative = " ".join(" ".join(slide["cues"]) for slide in slides)
-                    for value in ("5,311", "5,330", "3,377", "1,934", "1,953"):
+                    for value in ("5,330", "3,377", "1,953"):
                         self.assertIn(value, narrative)
-                    metric = next(s for s in slides if "1,934" in s["caption"])
+                    metric = next(s for s in slides if "1,953" in s["caption"])
                     for field in ("caption", "cues"):
                         altered = metric.copy()
                         if field == "caption":
-                            altered[field] = metric[field].replace("1,934", "1,953")
+                            altered[field] = metric[field].replace("1,953", "1,934")
                         else:
-                            altered[field] = [s.replace("1,934", "1,953") for s in metric[field]]
-                        with self.assertRaisesRegex(ValueError, "paymentDifference"):
+                            altered[field] = [s.replace("1,953", "1,934") for s in metric[field]]
+                        with self.assertRaisesRegex(ValueError, "saving"):
                             bm.check_examples(truth, [altered if s is metric else s for s in slides])
                     if truth.get("protocol") != "pq":
-                        self.assertEqual([r[0] for r in slides[15]["rows"][1:]],
+                        self.assertEqual([r[0] for r in slides[16]["rows"][1:]],
                                          ["rotateCustody", "applyThreshold", "finalizeRecovery",
                                           "cancelThreshold", "cancelRecovery"])
                         events = ["ThresholdCancelled", "RecoveryCancelled", "CustodyRotated"]
-                        offsets = [slides[10]["note"].index(name) for name in events]
+                        offsets = [slides[11]["note"].index(name) for name in events]
                         self.assertEqual(offsets, sorted(offsets))
-                        self.assertIn("1,598", str(slides[22]["rows"]))
+                        self.assertIn(f"{truth['tests']['native']:,}", str(slides[23]["rows"]))
 
     def test_technical_examples_follow_inputs(self):
-        for family, field in [("pq", "nativeUnifiedInvocationBytes"),
+        for family, field in [("pq", "smartAccountOpeningInvocationBytes"),
                               ("smartaccount", "smartAccountSingleInvocationBytes")]:
             with self.subTest(family=family):
                 truth = bm.pq_materials.load(bm.PROTO) if family == "pq" else bm.load_truth()
@@ -373,8 +422,8 @@ class PublishedEvidence(unittest.TestCase):
 
     def test_baseline(self):
         truth = bm.load_truth()
-        self.assertEqual(truth["proof_counts"], (47, 19, 10, 11))
-        self.assertEqual(truth["tests"], dict(native=1576, sdk=44, package=5, rpc=10, frontend=335))
+        self.assertEqual(truth["proof_counts"], (54, 38, 10, 11))
+        self.assertEqual(truth["tests"], dict(native=1605, sdk=70, package=5, rpc=11, frontend=345))
         self.assertEqual(bm.check_materials(truth), [])
 
     def test_protocol_distinctions(self):
@@ -390,20 +439,25 @@ class PublishedEvidence(unittest.TestCase):
                 self.assertIn(bm.html.escape(item["scope"]), paper)
                 self.assertFalse(item["scope"].endswith("..."))
             pq = bm.build_slides_data(bm.pq_materials.load(bm.PROTO), lang)
+            self.assertIn("M=0, N=1", str(slides))
+            self.assertIn("custodyKeyHash", str(slides))
+            self.assertIn(truth["vectors"]["signingDomains"]["DsaAdminReturnToSingle"]["ridHex"], paper)
+            for marker in ("introduced", "retired", "H + 1"):
+                self.assertIn(marker, str(pq))
             for deck in (slides, pq):
                 notes = " ".join(s.get("note", "") for s in deck)
                 self.assertIn("紧急冻结" if lang == "zh-CN" else "emergency freeze", notes)
-            for token in ("66,576", "66,680"):
+            for token in ("66,576", "66,679"):
                 self.assertIn(token, " ".join(s["note"] for s in pq))
-            for token in ("76", "11", "52", "CIL"):
-                self.assertIn(token, str(slides[22]))
+            for token in ("54 + 38 + 10 = 102", "11", "65", "CIL"):
+                self.assertIn(token, str(slides[23]))
             self.assertNotIn("HF_PostQuantum</code> (<code>H_SA", paper)
             self.assertIn("SmartAccountActivationHeight", paper)
             self.assertIn("DsaMsg", paper)
             self.assertIn("开户子密钥" if lang == "zh-CN" else "origin child", paper)
             self.assertIn("0x02 || M || N", paper)
             self.assertIn("neo-sa-origin/v1", str(slides))
-            for token in ("Rocq 9.0.1", "0x04", "U16(0)", "25 B", "CIL", "1,576", "335", "201,600", "neo-sa-origin/v1"):
+            for token in ("Coq 8.18.0", "0x04", "U16(0)", "25 B", "CIL", "1,605", "345", "201,600", "neo-sa-origin/v1"):
                 self.assertIn(token, paper)
 
     def test_editorial_drift_is_rejected(self):
@@ -413,13 +467,13 @@ class PublishedEvidence(unittest.TestCase):
             script = Path(tmp) / bm.SCRIPT_EN.name
             pdf = Path(tmp) / bm.WP_EN.name
             slides = bm.Presentation(str(bm.DECK_EN))
-            node = next(shape for shape in slides.slides[6].shapes if shape.name == "Flow step 0")
+            node = next(shape for shape in slides.slides[7].shapes if shape.name == "Flow step 0")
             node.text = "Stale registration status"
             slides.save(deck)
             script.write_bytes(bm.SCRIPT_EN.read_bytes() + b"\nUnreviewed text\n")
             with bm.pymupdf.open(bm.WP_EN) as doc:
-                page = next(p for p in doc if p.search_for("1,576"))
-                page.add_redact_annot(page.search_for("1,576")[0])
+                page = next(p for p in doc if p.search_for("1,605"))
+                page.add_redact_annot(page.search_for("1,605")[0])
                 page.apply_redactions()
                 doc.save(pdf)
             with patch.multiple(bm, DECK_EN=deck, SCRIPT_EN=script, WP_EN=pdf):
@@ -429,7 +483,7 @@ class PublishedEvidence(unittest.TestCase):
 
     def test_missing_or_ambiguous_results_fail(self):
         doc = (bm.DOCS / "engineering/VERIFICATION-AND-GATES.md").read_text(encoding="utf-8")
-        for bad in ("", doc + doc, doc.replace("1,576/1,576", "1,574/1,576")):
+        for bad in ("", doc + doc, doc.replace("1,605/1,605", "1,598/1,605")):
             with self.assertRaisesRegex(ValueError, "native"):
                 bm.test_counts(bad)
 

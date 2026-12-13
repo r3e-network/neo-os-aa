@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { A, H, I, accountId, createNativeFixture, memberClassicKeyHash } from './fixtures/nativeRpcFixture.js';
+import { A, H, I, accountId, createNativeFixture, custodyKeyHash, memberClassicKeyHash } from './fixtures/nativeRpcFixture.js';
 import { openNativeWorkspace } from './fixtures/nativeBrowser.js';
 
 test('editing a session hash releases the form and preserves a newer localized error', { timeout: 90_000 }, async (t) => {
@@ -40,6 +40,9 @@ test('editing a session hash releases the form and preserves a newer localized e
     const summary = await page.getByTestId('native-account-summary').innerText();
     assert.match(summary, /每次签名和管理操作至少需要 1 把后量子密钥/);
     assert.match(summary, /关闭门限，恢复单钥托管/);
+    const target = await page.getByTestId('threshold-exit-target').innerText();
+    assert.match(target, /生效后的托管密钥/);
+    assert.ok(target.includes(custodyKeyHash));
     assert.doesNotMatch(summary, /Every valid|Disable M-of-N/);
   } finally {
     release.resolve();

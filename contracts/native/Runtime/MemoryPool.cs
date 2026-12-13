@@ -86,7 +86,6 @@ namespace Neo.Ledger
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool IsPqOrProxyWitness(Witness witness) =>
             witness.InvocationScript.Length > Witness.LegacyMaxInvocationScript
-            || SmartContract.Helper.IsUnifiedSignatureContract(witness.VerificationScript.Span)
             || SmartAccountProtocol.IsProxyVerificationScript(witness.VerificationScript.Span, out _);
 
         private bool ExceedsPqSignerQuota(Transaction tx, IEnumerable<PoolItem> replaced)

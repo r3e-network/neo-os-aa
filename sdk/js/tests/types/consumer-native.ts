@@ -31,8 +31,6 @@ import sdkNative, {
   expectedSignatures,
   normalizeLowSEcdsa,
   pushInt,
-  nativeUnifiedInvocation,
-  parseNativeUnifiedInvocation,
   bootstrapPrefixScript,
   contractCallScript,
   keyFromRegistration,
@@ -66,7 +64,6 @@ import sdkNative, {
   decodeHardwareFrames,
   buildClearSigningPacket,
   verifyHardwareFirmwareManifest,
-  verifyNativeOffchainMessage,
   entropyToMnemonic,
   assessMnemonicEntropy,
   validateKeystoreHeader,
@@ -197,7 +194,7 @@ const hwCap: ValidatedHardwareCapability = validateHardwareSignerCapability({
   firmwarePqVerified: true,
 });
 const clearPkt: ClearSigningPacket = buildClearSigningPacket({
-  domain: 'Dnative',
+  domain: 'DsaTx', accountId: new Uint8Array(20), epoch: 0n, rosterGen: 0n,
   schemeId: 4,
   networkMagic: 860833102,
   rawTxHash: dummy32,
@@ -238,7 +235,7 @@ const checkOpening = (chain: DiscoveredChain, hash: Uint8Array, tagged: Uint8Arr
   chain.confirmSingleKeyOpening(hash, tagged);
 void checkOpening;
 const readSnapshot = async (rpc: Parameters<typeof discoverAccount>[0], trust: Parameters<typeof discoverAccount>[1]) => {
-  const chain = await discoverAccount(rpc, trust, { batchSigningReads: true });
+  const chain = await discoverAccount(rpc, trust, { batchSigningReads: true, batchAccountReads: true });
   const snapshot = await chain.getSigningSnapshot?.(dummy20);
   const height: number | undefined = snapshot?.height;
   const pk: Uint8Array | undefined = snapshot?.key?.publicKey;
@@ -334,11 +331,8 @@ void [
   assertHardwareSigningPreflight,
   decodeHardwareFrames,
   verifyHardwareFirmwareManifest,
-  verifyNativeOffchainMessage,
   validateKeystoreHeader,
   decryptPqKeystore,
-  nativeUnifiedInvocation,
-  parseNativeUnifiedInvocation,
   bootstrapPrefixScript,
   parseSingleProof,
   parseBootstrapProof,
