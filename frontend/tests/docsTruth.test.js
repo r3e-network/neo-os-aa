@@ -376,10 +376,16 @@ const GITLEAKS_CONFIG = '.gitleaks.toml';
 // vectors, public key hashes, storage indexes, published addresses and encoder examples.
 const REVIEWED_GITLEAKS_IGNORE = {
   path: '.gitleaksignore',
-  sha256: '4f8cfb1ebd98ac43fdbf511954d64e78a9b8649069ef657f512c592cacaf7dec',
-  findings: 365,
+  sha256: 'ea24d2e4ea05ccafb73b4864cdc1e58c05595e1319eaa73302d5a372e2ea1203',
+  findings: 379,
   historicalPath: 'docs/reports/aa-artifact-reproducibility-20261025.json',
   byCommitAndPath: {
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:docs/engineering/NEO-EXPRESS-PQ-ROTATION.json': 8,
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:formal/research/joint-review.test.mjs': 1,
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:protocol/neps/nep-pq-key-derivation.md': 1,
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:protocol/neps/nep-pq-keystore.md': 2,
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:protocol/neps/nep-pq-wallet.md': 1,
+    'a3c3c8cb548b013b3ec68027cf38f26b4f5aa168:protocol/vectors.json': 1,
     '40f5a8d45537c4330178ec69efa633cb62abbe43:docs/engineering/NEO-EXPRESS-LEASE-EPOCHS.json': 1,
     '40f5a8d45537c4330178ec69efa633cb62abbe43:docs/engineering/NEO-EXPRESS-PQ-ROTATION.json': 8,
     '40f5a8d45537c4330178ec69efa633cb62abbe43:frontend/src/shared/nativeSmartAccount.mjs': 1,

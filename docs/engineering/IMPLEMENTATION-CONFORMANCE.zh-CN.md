@@ -111,7 +111,7 @@
 - 单独应用[开户引用实验补丁](../../contracts/native/research/GenesisReferences/candidate.patch)后，实验和相关回归共 56 项通过。这些用例与原生套件有重叠，未计入 1,609 项。正式构建不含实验补丁。
 - [协议验证](../../protocol/verify_protocol.py)核对 55 条需求、8 份 NEP 的索引和摘要、23 个方法、13 个事件。协议测试 25 项，脚本测试 Python 67 项、JavaScript 49 项。应用脚本边界覆盖 65,534、65,535、65,536 B 及关闭、延迟激活、激活点与激活后。
 - SDK 加注册回执 73 项，四个共享模块行覆盖率 92.36%，SDK 类型检查及 5 项打包消费测试通过。前端 345 项单元测试、9 项原生工作区浏览器测试、1 项恢复与 1 项构建后冒烟测试通过。前端未配置单独的 `typecheck` 脚本。两份 SmartAccount 白皮书只在第 32 页改变提案摘要，四套材料检查均通过。
-- Coq 模型核对 102 条定理，65 个变异均被拒绝。形式化工具测试 Python 22 项、JavaScript 40 项。用于原生覆盖率、320 组跨语言收款地址及脚本比较和 CIL 对照的 `Neo.dll` SHA-256 为 `46a63d3a934a44876da5ddb2f6fb0da2a032bd9e4f8a1ccdd902a3b3d879542e`。CIL 对照仅包括 `MatchesQuorum`、`DataPushSize`、`ComputeEffectiveTimelockBlocks`。
+- Coq 模型核对 102 条定理，65 个变异均被拒绝。形式化工具测试 Python 22 项、JavaScript 40 项。用于原生覆盖率、320 组跨语言收款地址及脚本比较和 CIL 对照的 `Neo.dll` SHA-256 为 `46a63d3a934a44876da5ddb2f6fb0da2a032bd9e4f8a1ccdd902a3b3d879542e`。CIL 对照仅涉及内部函数，分别检查法定人数（MatchesQuorum）、数据推送长度（DataPushSize）和[有效时间锁区块数（ComputeEffectiveTimelockBlocks）](../../contracts/native/SmartAccount/SmartAccountProtocol.cs#L170)。
 
 ### 复核命令
 
@@ -126,6 +126,18 @@ python3 -B formal/check_cil.py "$SA_CIL_IMAGE"
 ```
 
 `SA_CIL_IMAGE` 应指向本次实际受测的 Release 程序集。改变构建路径可能导致文件摘要变化，需重新核对，不能复用其他构建的结果。
+
+## 公开公钥摘要的扫描复核
+
+Gitleaks 8.30.1 在 `9291845..a3c3c8c` 中报告 14 处 `generic-api-key` 匹配。逐项核对后，五个不同值均为 `SHA256(schemeId || publicKey)` 产生的公开标识。
+
+| 位置 | 处数 | 对照来源 |
+| --- | ---: | --- |
+| Neo Express 换钥记录 | 8 | [工作负载](../../tests/localchain/neo-express-workload.cjs)从公钥推导新旧标识，[验证人测试](../../tests/localchain/validator-agreement.test.cjs)核对三笔交易的签名与托管关系 |
+| 联合复核用例与退回单钥向量 | 2 | [向量生成器](../../protocol/gen_vectors.py)中的 `sample_key_hash_04` |
+| 密钥派生、密钥库和钱包草案 | 4 | [公开向量](../../protocol/vectors.json)中的 `mldsa65Xi04_0_0KeyHashHex` 和 `watchOnlyP256KeyHashHex` |
+
+仅按这次提交、文件、规则和行号登记历史指纹。后续提交即使改动同一行，也必须重新扫描。复核时分别检查分支推送范围和从主分支起算的完整增量，使用 `--redact=100`，不在报告中保存原始匹配值。
 
 ## 结论边界
 
