@@ -373,13 +373,25 @@ test('Morpheus anchors validate independently of native protocol claims', () => 
 
 const GITLEAKS_CONFIG = '.gitleaks.toml';
 // Exact historical locations only. The reviewed matches are build hashes, nonce
-// vectors, published contract addresses, or a sentence naming the key encoder.
+// vectors, public key hashes, storage indexes, published addresses and encoder examples.
 const REVIEWED_GITLEAKS_IGNORE = {
   path: '.gitleaksignore',
-  sha256: '04863dc1da364917bc731d56182b308835e3926acd2535688c508bcf3150e096',
-  findings: 340,
+  sha256: '4f8cfb1ebd98ac43fdbf511954d64e78a9b8649069ef657f512c592cacaf7dec',
+  findings: 365,
   historicalPath: 'docs/reports/aa-artifact-reproducibility-20261025.json',
   byCommitAndPath: {
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:docs/engineering/NEO-EXPRESS-LEASE-EPOCHS.json': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:docs/engineering/NEO-EXPRESS-PQ-ROTATION.json': 8,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:frontend/src/shared/nativeSmartAccount.mjs': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/neps/nep-pq-key-derivation.md': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/neps/nep-pq-keystore.md': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/neps/nep-pq-native-witness.md': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/neps/nep-pq-wallet.md': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/neps/nep-smartaccount-client-interop.md': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:protocol/vectors.json': 5,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:shared/nativeSmartAccount.mjs': 1,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:tests/fixtures/sa-origin-v1.json': 2,
+    '40f5a8d45537c4330178ec69efa633cb62abbe43:tests/fixtures/sa-registered-key.json': 2,
     '012a3b4c323e692f750c6d1115c68868cbac2d18:formal/refinement/fixtures/current-method-proof/method-proof.json': 15,
     '012a3b4c323e692f750c6d1115c68868cbac2d18:tests/SmartAccount.Native.Tests/TestFile/smartaccount-v4-vectors.json': 1,
     '012a3b4c323e692f750c6d1115c68868cbac2d18:tests/fixtures/sa-module-protocol/golden-vectors/nonce-channel.json': 2,

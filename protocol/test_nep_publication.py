@@ -87,7 +87,10 @@ class Publication(unittest.TestCase):
                 self.assertNotIn("`>= 10`", discovery)
                 self.assertNotIn("`activationHeight = -1` when Track B is disabled", page)
                 self.assertNotIn("Track B 未启用时 `activationHeight = -1`", page)
-        row = next(line for line in ACCOUNT.splitlines() if line.startswith("| `rotateCustody`"))
+        events = [line for line in ACCOUNT.splitlines() if line.startswith("| `rotateCustody` | `ThresholdCancelled`")]
+        self.assertEqual(events, ["| `rotateCustody` | `ThresholdCancelled`, `RecoveryCancelled`, `CustodyRotated` | `epoch` |"])
+        abi = ACCOUNT.split("#### 5.1 Closed ABI", 1)[1].split("\n#### ", 1)[0]
+        row, = [line for line in abi.splitlines() if line.startswith("| `rotateCustody` |")]
         for token in ("`oldAuth = []`", "`DsaTx`", "`newSig`", "`DsaAdmin(Rotate)`"):
             self.assertIn(token, row)
 

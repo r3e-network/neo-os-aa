@@ -1,5 +1,11 @@
 # SmartAccount verification and gates
 
+## Publication checks for the joint drafts
+
+The account NEP has two rotation rows. Check the arguments and signing domains in the closed ABI table and the event order in the pending request table. In a clean checkout run `python -B -m unittest protocol.test_nep_publication` before packaging the papers.
+
+For commit `40f5a8d45537c4330178ec69efa633cb62abbe43`, the generic key detector reported 25 public values. Nine locations describe a Neo Express storage index or key hashes, two identify the GAS contract, five are examples in the draft NEPs, five are protocol vector hashes and four are public key hashes in payment fixtures. The historical inventory binds each reviewed location to that commit, path, rule and line. The frontend tests pin the inventory digest and per-file counts. New commits at the same locations remain subject to scanning. Check the full range with `gitleaks git --redact --log-opts="origin/main..HEAD"`.
+
 ## Publication consistency
 
 The protocol, profile, vectors and ABI define the wire format. The tables below
