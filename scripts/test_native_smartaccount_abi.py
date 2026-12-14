@@ -40,6 +40,51 @@ class NativeSmartAccountAbiTests(unittest.TestCase):
     def test_checked_in_sources_manifest_and_shared_match_canonical_abi(self):
         self.check()
 
+    def test_test_hooks_are_excluded_only_in_crypto_registry(self):
+        name = "CryptoLib.PostQuantum.cs"
+        guard = "#if SMARTACCOUNT_TEST_HOOKS"
+        source = f"before\n{guard}\ntest-only\n#endif\nafter"
+        for enabled in (False, True):
+            self.assertEqual(abi.project_source(source, name, enabled), "before\nafter")
+            for file, text in (
+                ("SmartAccount.cs", source),
+                (name, source.replace("test-only", "#else")),
+                (name, source.replace("test-only", "#if SMARTACCOUNT_PAYMASTER\n#endif")),
+                (name, source.replace("#endif", "")),
+            ):
+                with self.assertRaisesRegex(ValueError, "conditional"):
+                    abi.project_source(text, file, enabled)
+
+    def test_paymaster_exports_belong_only_to_the_opt_in_build(self):
+        base, events, *_ = abi.source_abi(self.native, 32768)
+        enabled, fee_events, *_ = abi.source_abi(self.native, 32768, paymaster=True)
+        self.assertEqual(len(base), 23)
+        self.assertEqual(len(enabled), 27)
+        self.assertEqual(events, fee_events)
+        self.assertEqual({m["name"] for m in enabled if m not in base},
+                         {"setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan"})
+
+    def test_paymaster_declarations_are_checked_in_both_projections(self):
+        source = self.native / "SmartAccount.FeePlans.cs"
+        original = source.read_text(encoding="utf-8")
+        for old, new, error in (
+            ("#if SMARTACCOUNT_PAYMASTER", "#if UNRELATED", "conditional"),
+            ("#endif", "", "conditional"),
+            ("Hardfork.HF_Paymaster", "Hardfork.HF_PostQuantum", "getFeePlan.*activeIn"),
+            ("CallFlags.ReadStates", "CallFlags.ReadOnly", "getFeePlan.*callFlags"),
+            ("byte[] planId, UInt160 accountId)", "UInt160 planId, UInt160 accountId)", "hasUsedFeePlan.*parameters"),
+            ("static Array GetFeePlan", "static bool GetFeePlan", "getFeePlan.*returntype"),
+            ("void RevokeFeePlan", "void RemoveFeePlan", "removeFeePlan"),
+        ):
+            with self.subTest(change=old):
+                self.assertIn(old, original)
+                source.write_text(original.replace(old, new), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    self.check()
+        source.write_text(original.replace("#if SMARTACCOUNT_PAYMASTER", "").replace("#endif", ""), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "source method.*extra.*getFeePlan"):
+            self.check()
+
     def test_signature_drift_rejected_even_when_fixture_follows_source(self):
         self.replace(
             "SmartAccount.cs",

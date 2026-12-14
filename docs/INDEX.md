@@ -25,10 +25,10 @@ SmartAccount covers account identity, thresholds, delegated sessions and recover
 
 | Protocol | English | 中文 |
 | --- | --- | --- |
-| **SmartAccount** · 25 slides · 32 PDF pages | [PDF](Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](Neo-SmartAccount-Protocol-Design-en-US.script.md) | [PDF](Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-SmartAccount-Protocol-Design-zh-CN.script.md) |
+| **SmartAccount** · 27 slides · 34 PDF pages | [PDF](Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](Neo-SmartAccount-Protocol-Design-en-US.script.md) | [PDF](Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-SmartAccount-Protocol-Design-zh-CN.script.md) |
 | **Post-quantum signatures** · 22 slides · 24 PDF pages | [PDF](Neo-Post-Quantum-Whitepaper-en-US.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-en-US.pptx) · [Script](Neo-Post-Quantum-Protocol-Design-en-US.script.md) | [PDF](Neo-Post-Quantum-Whitepaper-zh-CN.pdf) · [PPTX](Neo-Post-Quantum-Protocol-Design-zh-CN.pptx) · [讲稿](Neo-Post-Quantum-Protocol-Design-zh-CN.script.md) |
 
-Both protocols now include the same account authorization diagram on **slide 3** and **PDF page 4** in English and Chinese. Subsequent content moves one page later. Each whitepaper retains its 12 chapters.
+Both protocols show account authorization on **slide 3** and **PDF page 4**. See SmartAccount chapter 13 (pages 27–28, slides 26–27) for the [local Paymaster draft](../protocol/neps/nep-smartaccount-paymaster.md). The [upstream proposal](https://github.com/neo-project/proposals/pull/263) may differ. Page 9 of the signature paper and slide 8 explain why changing the payer or a plan ID in the script requires a fresh signature.
 
 Build separately with `python scripts/build_materials.py --protocol smartaccount` or `--protocol pq`. Run `python scripts/build_materials.py --check` to verify both families.
 
@@ -38,9 +38,10 @@ Build separately with `python scripts/build_materials.py --protocol smartaccount
 - [Stable account identity](engineering/SMARTACCOUNT-STABLE-ADDRESS.zh-CN.md) covers registration, rotation and mnemonic discovery (Chinese).
 - [Verification and gates](engineering/VERIFICATION-AND-GATES.md) records the publication baseline of 1,605 C# tests, 70 JS SDK unit tests, 345 frontend unit tests, loopback RPC checks and Playwright suites. The [formal verification report](SA-FORMAL-VERIFICATION.zh-CN.md) distinguishes 102 protocol proofs, 11 compiled arithmetic proofs, 65 core model mutation checks, 117 SDK size checks, 2 complete script comparisons and 6 session encoding examples. The [release ledger](SA-NATIVE-OPEN-BOUNDARIES.json) lists 8 open gates.
 - The [implementation review](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md) records the later 1,609-test integration run, the core source inputs and the outstanding build mismatch in CI.
-- [Eight draft NEPs](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
+- [Nine draft NEPs](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
 
   [Post-quantum signature registry](../protocol/neps/nep-pq-native-witness.md) · [SmartAccount verification script](../protocol/neps/nep-smartaccount-verification-script.md) · [Native account service](../protocol/neps/nep-smartaccount.md) · [Key derivation](../protocol/neps/nep-pq-key-derivation.md) · [Private key encryption](../protocol/neps/nep-pq-keystore.md) · [NEP-6 wallets](../protocol/neps/nep-pq-wallet.md) · [Client interoperability](../protocol/neps/nep-smartaccount-client-interop.md) · [Hardware signer](../protocol/neps/nep-pq-hardware-signer.md)
+- [SmartAccount Fee Sponsorship (Paymaster)](../protocol/neps/nep-smartaccount-paymaster.md) · [Application actions, openings and migration](engineering/PAYMASTER-SCOPES.md) · [Discussion #262](https://github.com/neo-project/proposals/issues/262) · [Draft PR #263](https://github.com/neo-project/proposals/pull/263) · [Verification report in Chinese](engineering/PAYMASTER-VERIFICATION.zh-CN.md)
 - [Specification entry](SA-SPEC.md) · [Wallet experience](SA-WALLET-EXPERIENCE.md) · [Witness diagnostics](SA-WITNESS-DIAGNOSTICS.md) · [Indexer discovery](SA-INDEXER-DISCOVERY.md).
 - [External Morpheus registry](engineering/MORPHEUS-REGISTRY.md) is independent service metadata, not SmartAccount activation evidence.
 

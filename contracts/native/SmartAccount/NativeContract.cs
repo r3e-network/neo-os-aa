@@ -184,7 +184,13 @@ namespace Neo.SmartContract.Native
                     listMethods.Add(new ContractMethodMetadata(member, attribute));
                 }
             }
-            _methodDescriptors = listMethods.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Parameters.Length).ToList().AsReadOnly();
+            var ordered = listMethods.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Parameters.Length);
+#if SMARTACCOUNT_PAYMASTER
+            // A simulation at the fork height can still execute the parent's native script.
+            // Stable partition keeps every original syscall at its committed instruction offset.
+            if (this is SmartAccount) ordered = ordered.OrderBy(p => p.ActiveIn is Hardfork.HF_Paymaster);
+#endif
+            _methodDescriptors = ordered.ToList().AsReadOnly();
 
             // Reflection to get the events
             _eventsDescriptors =
@@ -329,6 +335,15 @@ namespace Neo.SmartContract.Native
         {
             if (this is SmartAccount)
             {
+#if SMARTACCOUNT_PAYMASTER
+                if (settings.Hardforks.TryGetValue(Hardfork.HF_Paymaster, out uint feeHeight) &&
+                    index == feeHeight && settings.IsSmartAccountEnabled(index))
+                {
+                    hardforks = settings.TryGetSmartAccountActivationHeight(out uint deployment) && deployment == index
+                        ? [Hardfork.HF_PostQuantum, Hardfork.HF_Paymaster] : [Hardfork.HF_Paymaster];
+                    return true;
+                }
+#endif
                 if (settings.TryGetSmartAccountActivationHeight(out uint saHeight) && saHeight == index)
                 {
                     hardforks = [Hardfork.HF_PostQuantum];
@@ -510,6 +525,11 @@ namespace Neo.SmartContract.Native
                 {
                     bool active = this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_PostQuantum
                         ? engine.ProtocolSettings.IsSmartAccountEnabled(engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache))
+#if SMARTACCOUNT_PAYMASTER
+                        : this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_Paymaster
+                        ? SmartAccount.FeeServiceReady(engine.ProtocolSettings, engine.SnapshotCache,
+                            engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache))
+#endif
                         : engine.IsHardforkEnabled(method.ActiveIn.Value);
                     if (!active)
                         throw new InvalidOperationException($"Cannot call this method before hardfork {method.ActiveIn}.");

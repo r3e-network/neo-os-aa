@@ -99,7 +99,7 @@ DsaMsg|134 B|应用域哈希与消息摘要~DsaMsg|134 B|Application domain hash
 入口直调|主权限见证有效且 CheckWitness 通过，才可使用空 authProof~Direct call|An empty authProof needs a live primary witness and CheckWitness.
 显式转发|提交绑定动作和参数的 DsaAdmin 证明~Forwarding|Supply a DsaAdmin proof covering the action and its parameters.
 新钥接受|rotateCustody 始终要求新密钥提供 newSig~Acceptance|rotateCustody always requires newSig from the incoming key.
-代付|代付人在 Signers[0]，作用域为 None。双方签名绑定同一笔交易。~Sponsorship|Signers[0] pays with scope None. Both signatures bind one transaction.
+v1 逐笔代付|Signers[0] 使用 None。赞助方和用户逐笔签署同一交易。~v1 sponsorship|Signers[0] uses None. Sponsor and user sign each transaction.
 费用或有效期改变会改变交易哈希。修改后必须重新收集交易签名。~Changing fees or expiry changes the transaction hash. Collect fresh transaction signatures.
 钱包可将开户与 setGuardians 放进同一笔交易。对于支持这一路径的八项管理动作，原生合约会核对入口帧、交易容器、当前模式与实时见证。会话证明和 Oracle 回调不能代替主权限。空参数只省去了重复证明。~A wallet can combine opening with setGuardians. For the eight eligible actions the native contract checks the entry frame, container, current mode and live witness. Session proofs and Oracle callbacks cannot stand in for the primary signer. An empty argument removes a duplicate proof.
 代付还涉及另一个决定，即由谁承担手续费。钱包应在签名前固定付款方、签名人顺序、费用和有效期。付款方支付网络与执行费用，账户代理在自己的作用域内授权业务。代付和转发可以分别判断。~Sponsorship addresses a separate question of who pays. Fix payer, signer order, fees and expiry before collecting signatures. The payer covers network and execution costs, while the proxy authorizes the business operation in its own scope. Evaluate sponsorship independently from forwarding.
@@ -258,3 +258,25 @@ CIL 证明|11|选定方法的指令级性质~CIL proofs|11|Properties of selecte
 若服务在 H_SA 首次部署，首笔开户通常从下一块开始。~A first deployment at H_SA normally permits opening from the next block.
 H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核对 getProtocolInfo 与 getSchemeInfo。服务关闭时，达到高度也无法开户。实验链在第 3 块部署，第 3 块已允许扩展见证，但父状态中还没有服务，第 4 块才通过同一笔交易的验证。创世已部署的网络单独判断。~H_SA cannot precede HF_PostQuantum. Queries may be unavailable before deployment. Then check getProtocolInfo and getSchemeInfo. Height alone cannot enable a disabled service. In the test, block 3 allowed the longer witness but its parent lacked the service. The same transaction passed at block 4. Check genesis deployments separately.
 面向长期收款的用户，钱包应在第一次生成地址时讲清代理地址的含义和登记成本。后续升级签名算法、增加门限或恢复控制权都沿用这份身份。每次操作完成后，钱包重新核对链上结果，再展示可用的下一步。~Explain the proxy and registration cost when a long-lived receiving address is created. Later algorithm changes, quorum adoption and recovery can all preserve that identity. After each operation, read the resulting state before offering the next action.
+## Paymaster 扩展提案（未激活）~Paymaster proposal (not active)
+# flow.handoff protocol/neps/nep-smartaccount-paymaster.md
+用户用原地址签名，赞助方按计划付费~Users sign with their existing accounts
+赞助人可指定地址、合约版本、方法和参数，限制每个地址的使用次数。~Sponsors select addresses, contract version, method, data and uses per address.
+1　赞助方授权|限定用途和预算~1   Sponsor|Sets terms and budget
+2　钱包核对|展示操作和费用~2   Wallet|Shows action and fee
+3　用户签名|确认本次交易~3   User|Signs the transaction
+4　验证人试执行|核对实际调用~4   Validators|Check execution
+0x05 只付手续费。应用不得转调合约或加载脚本。ML-DSA-65 开户也可获代付。~0x05 covers fees only. No forwarding or script loading. ML-DSA-65 openings also qualify.
+Paymaster 在 v1 中未激活。赞助方可公开资助一项操作，或指定最多 64 个地址。用户用传统地址或已登记的 SmartAccount 签名。计划绑定合约部署编号、更新计数和固定参数。perUser 按签名地址计次，合约升级后须重新批准。~Paymaster is not active in v1. Plans can be public or list up to 64 addresses. Traditional accounts and SmartAccounts can sign. Plans pin the deployment ID, revision and data. The perUser limit counts successes by address.
+Signers[0] 的作用域为 None。65 B 见证的调用脚本为 0C 01 05。用户签名绑定 planId。示例以 0x0B 直接调用 claim。开户脚本前 105 B 包含 bootstrapAccount 和 planId。强制迁入还须转出方授权。~Signers[0] uses scope None and a 65 B witness with invocation 0C 01 05. The signed transaction binds planId and calls claim with flags 0x0B. A contract update needs a new plan. The first 105 B of an opening bind bootstrapAccount and planId. Mandatory migration requires the source signature.
+# table protocol/neps/nep-smartaccount-paymaster.md
+交易成功入块才扣费~Only successful actions consume the budget
+各行独立演算。计划预算 600 GAS，单笔费用 4 GAS。应用须返回布尔值 true。~Each case starts with 600 GAS. The fee is 4 GAS. The approved method must return Boolean true.
+试执行结果|候选区块|赞助方结算~Trial result|Candidate block|Sponsor settlement
+指定用户领取成功|可收录|剩余 596 GAS，计一次~Eligible user succeeds|Eligible for inclusion|596 GAS left, one use recorded
+转调合约或加载脚本|候选块无效|扣费 0 GAS，预算和名额不变~Call forwarding|Invalid candidate block|0 GAS, budget and quota unchanged
+开户和迁入均成功|可收录|剩余 596 GAS，计一次~Opening and transfer pass|Eligible for inclusion|596 GAS left, one use recorded
+迁入失败或执行 FAULT|候选块无效|扣费 0 GAS，预算和名额不变~Failed transfer or FAULT|Invalid candidate block|0 GAS, budget and quota unchanged
+验证人拒绝整个无效候选块。提议人移除失败交易后，须从父状态重新验证。~Validators reject the full candidate. The proposer must check the rebuilt block from its parent.
+验证人在隔离快照上按顺序执行候选块。应用可调用本合约内部函数。跨合约转调和动态加载脚本会使整块试算失败。交易须以 HALT 结束。开户还要核对 AccountCreated。迁入须返回 true、通过 ASSERT 并产生匹配的 Transfer 事件。~Validators execute the ordered block on an isolated snapshot. Local functions may run. Forwarding and dynamic script loading invalidate the trial. Each sponsored action must reach HALT. Opening requires AccountCreated. Migration requires true, ASSERT and a matching Transfer event.
+四节点实测另设 18 GAS 预算，每笔 6 GAS。A 成功两次后第三笔被拒，B 仍可使用最后一笔。只开户、可选迁入和强制迁入分别建计划。普通 v1 交易已入块仍须付费，改为自付须重新征得同意。~A separate four-node trial budgeted 18 GAS at 6 GAS per claim. A succeeded twice. A third claim failed and B used the final slot. Plans distinguish opening alone, optional transfer and mandatory migration. An included v1 fault still costs fees. Get consent before switching payers.

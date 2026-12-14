@@ -1,0 +1,66 @@
+--- a/plugins/DBFTPlugin/Consensus/ConsensusContext.MakePayload.cs
++++ b/plugins/DBFTPlugin/Consensus/ConsensusContext.MakePayload.cs
+@@ -103,6 +103,28 @@
+         TransactionHashes = hashes.ToArray();
+     }
+
++    internal bool ValidFeeCandidate()
++    {
++        if (!Transactions.Values.Any(Neo.SmartContract.PaymasterCandidate.NeedsTrial)) return true;
++        var ordered = TransactionHashes.Select(hash => Transactions[hash]).ToArray();
++        return Neo.SmartContract.PaymasterCandidate.ValidateProposal(neoSystem.Settings, Snapshot, Block.Header, ordered);
++    }
++
++    private void RebuildFeeCandidate()
++    {
++#if NEO_EXPRESS_TEST
++        System.Console.WriteLine($"FeeRebuild {Block.Index} {string.Join(" ", TransactionHashes)}");
++#endif
++        // Only the proposer may rebuild. Bound the work by testing the first
++        // sponsored row with the ordinary rows, then falling back to ordinary rows.
++        var ordered = TransactionHashes.Select(hash => Transactions[hash]).ToArray();
++        var first = ordered.First(Neo.SmartContract.PaymasterCandidate.NeedsTrial);
++        EnsureMaxBlockLimitation(ordered.Where(tx => tx == first ||
++            !Neo.SmartContract.PaymasterCandidate.NeedsTrial(tx)).ToArray());
++        if (!ValidFeeCandidate())
++            EnsureMaxBlockLimitation(ordered.Where(tx => !Neo.SmartContract.PaymasterCandidate.NeedsTrial(tx)).ToArray());
++    }
++
+     public ExtensiblePayload MakePrepareRequest()
+     {
+         var maxTransactionsPerBlock = neoSystem.Settings.MaxTransactionsPerBlock;
+@@ -110,6 +132,7 @@
+         EnsureMaxBlockLimitation(neoSystem.MemPool.GetSortedVerifiedTransactions((int)maxTransactionsPerBlock));
+         Block.Header.Timestamp = Math.Max(TimeProvider.Current.UtcNow.ToTimestampMS(), PrevHeader.Timestamp + 1);
+         Block.Header.Nonce = GetNonce();
++        if (!ValidFeeCandidate()) RebuildFeeCandidate();
+         return PreparationPayloads[MyIndex] = MakeSignedPayload(new PrepareRequest
+         {
+             Version = Block.Version,
+--- a/plugins/DBFTPlugin/Consensus/ConsensusService.Check.cs
++++ b/plugins/DBFTPlugin/Consensus/ConsensusService.Check.cs
+@@ -38,6 +38,12 @@
+             if (context.GetExpectedBlockSystemFee() > dbftSettings.MaxBlockSystemFee)
+             {
+                 DBFTPlugin.PluginLogger?.Warning("Rejected block: {Index} The system fee exceed the policy", context.Block.Index);
++                RequestChangeView(ChangeViewReason.BlockRejectedByPolicy);
++                return false;
++            }
++
++            if (!context.ValidFeeCandidate())
++            {
+                 RequestChangeView(ChangeViewReason.BlockRejectedByPolicy);
+                 return false;
+             }
+@@ -91,6 +97,11 @@
+         if (context.PreparationPayloads.Count(p => p != null) >= context.M
+             && context.TransactionHashes.All(p => context.Transactions.ContainsKey(p)))
+         {
++            if (!context.ValidFeeCandidate())
++            {
++                RequestChangeView(ChangeViewReason.BlockRejectedByPolicy);
++                return;
++            }
+             ExtensiblePayload payload = context.MakeCommit();
+             DBFTPlugin.PluginLogger?.Information("Sending Commit: height={BlockIndex} view={ViewNumber}", context.Block.Index, context.ViewNumber);
+             context.Save();

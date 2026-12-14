@@ -2,7 +2,7 @@
 
 - Deck: `Neo-SmartAccount-Protocol-Design-zh-CN.pptx`
 - Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
-- Slides: 25 (16:9 widescreen, zero hidden slides)
+- Slides: 27 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
 
@@ -248,7 +248,7 @@ D 段的第 27 至 32 字节拼成 verify。E 段的第 35 至 54 字节存放�
 - 入口直调 · 主权限见证有效且 CheckWitness 通过，才可使用空 authProof
 - 显式转发 · 提交绑定动作和参数的 DsaAdmin 证明
 - 新钥接受 · rotateCustody 始终要求新密钥提供 newSig
-- 代付 · 代付人在 Signers[0]，作用域为 None。双方签名绑定同一笔交易。
+- v1 逐笔代付 · Signers[0] 使用 None。赞助方和用户逐笔签署同一交易。
 
 费用或有效期改变会改变交易哈希。修改后必须重新收集交易签名。
 
@@ -564,3 +564,46 @@ H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核
 **依据**
 
 - protocol/NEO_SmartAccount_Protocol.md §7, §9
+
+## Slide 26: 用户用原地址签名，赞助方按计划付费
+
+赞助人可指定地址、合约版本、方法和参数，限制每个地址的使用次数。
+
+- 1　赞助方授权 · 限定用途和预算
+- 2　钱包核对 · 展示操作和费用
+- 3　用户签名 · 确认本次交易
+- 4　验证人试执行 · 核对实际调用
+
+0x05 只付手续费。应用不得转调合约或加载脚本。ML-DSA-65 开户也可获代付。
+
+### 讲解
+
+Paymaster 在 v1 中未激活。赞助方可公开资助一项操作，或指定最多 64 个地址。用户用传统地址或已登记的 SmartAccount 签名。计划绑定合约部署编号、更新计数和固定参数。perUser 按签名地址计次，合约升级后须重新批准。
+
+Signers[0] 的作用域为 None。65 B 见证的调用脚本为 0C 01 05。用户签名绑定 planId。示例以 0x0B 直接调用 claim。开户脚本前 105 B 包含 bootstrapAccount 和 planId。强制迁入还须转出方授权。
+
+**依据**
+
+- protocol/neps/nep-smartaccount-paymaster.md
+
+## Slide 27: 交易成功入块才扣费
+
+各行独立演算。计划预算 600 GAS，单笔费用 4 GAS。应用须返回布尔值 true。
+
+- 试执行结果 · 候选区块 · 赞助方结算
+- 指定用户领取成功 · 可收录 · 剩余 596 GAS，计一次
+- 转调合约或加载脚本 · 候选块无效 · 扣费 0 GAS，预算和名额不变
+- 开户和迁入均成功 · 可收录 · 剩余 596 GAS，计一次
+- 迁入失败或执行 FAULT · 候选块无效 · 扣费 0 GAS，预算和名额不变
+
+验证人拒绝整个无效候选块。提议人移除失败交易后，须从父状态重新验证。
+
+### 讲解
+
+验证人在隔离快照上按顺序执行候选块。应用可调用本合约内部函数。跨合约转调和动态加载脚本会使整块试算失败。交易须以 HALT 结束。开户还要核对 AccountCreated。迁入须返回 true、通过 ASSERT 并产生匹配的 Transfer 事件。
+
+四节点实测另设 18 GAS 预算，每笔 6 GAS。A 成功两次后第三笔被拒，B 仍可使用最后一笔。只开户、可选迁入和强制迁入分别建计划。普通 v1 交易已入块仍须付费，改为自付须重新征得同意。
+
+**依据**
+
+- protocol/neps/nep-smartaccount-paymaster.md

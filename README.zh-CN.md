@@ -25,7 +25,9 @@
 
 传统账户保留原有地址，迁入 SmartAccount 需要显式转账。已登记的账户换钥无需搬迁资产。
 
-SmartAccount 是**完全扎根 Neo N3 原生模型**的 Witness-First 智能账户与后量子协议：认证留在原生的 `TriggerType.Verification` + `Signers[].Scopes`（`WitnessScope`），由原生 `Signers[0]` 支付 GAS 而无需链上 `EntryPoint` / `Paymaster`，并直接复用 `Transaction.Nonce` + `ValidUntilBlock` + dBFT 终局实现零存储防重放。
+SmartAccount 是基于 **Neo N3 原生见证机制（Witness-First）** 的智能账户与后量子认证协议。节点通过 `TriggerType.Verification` 和 `Signers[].Scopes`（`WitnessScope`）核验权限。v1 由 `Signers[0]` 支付 GAS 并逐笔签名。防重放沿用 `Transaction.Nonce`、`ValidUntilBlock` 与 dBFT 终局性，无需另存账户计数器。
+
+[Paymaster 草案](protocol/neps/nep-smartaccount-paymaster.md)需要通过 `HF_Paymaster` 单独激活。赞助人一次授权计划，已有账户用原地址签署符合条件的应用交易。开户和迁入可选用其他计划类型。操作成功并随区块获确认后，赞助人才承担手续费。
 
 - **算法表与账户服务** `HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
   - **SmartAccount 原生单例：** 确定性 60 字节 `proxyScript(accountId)` 调用 `SmartAccount.verify(accountId, proof)`（受 `SmartAccountEnabled` / `SmartAccountActivationHeight >= HF_PostQuantum` 门控），按 `0x00`（单钥）/ `0x01`（单钥开户）/ `0x02`（紧凑位图 M-of-N 门限）/ `0x03`（双模式通用作用域委托 / `PolicyGuard`：`DirectContract`/`CalledByGuard` + 最大嵌套深度 `3` 内完备 Neo N3 布尔 `WitnessRules` 子作用域收窄 + `maxFeePerTx` + `getTxSessionKey` + `revokeAllSessions`）/ `0x04`（免延迟直接 M-of-N 门限创世）标签验签，支持 Witness-First `authProof == []` 入口帧直接自证以及全部 5 类标签（`0x00`–`0x04`）`Runtime.CheckWitness` 实时快照存活复核；配合原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`），并提供原生无重入社交恢复（`setGuardians` / `initiateRecovery` / `cancelRecovery` / `finalizeRecovery` / `getRecovery`）、四参数分离时间锁（15 s 基线 `40,320` 块 / 3 s MainNet `201,600` 块）、`hybridCoAuth` 五级抗量子分级、16 项 Neo N3 生态互操作矩阵与只读通用消息验签 `verifyMessage`（`DsaMsg`）。经 `rotateCustody` 原址换钥、`grantSessionKey` 作用域委托、社交恢复与内置 M-of-N 门限升级（`proposeThreshold` / `applyThreshold` / `cancelThreshold`，统一 Mode 1 法定人数治理）均**不改变收款地址**。
@@ -55,7 +57,7 @@ SmartAccount 是**完全扎根 Neo N3 原生模型**的 Witness-First 智能账�
 
 新单钥账户可选择 `neo-sa-origin/v1`。钱包用专用 ML-DSA-65 子密钥开户，在同一笔交易中换入独立的日常密钥。确认交易成功和当前权限后再收款。助记词与附加口令可用于定位账户，不能代替独立签名器。换到同算法的另一把密钥也不能消除该算法整体失效的影响。
 
-[钱包与恢复](docs/SA-WALLET-EXPERIENCE.zh-CN.md) · [八份 NEP 评审索引](https://github.com/neo-project/proposals/issues/245)
+[钱包与恢复](docs/SA-WALLET-EXPERIENCE.zh-CN.md) · [九份 NEP 评审索引](https://github.com/neo-project/proposals/issues/245)
 
 ## 两套独立协议的白皮书与演示
 
@@ -63,10 +65,10 @@ SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签�
 
 | 协议 | 中文 | English |
 | --- | --- | --- |
-| **SmartAccount** · 25 页演示 · 32 页白皮书 | [PDF](docs/Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](docs/Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](docs/Neo-SmartAccount-Protocol-Design-zh-CN.script.md) | [PDF](docs/Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](docs/Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](docs/Neo-SmartAccount-Protocol-Design-en-US.script.md) |
+| **SmartAccount** · 27 页演示 · 34 页白皮书 | [PDF](docs/Neo-SmartAccount-Whitepaper-zh-CN.pdf) · [PPTX](docs/Neo-SmartAccount-Protocol-Design-zh-CN.pptx) · [讲稿](docs/Neo-SmartAccount-Protocol-Design-zh-CN.script.md) | [PDF](docs/Neo-SmartAccount-Whitepaper-en-US.pdf) · [PPTX](docs/Neo-SmartAccount-Protocol-Design-en-US.pptx) · [Script](docs/Neo-SmartAccount-Protocol-Design-en-US.script.md) |
 | **后量子签名** · 22 页演示 · 24 页白皮书 | [PDF](docs/Neo-Post-Quantum-Whitepaper-zh-CN.pdf) · [PPTX](docs/Neo-Post-Quantum-Protocol-Design-zh-CN.pptx) · [讲稿](docs/Neo-Post-Quantum-Protocol-Design-zh-CN.script.md) | [PDF](docs/Neo-Post-Quantum-Whitepaper-en-US.pdf) · [PPTX](docs/Neo-Post-Quantum-Protocol-Design-en-US.pptx) · [Script](docs/Neo-Post-Quantum-Protocol-Design-en-US.script.md) |
 
-两套材料的中英文版均在 **PPT 第 3 页**和 **PDF 第 4 页**新增同一张账户授权总图。后续图文顺延一页，每本白皮书仍为 12 章。
+两套材料均在 **PPT 第 3 页**和 **PDF 第 4 页**展示账户授权总图。SmartAccount 白皮书第 13 章（第 27–28 页）和演示第 26–27 页介绍[通用代付草案](protocol/neps/nep-smartaccount-paymaster.md)。已有账户可以申请应用代付，开户和迁入也可由计划支付。参阅[代付条件](docs/engineering/PAYMASTER-CONDITIONS.zh-CN.md)与[四节点实测](docs/engineering/PAYMASTER-VERIFICATION.zh-CN.md)。[上游草稿](https://github.com/neo-project/proposals/pull/263)可能与本地修订不同。独立后量子白皮书保留 12 章。
 
 使用 `python scripts/build_materials.py --protocol smartaccount` 或 `--protocol pq` 单独生成，使用 `python scripts/build_materials.py --check` 核对两套材料。
 

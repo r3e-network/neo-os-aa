@@ -37,6 +37,15 @@ The example moves from ML-DSA-65 to classical P-256 to test interoperability. Wa
 
 **Both payments can use post-quantum signatures.** In the [four-validator rotation run](engineering/NEO-EXPRESS-PQ-ROTATION.json), the sender paid 1 GAS, rotated to another ML-DSA-65 key and paid 1 GAS again. The keys changed while scheme `0x04`, the sender address and its 60-byte verification script stayed the same. The recipient used the same template with a different account ID and received 2 GAS before opening. All four nodes ran on one host.
 
+### Confirming a sponsored action
+
+For an ordinary v1 transaction the first signer authorizes each fee payment. On a network that enables the [Paymaster extension](engineering/PAYMASTER-SCOPES.md), the user can keep the same address and sign an eligible application call. The sponsor signs the plan. A service offering to cover a fee never acquires authority to spend the user's assets.
+
+1. Check the network fork height, the native manifest in the committed parent block and the committed plan ID. The profile digest alone does not establish support.
+2. Display the signer and sponsor, contract and revision, method, fixed arguments, expiry, requested fee and remaining budget. Show the limit per signing address. A positive usage lookup means at least one success. It does not prove the allowance is exhausted.
+3. Ask the user to approve the exact transaction. Changing the payer, plan ID or parameters requires a fresh signature. An estimate reserves no funds. If sponsorship is rejected, explain the reason and ask before switching to self-payment.
+4. Check the confirmed result. A sponsored application call must return Boolean `true` without forwarding or loading a script. For a sponsored migration verify the actual token, source, amount and recipient. An opening receipt alone cannot establish a transfer.
+
 ### Address derivation and verification
 
 ```mermaid

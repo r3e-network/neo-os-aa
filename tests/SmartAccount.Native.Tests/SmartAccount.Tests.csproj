@@ -48,7 +48,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../contracts/native/Neo.csproj" />
+    <ProjectReference Include="../../contracts/native/Neo.csproj" AdditionalProperties="SmartAccountTestHooks=true" />
     <ProjectReference Include="$(NeoSourceRoot)/Neo.Extensions/Neo.Extensions.csproj" />
   </ItemGroup>
+
+  <!-- Stage the exact deployment library for the metadata test and Neo Express
+       before compiling the instrumented reference for MSTest. -->
+  <Target Name="StageNativeNode" BeforeTargets="ResolveProjectReferences"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(BuildProjectReferences)' != 'false'">
+    <MSBuild Projects="../../contracts/native/Neo.csproj" Targets="Build"
+             Properties="Configuration=$(Configuration)" RemoveProperties="SmartAccountTestHooks">
+      <Output TaskParameter="TargetOutputs" ItemName="_NodeAssembly" />
+    </MSBuild>
+    <Copy SourceFiles="@(_NodeAssembly)" DestinationFolder="$(TargetDir)node" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

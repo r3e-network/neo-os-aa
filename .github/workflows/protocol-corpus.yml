@@ -30,3 +30,8 @@ jobs:
           "$py" scripts/build_materials.py --check
           "$py" -m unittest scripts/test_native_smartaccount_abi.py scripts/test_native_purity.py scripts/test_native_source_budget.py scripts/test_materials.py formal/test_verify.py
           "$py" formal/verify.py --model-only --output "$RUNNER_TEMP/sa-formal-check"
+      - name: Check the separate Paymaster draft and settlement model
+        run: |
+          py="$RUNNER_TEMP/sa-verify/bin/python"
+          "$py" -m unittest discover -s formal/research -p test_fee_sponsorship.py
+          "$py" -m unittest formal.test_paymaster_research

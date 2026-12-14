@@ -150,6 +150,12 @@ jobs:
         env:
           NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
         run: ./scripts/verify_repo.sh --profile native --contracts-only
+      - name: Test the Paymaster overlay in an isolated Release directory
+        env:
+          NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
+        run: |
+          dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release \
+            --artifacts-path "$RUNNER_TEMP/paymaster" -p:EnablePaymaster=true
       - name: Check compiled SmartAccount arithmetic against Coq
         id: compiled_arithmetic
         run: |

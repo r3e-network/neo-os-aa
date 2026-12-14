@@ -1,6 +1,6 @@
 # Rebuild the Neo Express host and its RPC client against the exact tested overlay.
 # The host is temporary. No files are written to either source checkout.
-param([Parameter(Mandatory)][string]$Work)
+param([Parameter(Mandatory)][string]$Work, [switch]$Paymaster)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -13,12 +13,24 @@ $installed = Join-Path $HOME '.dotnet/tools/.store/neo.express/3.10.1/neo.expres
 $runtime = Join-Path $Work 'runtime'
 $deps = Join-Path $root 'tests/SmartAccount.Native.Tests/bin/Release/net10.0'
 $overlay = Join-Path $root 'contracts/native/bin/Release/net10.0/Neo.dll'
-if ((Get-FileHash "$deps/Neo.dll").Hash -ne (Get-FileHash $overlay).Hash) {
-    throw 'Rebuild SmartAccount.Tests.csproj in Release. Its Neo.dll differs from the overlay.'
+if ($env:NEO_EXPRESS_ARTIFACTS) {
+    $deps = Join-Path $env:NEO_EXPRESS_ARTIFACTS 'bin/SmartAccount.Tests/release'
+    $overlay = Join-Path $env:NEO_EXPRESS_ARTIFACTS 'bin/Neo/release/Neo.dll'
+}
+$nodeDigest = (Get-FileHash -LiteralPath $overlay).Hash
+if ((Get-FileHash -LiteralPath "$deps/node/Neo.dll").Hash -ne $nodeDigest) {
+    throw 'Rebuild SmartAccount.Tests.csproj in Release. Its staged node library differs from the overlay.'
+}
+if ((Get-FileHash -LiteralPath "$deps/Neo.dll").Hash -eq $nodeDigest) {
+    throw 'The production overlay and the instrumented test library must be separate builds.'
 }
 if (Get-ChildItem -LiteralPath $Work -Force) { throw 'An empty temporary directory is required.' }
 Copy-Item -LiteralPath $installed -Destination $runtime -Recurse
-$files = @('Neo.dll', 'Neo.Json.dll', 'Neo.IO.dll', 'Neo.Extensions.dll', 'Neo.VM.dll',
+Copy-Item -LiteralPath $overlay -Destination $runtime -Force
+if ((Get-FileHash -LiteralPath "$runtime/Neo.dll").Hash -ne $nodeDigest) {
+    throw 'The selected node library changed during staging.'
+}
+$files = @('Neo.Json.dll', 'Neo.IO.dll', 'Neo.Extensions.dll', 'Neo.VM.dll',
     'Akka.dll', 'uov_is_pkc.dll', 'Microsoft.Bcl.Cryptography.dll', 'Microsoft.IdentityModel.Tokens.dll',
     'Microsoft.IdentityModel.Abstractions.dll', 'Microsoft.IdentityModel.Logging.dll',
     'Serilog.dll', 'Newtonsoft.Json.dll', 'System.IO.Hashing.dll')
@@ -31,10 +43,17 @@ $def.targets['.NETCoreApp,Version=v10.0']['neoxp/3.10.1'].runtime['Microsoft.Bcl
 $def | ConvertTo-Json -Depth 50 | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 
 # New core interfaces take Find(..., skip) and PostExecuteInstruction(..., RunStats).
-# Use just the corresponding upstream toolkit update, leaving consensus and RPC untouched.
+# Only the opted-in host rebuilds the consensus plugin.
 # Recompile the matching RPC client because KeyPair.PublicKey is now a property.
 git -C $nodeSource archive --format=zip -o "$Work/client.zip" $clientRevision plugins/RpcClient
 Expand-Archive -LiteralPath "$Work/client.zip" -DestinationPath $Work
+if ($Paymaster) {
+    git -C $nodeSource archive --format=zip -o "$Work/dbft.zip" $clientRevision plugins/DBFTPlugin plugins/PluginHelper
+    Expand-Archive -LiteralPath "$Work/dbft.zip" -DestinationPath $Work -Force
+    Push-Location $Work
+    try { git apply --no-index --ignore-space-change "$root/contracts/native/Runtime/DBFTPlugin.patch" }
+    finally { Pop-Location }
+}
 git -C $source archive --format=zip -o "$Work/src.zip" $revision src/bctklib src/neoxp
 git -C $source diff --output="$Work/compat.diff" "$adapter^" $adapter -- src/bctklib/persistence src/bctklib/smart-contract
 Expand-Archive -LiteralPath "$Work/src.zip" -DestinationPath $Work
@@ -47,10 +66,16 @@ $refs = Get-ChildItem $runtime -File -Filter '*.dll' |
     ForEach-Object {
         '<Reference Include="'+$_.BaseName+'"><HintPath>'+[Security.SecurityElement]::Escape($_.FullName)+'</HintPath><Private>false</Private></Reference>'
     }
-foreach ($proj in 'RpcClient','bctklib','neoxp') {
-    $projectDir = if ($proj -eq 'RpcClient') { "$Work/plugins/RpcClient" } else { "$Work/src/$proj" }
-    $assemblies = if ($proj -eq 'RpcClient') { $refs | Where-Object { $_ -notlike '*Include="RpcClient"*' } } else { $refs }
-    $extra = if ($proj -eq 'neoxp') { '<ProjectReference Include="../bctklib/bctklib.csproj"/>' } else { '' }
+$projects = @('RpcClient','bctklib','neoxp')
+if ($Paymaster) { $projects += 'DBFTPlugin' }
+foreach ($proj in $projects) {
+    $projectDir = if ($proj -in 'RpcClient','DBFTPlugin') { "$Work/plugins/$proj" } else { "$Work/src/$proj" }
+    $assemblies = $refs | Where-Object { $_ -notlike "*Include=`"$proj`"*" }
+    $extra = switch ($proj) {
+        'neoxp' { '<ProjectReference Include="../bctklib/bctklib.csproj"/>' }
+        'DBFTPlugin' { '<Compile Include="../PluginHelper/PluginHelper.cs"/>' }
+        default { '' }
+    }
     $type = if ($proj -eq 'neoxp') { 'Exe' } else { 'Library' }
     @"
 <Project Sdk="Microsoft.NET.Sdk">
@@ -70,6 +95,10 @@ foreach ($proj in 'RpcClient','bctklib','neoxp') {
     Set-Content "$Work/src/bctklib/models/ToolkitWallet.cs" -Encoding utf8NoBOM
 dotnet build "$Work/plugins/RpcClient/RpcClient.csproj" -c Release -o "$Work/client-build" --nologo
 Copy-Item -LiteralPath "$Work/client-build/RpcClient.dll" -Destination $runtime -Force
+if ($Paymaster) {
+    dotnet build "$Work/plugins/DBFTPlugin/DBFTPlugin.csproj" -c Release -o "$Work/dbft-build" -p:DefineConstants=NEO_EXPRESS_TEST --nologo
+    Copy-Item -LiteralPath "$Work/dbft-build/DBFTPlugin.dll" -Destination $runtime -Force
+}
 dotnet build "$Work/src/neoxp/neoxp.csproj" -c Release -o "$Work/build" --nologo
 foreach ($lib in 'bctklib.dll','neoxp.dll') {
     Copy-Item -LiteralPath "$Work/build/$lib" -Destination $runtime -Force

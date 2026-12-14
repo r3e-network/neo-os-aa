@@ -550,6 +550,13 @@ namespace Neo.SmartContract.Native
             if (engine.CallingScriptHash != proxy || engine.EntryScriptHash != proxy)
                 throw new InvalidOperationException($"{SmartAccountProtocol.ErrorUnauthorized} Caller/Entry must be the account proxy.");
 
+#if SMARTACCOUNT_PAYMASTER
+            // Sponsorship exists only in Verification. The live CheckWitness and message paths
+            // continue to recognize exactly the original account proofs.
+            if (proof is [ProofTagFee])
+                return TryGetSponsorship(engine.ProtocolSettings, engine.SnapshotCache, CurrentHeight(engine), tx,
+                    out var claim) && claim.SponsorId == accountId;
+#endif
             return VerifyProof(engine, tx, accountId, proof, proxy, live: null);
         }
 

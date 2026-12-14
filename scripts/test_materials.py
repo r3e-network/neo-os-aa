@@ -23,10 +23,17 @@ class PublicationArchives(unittest.TestCase):
                 bm.exhibit(rows, True)
 
     def test_account_appendix_keeps_each_digest_and_owner_whole(self):
+        from hashlib import sha256
         truth = bm.load_truth()
+        draft = "nep-smartaccount-paymaster.md"
+        self.assertNotIn(draft, dict(bm.pq_materials.load(bm.PROTO)["sources"]))
+        expected = sha256((bm.PROTO / "neps" / draft).read_text("utf8").encode("utf8")).hexdigest()
+        self.assertIn((draft, expected), [(item["file"], item["sha256"]) for item in truth["neps"]])
         for _, _, pdf, lang in bm.outputs(truth):
             with bm.pymupdf.open(pdf) as document:
                 lines = [line.strip() for line in document[-1].get_text().splitlines()]
+            for term in ("H_fee", "setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan"):
+                self.assertIn(term, " ".join(lines), lang)
             for item in truth['neps']:
                 if item['file'].startswith('nep-smartaccount'):
                     self.assertIn(item['sha256'], lines, lang)
@@ -100,6 +107,37 @@ class PublicationArchives(unittest.TestCase):
 
 
 class PublishedEvidence(unittest.TestCase):
+    def test_paymaster_is_a_separate_proposal_in_account_publications(self):
+        for deck, script, paper, lang in bm.outputs(bm.load_truth()):
+            with self.subTest(lang=lang):
+                pages = bm.Presentation(deck).slides
+                self.assertEqual(len(pages), 27)
+                visible = [bm.compact(str(list(bm.slide_content(s)))) for s in pages]
+                self.assertIn("v1", visible[10])
+                self.assertNotIn("0x05", visible[10])
+                with bm.pymupdf.open(paper) as pdf:
+                    self.assertEqual(pdf.get_toc()[-1][2], 27)
+                    chapter = bm.compact(pdf[26].get_text() + pdf[27].get_text())
+                    for value in ("0C 01 05", "65 B", "planId", "bootstrapAccount", "actor20", "1B", "target20"):
+                        self.assertIn(bm.compact(value), chapter)
+                text = bm.compact(script.read_text("utf8"))
+                for content in ("".join(visible[25:]), text, chapter):
+                    for value in ("Paymaster", "0x05", "ML-DSA-65", "FAULT", "596 GAS",
+                                  "合约" if lang == "zh-CN" else "contract",
+                                  "每个地址" if lang == "zh-CN" else "per address",
+                                  "转调" if lang == "zh-CN" else "forwarding",
+                                  "候选块无效" if lang == "zh-CN" else "Invalid candidate block",
+                                  "名额不变" if lang == "zh-CN" else "quota unchanged",
+                                  "未激活" if lang == "zh-CN" else "not active"):
+                        self.assertIn(bm.compact(value), content)
+                    self.assertNotIn(bm.compact("转出方支付" if lang == "zh-CN" else "source account pays"), content)
+                for content in (text, chapter):
+                    for value in ("nep-smartaccount-paymaster.md", "HALT", "AccountCreated", "Transfer", "ASSERT",
+                                  "105 B", "65 B", "0C 01 05", "planId", "0x0B", "perUser",
+                                  "强制迁入" if lang == "zh-CN" else "mandatory migration",
+                                  "隔离快照" if lang == "zh-CN" else "isolated snapshot"):
+                        self.assertIn(bm.compact(value), content)
+
     def test_account_activation_default(self):
         for suffix in (".md", ".zh-CN.md"):
             for name in ("OPERATIONS", "SA-POST-QUANTUM", "SA-PQ-ROADMAP"):
@@ -131,7 +169,7 @@ class PublishedEvidence(unittest.TestCase):
             join = [(0, 1), (2, 3), (1, 4), (3, 4)]
             choice = [(0, 1), (0, 3), (1, 2), (3, 4)]
             for name, diagrams in (
-                ("SmartAccount", {5: [(1, 2), (2, 3)], 6: join, 8: choice, 12: chain, 19: chain, 20: chain}),
+                ("SmartAccount", {5: [(1, 2), (2, 3)], 6: join, 8: choice, 12: chain, 19: chain, 20: chain, 26: chain}),
                 ("Post-Quantum", {4: join, 10: [(0, 3), (1, 3), (2, 3)], 13: chain, 15: chain, 19: chain, 21: choice}),
             ):
                 with self.subTest(lang=lang, protocol=name):
@@ -162,14 +200,14 @@ class PublishedEvidence(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"PASS: {task}", result.stdout)
         for lang in ("zh-CN", "en-US"):
-            for name, size in (("SmartAccount", 25), ("Post-Quantum", 22)):
+            for name, size, chapters in (("SmartAccount", 27, 13), ("Post-Quantum", 22, 12)):
                 stem = bm.DOCS / f"Neo-{name}-Protocol-Design-{lang}"
                 deck = bm.Presentation(stem.with_suffix(".pptx"))
                 self.assertEqual(len(deck.slides), size)
                 with bm.pymupdf.open(bm.DOCS / f"Neo-{name}-Whitepaper-{lang}.pdf") as pdf:
-                    self.assertEqual(len(pdf.get_toc()), 12)
+                    self.assertEqual(len(pdf.get_toc()), chapters)
                     paper = "".join(page.get_text() for page in pdf)
-                    self.assertEqual(len(pdf[1].get_links()), 12)
+                    self.assertEqual(len(pdf[1].get_links()), chapters)
                 visible = str([list(bm.slide_content(s)) for s in deck.slides])
                 if name == "Post-Quantum":
                     self.assertIn("DsaTx · 32 B", paper)
@@ -185,6 +223,8 @@ class PublishedEvidence(unittest.TestCase):
                         for key in ("rotateCustody", "grantSessionKey", "initiateRecovery"):
                             self.assertIn(key, text)
                     else:
+                        payer = "更换付款人" if lang == "zh-CN" else "changing the payer"
+                        self.assertIn(bm.compact(payer), bm.compact(text).lower())
                         for key in ("SmartAccount.verify", "DsaTx", "HF_PostQuantum", "ML-DSA-65"):
                             self.assertIn(key, text)
                         for key in ("CheckSigGeneric", "PostQuantumWitnessHeight", "Dnative"):
@@ -214,7 +254,7 @@ class PublishedEvidence(unittest.TestCase):
                 with bm.pymupdf.open(paper) as pdf:
                     self.assertTrue(pdf[0].get_images())
                     destinations = [link.get("page") for link in pdf[1].get_links()]
-                    for i in range(1, 13):
+                    for i in range(1, 14):
                         page = next(p.number for p in pdf if f"[SEC-{i:02}]" in p.get_text())
                         self.assertIn(page, destinations)
                         destinations.remove(page)
@@ -304,7 +344,7 @@ class PublishedEvidence(unittest.TestCase):
                 for edge in expected:
                     self.assertEqual(html.count(f'data-edge="{edge}"'), 1)
                 with bm.pymupdf.open(paper) as pdf:
-                    self.assertEqual(len(pdf), 24 if truth.get("protocol") == "pq" else 32)
+                    self.assertEqual(len(pdf), 24 if truth.get("protocol") == "pq" else 34)
                     visible = bm.compact(pdf[3].get_text())
                 for name in names:
                     self.assertIn(bm.compact(name), visible)
@@ -315,7 +355,7 @@ class PublishedEvidence(unittest.TestCase):
 
     def test_diagram_sources_and_printed_nodes(self):
         for truth, layouts in (
-            (bm.load_truth(), {3: "authority", 5: "timeline", 6: "join", 8: "choice", 19: "handoff"}),
+            (bm.load_truth(), {3: "authority", 5: "timeline", 6: "join", 8: "choice", 19: "handoff", 26: "handoff"}),
             (bm.pq_materials.load(bm.PROTO), {3: "authority", 4: "join", 10: "parts", 19: "handoff", 21: "choice"}),
         ):
             for deck, script, paper, lang in bm.outputs(truth):

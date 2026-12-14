@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Paymaster private-network builds
+
+- Build all validating nodes and the matching dBFT plugin from the same reviewed revision with `EnablePaymaster=true`. Record the native assembly and plugin hashes, network magic and activation heights. The base profile digest alone cannot identify this extension.
+- Keep the default build on the base ABI. For a Paymaster network, check that `HF_Paymaster` is at or after SmartAccount activation. Confirm the parent manifest before management and a committed plan before sponsorship. Reject mixed releases before starting validators.
+- Ship the overlay, plugin patch, node configuration and [activation and replay checks](tests/localchain/PAYMASTER.md) together. A change to trial validation requires coordinated deployment even if transaction bytes are unchanged.
+
 ### Account identity and payments
 
 - Unify all new accounts on the 60 B SmartAccount proxy. Register keys once, retain traditional N3 scripts and return nine fields from `getProtocolInfo()`.

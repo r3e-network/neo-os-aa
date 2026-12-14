@@ -410,7 +410,15 @@ namespace Neo.Wallets
             networkFee += size * feePerByte + attributeFee;
             long computedFee = (long)networkFee;
             if (minSessionFeeCap is { } maxCap && !SmartAccount.WithinSessionFeeCap(tx.SystemFee, computedFee, maxCap))
+#if SMARTACCOUNT_PAYMASTER
+            {
+                if (SmartAccount.IsFeeWitness(tx))
+                    throw new ArgumentException("The transaction fees exceed the SmartAccount fee plan limit.", nameof(tx));
+#endif
                 throw new ArgumentException("The transaction fees exceed the SmartAccount session MaxFeePerTx cap.", nameof(tx));
+#if SMARTACCOUNT_PAYMASTER
+            }
+#endif
             return computedFee;
         }
     }

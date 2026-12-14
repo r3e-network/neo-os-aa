@@ -2,7 +2,7 @@
 
 - Deck: `Neo-SmartAccount-Protocol-Design-en-US.pptx`
 - Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
-- Slides: 25 (16:9 widescreen, zero hidden slides)
+- Slides: 27 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
 
@@ -248,7 +248,7 @@ A wallet calling directly and a third party forwarding an instruction present di
 - Direct call · An empty authProof needs a live primary witness and CheckWitness.
 - Forwarding · Supply a DsaAdmin proof covering the action and its parameters.
 - Acceptance · rotateCustody always requires newSig from the incoming key.
-- Sponsorship · Signers[0] pays with scope None. Both signatures bind one transaction.
+- v1 sponsorship · Signers[0] uses None. Sponsor and user sign each transaction.
 
 Changing fees or expiry changes the transaction hash. Collect fresh transaction signatures.
 
@@ -564,3 +564,46 @@ Explain the proxy and registration cost when a long-lived receiving address is c
 **Sources**
 
 - protocol/NEO_SmartAccount_Protocol.md §7, §9
+
+## Slide 26: Users sign with their existing accounts
+
+Sponsors select addresses, contract version, method, data and uses per address.
+
+- 1   Sponsor · Sets terms and budget
+- 2   Wallet · Shows action and fee
+- 3   User · Signs the transaction
+- 4   Validators · Check execution
+
+0x05 covers fees only. No forwarding or script loading. ML-DSA-65 openings also qualify.
+
+### Narration
+
+Paymaster is not active in v1. Plans can be public or list up to 64 addresses. Traditional accounts and SmartAccounts can sign. Plans pin the deployment ID, revision and data. The perUser limit counts successes by address.
+
+Signers[0] uses scope None and a 65 B witness with invocation 0C 01 05. The signed transaction binds planId and calls claim with flags 0x0B. A contract update needs a new plan. The first 105 B of an opening bind bootstrapAccount and planId. Mandatory migration requires the source signature.
+
+**Sources**
+
+- protocol/neps/nep-smartaccount-paymaster.md
+
+## Slide 27: Only successful actions consume the budget
+
+Each case starts with 600 GAS. The fee is 4 GAS. The approved method must return Boolean true.
+
+- Trial result · Candidate block · Sponsor settlement
+- Eligible user succeeds · Eligible for inclusion · 596 GAS left, one use recorded
+- Call forwarding · Invalid candidate block · 0 GAS, budget and quota unchanged
+- Opening and transfer pass · Eligible for inclusion · 596 GAS left, one use recorded
+- Failed transfer or FAULT · Invalid candidate block · 0 GAS, budget and quota unchanged
+
+Validators reject the full candidate. The proposer must check the rebuilt block from its parent.
+
+### Narration
+
+Validators execute the ordered block on an isolated snapshot. Local functions may run. Forwarding and dynamic script loading invalidate the trial. Each sponsored action must reach HALT. Opening requires AccountCreated. Migration requires true, ASSERT and a matching Transfer event.
+
+A separate four-node trial budgeted 18 GAS at 6 GAS per claim. A succeeded twice. A third claim failed and B used the final slot. Plans distinguish opening alone, optional transfer and mandatory migration. An included v1 fault still costs fees. Get consent before switching payers.
+
+**Sources**
+
+- protocol/neps/nep-smartaccount-paymaster.md

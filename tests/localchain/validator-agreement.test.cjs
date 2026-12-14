@@ -5,6 +5,7 @@ const { createRequire } = require('node:module');
 const sdkRequire = createRequire(require.resolve('../../sdk/js/package.json'));
 const { p256 } = sdkRequire('@noble/curves/nist.js');
 const { checkAgreement, checkHeader } = require('./validator-agreement.cjs');
+const { startExpress } = require('./neo-express-host.cjs');
 
 // Deterministic local fixtures, unrelated to any Neo Express wallet.
 const secrets = [1, 2, 3, 4].map(i => new Uint8Array(32).fill(i));
@@ -88,6 +89,53 @@ test('four independent observers can report different valid commit subsets', () 
   const proofs = checkAgreement(sample(), validators);
   assert.deepEqual(proofs.map(p => p.signers.length), [3, 3, 3, 3]);
   assert.equal(new Set(proofs.flatMap(p => p.signers)).size, 4);
+});
+
+test('reject out-of-range or non-integer activation heights before launching a chain', async () => {
+  for (const activationHeight of [-1, 2 ** 32, null, 1.5, '16', NaN])
+    await assert.rejects(startExpress(4, { activationHeight }), /UInt32 activation height/);
+});
+
+test('an included fault requires an explicit expectation and four matching observers', () => {
+  const rows = sample();
+  for (const row of rows) row.receipt.vmState = 'FAULT';
+  assert.throws(() => checkAgreement(rows, validators));
+  assert.equal(checkAgreement(rows, validators, 'FAULT').length, 4);
+  assert.throws(() => checkAgreement(sample(), validators, 'FAULT'));
+  rows[2].receipt.vmState = 'HALT';
+  assert.throws(() => checkAgreement(rows, validators, 'FAULT'), /receipt disagreement/);
+  for (const row of rows) row.receipt.vmState = 'BREAK';
+  assert.throws(() => checkAgreement(rows, validators, 'BREAK'));
+});
+
+test('replay signed sponsored controls including a charged fault and a same-account retry', () => {
+  const report = require('../../docs/engineering/NEO-EXPRESS-SPONSORSHIP.json');
+  const { observations, validators, networkMagic, fees, preflight } = report;
+  const fee = BigInt(fees.networkFee) + BigInt(fees.systemFee);
+  assert.equal(report.consensusNodes, 4);
+  assert.deepEqual(preflight, { independent: [true, true], second: [false, false], asserted: ['FAULT', 'FAULT'] });
+  assert.deepEqual(observations.map(r => r.stage), ['opening', 'migration', 'insufficient-source', 'retry']);
+  assert.equal(new Set(observations.map(r => r.accountId)).size, 3);
+  assert.equal(observations[2].accountId, observations[3].accountId);
+  assert.equal(new Set(observations.map(r => r.receipt.txid)).size, 4);
+  let payer = BigInt(report.initialPayerDatoshi);
+  const unit = 100_000_000n;
+  let source = 2n * unit;
+  for (const [index, row] of observations.entries()) {
+    const { receipt, header, witnesses, observers, rejectedDigest, signedDigest } = row;
+    assert.equal(receipt.networkMagic, networkMagic);
+    assert.ok(receipt.height > (observations[index - 1]?.receipt.height ?? 0));
+    checkHeader(header, receipt);
+    const expected = index === 2 ? 'FAULT' : 'HALT';
+    const nodes = observers.map(({ node, pid }, i) => ({ node, pid, validators, receipt, witness: witnesses[i] }));
+    assert.deepEqual(checkAgreement(nodes, validators, expected), observers);
+    assert.notEqual(rejectedDigest, signedDigest);
+    assert.deepEqual(row.rejectionCodes, [-500, -500, -500, -500]);
+    const credit = index === 1 || index === 3 ? unit : 0n;
+    source -= credit;
+    payer -= fee;
+    assert.deepEqual(row.balances.map(BigInt), [payer, source, credit]);
+  }
 });
 
 test('three signatures do not substitute for four node observations', () => {

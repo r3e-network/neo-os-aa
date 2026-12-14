@@ -240,7 +240,7 @@ class Publication(unittest.TestCase):
 
     def test_preamble_and_topic(self):
         conversations = set()
-        self.assertEqual(len(DRAFTS), 8)
+        self.assertEqual(len(DRAFTS), 9)
         for name, draft in DRAFTS.items():
             with self.subTest(name=name):
                 header = draft.split("```", 2)[1].splitlines()[1:]
@@ -255,10 +255,91 @@ class Publication(unittest.TestCase):
                 self.assertIn(VECTORS["profileDigest"], draft)
         self.assertEqual(len(conversations), len(DRAFTS))
 
+    def test_paymaster_wire_vectors(self):
+        draft = DRAFTS["nep-smartaccount-paymaster"]
+        self.assertTrue(draft.isascii())
+        self.assertIn("A failed check invalidates the entire candidate.", draft)
+        self.assertIn("An ordinary transaction that faults after inclusion still pays its fees", draft)
+        fields = dict(re.findall(r"^([A-Za-z0-9 ()]+?) +?= ([0-9a-f]+)(?: repeated \d+ times)?$", draft, re.M))
+
+        def raw(name):
+            return bytes.fromhex(fields[name])
+
+        def digest(data):
+            return hashlib.sha256(data).digest()
+
+        terms = b"\x00" + b"".join(n.to_bytes(w, "little") for n, w in
+            [(1_000_001, 4), (1_100_000, 4), (600_000_000, 8), (60_000_000_000, 8), (100, 4)])
+        self.assertEqual(raw("terms"), terms)
+        sponsor = raw("sponsorId20") * 20
+        core = raw("core20")
+        preimage = (b"NeoSA/FeePlan\x01" + int(fields["networkMagic"]).to_bytes(4, "little")
+                    + core + sponsor + int(fields["epoch"]).to_bytes(8, "big")
+                    + int(fields["rosterGen"]).to_bytes(8, "big") + raw("adminTxHash") * 32)
+        self.assertEqual(len(preimage), 106)
+        self.assertEqual(digest(preimage), raw("planId"))
+        call = b"\x41" + digest(b"System.Contract.Call")[:4]
+
+        def proxy(account_id):
+            return (b"\x0c\x14" + account_id + b"\x12\xc0\x15\x0c\x06verify\x0c\x14" + core + call)
+
+        witness = b"\x03\x0c\x01\x05\x3c" + proxy(sponsor)
+        self.assertEqual(len(witness), 65)
+        self.assertEqual(digest(witness), raw("SHA256(serialized fee witness)"))
+        account = raw("accountId20")
+        self.assertEqual(hashlib.new("ripemd160", digest(proxy(account))).digest(), raw("newProxy20"))
+        script = (b"\x0c\x14" + account + b"\x11\xc0\x1f\x0c\x10bootstrapAccount\x0c\x14"
+                  + core + call + b"\x0c\x20" + raw("planId") + b"\x45")
+        self.assertEqual(len(script), 105)
+        self.assertEqual(digest(script), raw("SHA256(script without transfer)"))
+        script += (b"\x0b\x11\x0c\x14" + raw("newProxy20") + b"\x0c\x14" + raw("source20")
+                   + b"\x14\xc0\x1f\x0c\x08transfer\x0c\x14" + raw("gasHash20") + call + b"\x39")
+        self.assertEqual(len(script), 192)
+        self.assertEqual(digest(script), raw("SHA256(script with transfer)"))
+
+        # Scope bits change the plan terms. They do not change the fee witness.
+        legal = {mode | invitation | source_flag
+                 for mode in range(4) for invitation in (0, 0x80)
+                 for source_flag in ((0, 0x40) if mode == 2 else (0,))}
+        modes = re.findall(r"^\| `(0x[0-9A-F]{2})` \|", draft, re.M)
+        self.assertCountEqual(modes, [f"0x{mode:02X}" for mode in legal])
+        common = terms[1:]
+        required = (b"\xc2" + common + raw("gasHash20") + (1).to_bytes(32, "little")
+                    + (128).to_bytes(32, "little") + raw("source20") + raw("newProxy20"))
+        self.assertEqual(len(required), 153)
+        self.assertEqual(digest(required), raw("SHA256(migration terms)"))
+
+        actor = raw("source20")
+        target = b"\x54" * 20
+        revision = (0x01020304).to_bytes(4, "little") + (0x0506).to_bytes(2, "little")
+        offsets = re.findall(r"^\| (\d+) \| (\d+) \| ([A-Za-z]+) \|",
+                             draft.split("#### Application action", 1)[1].split("####", 1)[0], re.M)
+        self.assertEqual(offsets, [("29", "20", "target"), ("49", "4", "deploymentId"),
+                                   ("53", "2", "updateCounter"), ("55", "4", "perUser"),
+                                   ("59", "1", "methodLength")])
+        self.assertIn("0C 14 <actor20> <arity> C0 1B 0C <methodLength> <method>", draft)
+        for kind, mode, per_user, data, invitees, terms_len, script_len in (
+            ("public", 0x03, 3, b"", b"", 66, 95),
+            ("invited", 0x83, 1, b"\x07\x01", actor, 88, 99),
+        ):
+            with self.subTest(kind=kind):
+                app_terms = (bytes([mode]) + common + target + revision
+                             + per_user.to_bytes(4, "little") + b"\x05claim"
+                             + bytes([len(data)]) + data + invitees)
+                self.assertEqual(len(app_terms), terms_len)
+                self.assertEqual(digest(app_terms), raw(f"SHA256({kind} action terms)"))
+                args = (b"\x0c\x02" + data if data else b"") + b"\x0c\x14" + actor
+                arity = b"\x12" if data else b"\x11"
+                action = (b"\x0c\x20" + raw("planId") + b"\x45" + args + arity
+                          + b"\xc0\x1b\x0c\x05claim\x0c\x14" + target + call + b"\x39")
+                self.assertEqual(len(action), script_len)
+                self.assertEqual(digest(action), raw(f"SHA256({kind} action script)"))
+
     def test_distinct_format_owners(self):
         for name, title, marker in [
             ("pq-native-witness", "Signature Algorithms", "Cross-Family Cryptographic Scheme Registry"),
             ("smartaccount-verification-script", "Verification Script", '0C 06 || UTF8("verify")'),
+            ("smartaccount-paymaster", "Fee Sponsorship", 'ASCII("NeoSA/FeePlan")'),
             ("pq-keystore", "Private Key Encryption", 'AAD = UTF8("neo-pq-keystore")'),
             ("pq-key-derivation", "Key Derivation", "xi(schemeId, account, index) ="),
             ("pq-wallet", "NEP-6 Wallets", '"pqKeystore": {'),
@@ -361,8 +442,8 @@ class Publication(unittest.TestCase):
             self.assertIn(f"| `{row['id']:02}` | `{size:,}` |", WITNESS)
             for factor in (300000, 300001):
                 fee = (((65536 + row["verificationCpuUnits"]) * 1000 + 17381) * factor + 9999999) // 10000000
-                line = next(l for l in WITNESS.split("### TC-4:", 1)[1].splitlines()
-                            if l.startswith(f"| `{row['id']:02}` |"))
+                line = next(entry for entry in WITNESS.split("### TC-4:", 1)[1].splitlines()
+                            if entry.startswith(f"| `{row['id']:02}` |"))
                 self.assertIn(f"`{fee:,}`", line)
 
     def test_boundaries(self):

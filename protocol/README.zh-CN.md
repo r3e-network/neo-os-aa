@@ -10,7 +10,7 @@
 
 新单钥账户可选择 `neo-sa-origin/v1`。钱包用专用 ML-DSA-65 子密钥开户，在同一笔交易中换入独立的日常密钥。确认交易成功和当前权限后再收款。助记词与附加口令可用于定位账户，不能代替独立签名器。换到同算法的另一把密钥也不能消除该算法整体失效的影响。
 
-[钱包与恢复](../docs/SA-WALLET-EXPERIENCE.zh-CN.md) · [八份 NEP 评审索引](https://github.com/neo-project/proposals/issues/245)
+[钱包与恢复](../docs/SA-WALLET-EXPERIENCE.zh-CN.md) · [九份 NEP 评审索引](https://github.com/neo-project/proposals/issues/245)
 
 ### 换钥前的确认
 
@@ -47,4 +47,4 @@ ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,
 - [`requirements.json`](requirements.json) — 稳定需求注册表（`16` 个域共 `55` 条需求）。
 - [`gen_vectors.py`](gen_vectors.py) 与 [`vectors.json`](vectors.json) 覆盖代理脚本、四个签名域、证明大小与钱包样例。
 - [`verify_protocol.py`](verify_protocol.py) — 独立离线校验套件（RFC 8785 指纹、NeoVM 字节码、向量复算、ABI 一致性、需求锚点与 NEP-1 合规检查）。
-- [八份 NEP 草案](neps/README.md)已分别提交独立讨论与草案 PR，见[上游评审索引 #245](https://github.com/neo-project/proposals/issues/245)。运行 `python -X utf8 -B -m unittest protocol.test_nep_publication` 核对本地提案。
+- [九份 NEP 草案](neps/README.md)已分别提交独立讨论与草案 PR，见[上游评审索引 #245](https://github.com/neo-project/proposals/issues/245)。运行 `python -X utf8 -B -m unittest protocol.test_nep_publication` 核对本地提案。

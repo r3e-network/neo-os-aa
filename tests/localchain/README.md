@@ -12,6 +12,66 @@ The test runs the native account inspector against a disposable IPv4 loopback JS
 
 ## Four-validator verification
 
+For the separately activated Paymaster, follow the [four-validator instructions](PAYMASTER.md).
+They cover a live plan, a delayed fork and a control without the fork setting.
+The commands below exercise the base profile.
+
+On four-node networks the runner waits for a common block at height 1 before
+funding. A responsive RPC endpoint at genesis does not establish that the
+validators are relaying transactions. A missing or inconsistent first block
+fails startup. Funding is sent once, with the ordinary inclusion deadline.
+
+To run the base Neo Express integration suite in PowerShell, prepare the
+dependencies in [Neo Express integration](#neo-express-integration), including
+the compiler used for the storage probes. From the repository root run
+
+```powershell
+$suite = Get-ChildItem tests/localchain/neo-express*.integration.cjs -File | Sort-Object Name
+node --test --test-concurrency=1 @($suite.FullName)
+if ($LASTEXITCODE) { throw 'Neo Express integration failed.' }
+```
+
+### Sponsored opening and migration
+
+Run `node --test tests/localchain/neo-express-sponsorship.integration.cjs` using the
+integration prerequisites below. The test starts a private four-validator network.
+It opens a funded ML-DSA-65 sponsor and gives a separate N3 source 2 GAS. New users
+start at zero. Each validator must reject the draft fee witness for opening alone
+and opening with a transfer. The test checks the mempool, ledger, user record, key
+and balances before submitting the same transaction hash with an authorized v1 payer.
+
+For the v1 controls, the sponsor signs each transaction. Opening without a transfer
+and migration of 1 GAS must halt. Requesting 2 GAS with just 1 GAS left must fault
+after inclusion, charge both fees and leave the user unregistered. A fresh signature
+for the same user and a corrected amount must succeed. Only this explicit control
+may expect FAULT. Other scenarios continue to require HALT. Each observer checks
+the signed header, transaction bytes, execution and balances. The runner writes
+public evidence to `out/neo-express-sponsorship.json`. Never use a funded wallet
+or public RPC for this test. The [active test](neo-express-paymaster.active.cjs)
+builds a matching consensus plugin and opts in on a different private network.
+
+The four validators also run the two GAS transfers against the same starting
+balances with `invokescript`. Independently each returns true. In either order
+the second call returns false, and appending its assertion faults the script.
+The calls run in one application snapshot per script, with no submitted transaction
+or plan charge. They test token execution only. The archived [control evidence](../../docs/engineering/NEO-EXPRESS-SPONSORSHIP.json)
+can be checked with `node --test tests/localchain/validator-agreement.test.cjs`.
+
+### Delayed activation
+
+Run `node --test tests/localchain/neo-express-activation.integration.cjs` to check
+an explicitly scheduled `HF_PostQuantum` on four validators. The host accepts
+`startExpress(4, { activationHeight })` with a UInt32 height. The default is still
+zero. Before deployment, all nodes must reject the same signed ML-DSA-65 opening
+and preserve the pre-funded balance. The candidate at the fork height still lacks
+the service in its parent. After that block commits, the opening can use the
+deployed service. The test checks the block sequence, version, actual transaction
+bytes and final registration independently on every validator. It fails if it
+misses a required height. A startup failure retains its original error even if
+shutting down the other validators also fails.
+
+### Governance and threshold controls
+
 Run `node --test tests/localchain/neo-express-governance.integration.cjs` to check overlapping governance requests on a fresh four-node network. One ML-DSA-65 account sets a guardian, proposes a threshold, initiates recovery to one key, then rotates to a different key. Every node must report identical transaction bytes, block hashes and execution results. The test checks both request IDs before rotation and in the cancellation events, then reads the account, address and guardians on every node. All five calls must halt successfully. This check prints the event sequence and does not replace the payment or threshold reports.
 
 Run `node --test tests/localchain/validator-agreement.test.cjs` for the offline checks. They use four in-memory observations and locally signed headers. They check that a missing observer, a repeated node identity, a mismatched transaction or state, or a block without a valid three-of-four witness fails verification. The observer count and the consensus signature threshold have different meanings.

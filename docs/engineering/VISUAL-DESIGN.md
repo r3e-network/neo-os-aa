@@ -10,9 +10,9 @@ Use a white canvas, ink (#092621), jade (#00664f) and a pale mint wash (#edf9f4)
 
 ## Reading and projection
 
-Each A4 whitepaper has 12 chapters. Keep the linked contents page, chapter bookmarks, running page numbers, repeated table heads and unbroken rows. In both English and Chinese, the new account authorization diagram appears on slide 3 and PDF page 4 for both protocols. Move subsequent content forward one page and verify each link after pagination.
+The SmartAccount whitepaper has 13 chapters and the signature whitepaper has 12. Keep the linked contents page, chapter bookmarks, running page numbers, repeated table heads and unbroken rows. In both English and Chinese, the new account authorization diagram appears on slide 3 and PDF page 4 for both protocols. Verify each link after pagination.
 
-SmartAccount has 25 slides and 32 PDF pages. The post-quantum signature protocol has 22 slides and 24 PDF pages. Give every slide, including the cover, speaker notes and a matching script heading. Keep the slides wide, with sentence-level titles, editable tables, a prominent topic and consistent page navigation. Use at least 12 pt for table content. Long code and reference identifiers need a separate line or a wider column.
+SmartAccount has 27 slides and 34 PDF pages. The post-quantum signature protocol has 22 slides and 24 PDF pages. Give every slide, including the cover, speaker notes and a matching script heading. Keep the slides wide, with sentence-level titles, editable tables, a prominent topic and consistent page navigation. Use at least 12 pt for table content. Long code and reference identifiers need a separate line or a wider column.
 
 ## Reproduction
 

@@ -195,6 +195,7 @@ namespace Neo.SmartContract.Native
 
         internal static IReadOnlyList<SignatureSchemeInfo> RegisteredSchemes => s_registeredSchemes;
 
+#if SMARTACCOUNT_TEST_HOOKS
         /// <summary>
         /// Internal test seam for proving post-quantum agility with synthetic future schemes (<c>0x08..0xFF</c>)
         /// or declarative <see cref="SignatureSchemeInfo.Retiring"/> transitions without editing consensus callers.
@@ -229,6 +230,7 @@ namespace Neo.SmartContract.Native
                 RebuildRegisteredSchemes();
             }
         }
+#endif
 
         /// <summary>Looks up a local encoding descriptor. Visibility and authorization depend on height.</summary>
         internal static bool TryGetScheme(BigInteger schemeId, out SignatureSchemeInfo info)
@@ -242,9 +244,10 @@ namespace Neo.SmartContract.Native
             return true;
         }
 
+#if SMARTACCOUNT_TEST_HOOKS
         /// <summary>
         /// Internal test seam allowing unit tests to exercise Retiring rules or reserved schemes (such as 0x07
-        /// SLH-DSA-SHA2-128s) deterministically. Production code leaves this null.
+        /// SLH-DSA-SHA2-128s) deterministically.
         /// </summary>
         internal static SignatureSchemeStatus? StatusOverride { get; set; }
 
@@ -252,6 +255,7 @@ namespace Neo.SmartContract.Native
         /// Per-scheme test override map (only active inside test runs when set).
         /// </summary>
         internal static Func<byte, SignatureSchemeStatus?>? SchemeStatusOverride { get; set; }
+#endif
 
         private static uint SchemeHeight(ApplicationEngine engine) => engine.PersistingBlock?.Index
             ?? (engine.SnapshotCache is not null ? ContractManagement.NextBlockIndex(engine.SnapshotCache) : 0u);
@@ -288,10 +292,12 @@ namespace Neo.SmartContract.Native
             if (!introduced.HasValue || height < introduced) return null;
             if (info.Id == SignatureScheme.FnDsa512 || height >= retired)
                 return SignatureSchemeStatus.ReservedOrInactive;
+#if SMARTACCOUNT_TEST_HOOKS
             if (SchemeStatusOverride?.Invoke(info.Id) is { } scoped)
                 return scoped;
             if (StatusOverride is { } status)
                 return info.Activation is not null || status == SignatureSchemeStatus.Retiring ? status : SignatureSchemeStatus.ReservedOrInactive;
+#endif
             if (!active.HasValue || height < active)
                 return SignatureSchemeStatus.ReservedOrInactive;
             return height >= retiring ? SignatureSchemeStatus.Retiring : SignatureSchemeStatus.Active;
@@ -330,7 +336,7 @@ namespace Neo.SmartContract.Native
                     throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} accepted tampered signature.");
             }
 
-            // Active ML-DSA-65 (0x04) & Reserved SLH-DSA-SHA2-128s (0x07) round-trip & negative KATs
+            // Active ML-DSA-65 (0x04) round trip and negative check.
             MLDsaPrivateKeyParameters mlPriv = MLDsaPrivateKeyParameters.FromSeed(MLDsaParameters.ml_dsa_65, katScalar);
             byte[] mlPk = mlPriv.GetPublicKeyEncoded();
             var mlSigner = new MLDsaSigner(MLDsaParameters.ml_dsa_65, true);
@@ -343,13 +349,25 @@ namespace Neo.SmartContract.Native
             if (VerifySchemeSignature(SignatureScheme.MlDsa65, katDigest, mlPk, mlSig))
                 throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 accepted tampered signature.");
 
-            var slhTestSigner = new SlhDsaSigner(SlhDsaParameters.slh_dsa_sha2_128s, true);
-            if (slhTestSigner is null)
-                throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s unavailable.");
+            // Verify an independent OpenSSL known answer without generating a hash-based key at startup.
+            using var slhKat = typeof(CryptoLib).Assembly.GetManifestResourceStream("Neo.SlhDsaSha2128s.kat");
+            Span<byte> slhPk = stackalloc byte[32];
+            byte[] slhSig = new byte[7856];
+            if (slhKat?.Length != slhPk.Length + slhSig.Length)
+                throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s missing or malformed vector.");
+            slhKat.ReadExactly(slhPk);
+            slhKat.ReadExactly(slhSig);
+            if (!VerifySchemeSignature(SignatureScheme.SlhDsaSha2128s, katDigest, slhPk, slhSig))
+                throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s rejected known answer.");
+            slhSig[0] ^= 0x01;
+            if (VerifySchemeSignature(SignatureScheme.SlhDsaSha2128s, katDigest, slhPk, slhSig))
+                throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s accepted tampered signature.");
 
             bool uovRequired = requireUovLibrary
-                || (TryGetScheme(SignatureScheme.UovIsPkc, out var uovInfo) && uovInfo.Activation is not null)
-                || SchemeStatusOverride?.Invoke(SignatureScheme.UovIsPkc) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring;
+                || (TryGetScheme(SignatureScheme.UovIsPkc, out var uovInfo) && uovInfo.Activation is not null);
+#if SMARTACCOUNT_TEST_HOOKS
+            uovRequired = uovRequired || SchemeStatusOverride?.Invoke(SignatureScheme.UovIsPkc) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring;
+#endif
             if (uovRequired)
             {
                 (int pk, int sig) = UovIsPkcNative.WireSizes();

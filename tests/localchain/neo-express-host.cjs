@@ -43,7 +43,8 @@ function transport(port) {
   };
 }
 
-async function inclusion(rpc, txid) {
+async function inclusion(rpc, txid, expectedState = 'HALT') {
+  assert.ok(expectedState === 'HALT' || expectedState === 'FAULT');
   const until = Date.now() + 45000;
   while (Date.now() < until) {
     let log;
@@ -57,7 +58,7 @@ async function inclusion(rpc, txid) {
       assert.equal(log.executions.length, 1);
       const [execution] = log.executions;
       assert.equal(execution.trigger, 'Application');
-      assert.equal(execution.vmstate, 'HALT', txid + ' ' + execution.exception);
+      assert.equal(execution.vmstate, expectedState, txid + ' ' + execution.exception);
       const transaction = await rpc('getrawtransaction', [txid, true]);
       assert.equal(transaction.hash, txid);
       const block = await rpc('getblock', [transaction.blockhash, true]);
@@ -70,8 +71,25 @@ async function inclusion(rpc, txid) {
   throw Error('Inclusion timeout for ' + txid);
 }
 
-async function startExpress(count = 1) {
+async function waitForFirstBlock(nodes, timeout = 60_000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const counts = await Promise.all(nodes.map(({ rpc }) => rpc('getblockcount', [])));
+    if (counts.every(count => count > 1)) break;
+    assert.ok(Date.now() < deadline, 'validators did not reach height 1, block counts ' + counts.join(', '));
+    await delay(100);
+  }
+  const hashes = await Promise.all(nodes.map(({ rpc }) => rpc('getblockhash', [1])));
+  assert.equal(new Set(hashes).size, 1, 'validators disagree at height 1');
+}
+
+async function startExpress(count = 1, { activationHeight = 0, paymasterHeight } = {}) {
   assert.ok(count === 1 || count === 4, 'expected one or four validators');
+  assert.ok(Number.isInteger(activationHeight) && activationHeight >= 0 && activationHeight <= 0xffffffff,
+    'expected a UInt32 activation height');
+  if (paymasterHeight !== undefined)
+    assert.ok(Number.isInteger(paymasterHeight) && paymasterHeight >= activationHeight && paymasterHeight <= 0xffffffff,
+      'Paymaster requires a UInt32 height at or after SmartAccount activation');
   const parent = await realpath(tmpdir());
   const dir = await mkdtemp(join(parent, 'sa-express-'));
   async function dispose() {
@@ -82,10 +100,9 @@ async function startExpress(count = 1) {
     await rm(resolved, { recursive: true, maxRetries: 5, retryDelay: 250 });
   }
   try {
-    const host = await launch(dir, count);
+    const host = await launch(dir, count, activationHeight, paymasterHeight);
     return { ...host, scratch: dir, async close() {
-      await host.close();
-      await dispose();
+      try { await host.close(); } finally { await dispose(); }
     } };
   } catch (error) {
     await dispose();
@@ -93,13 +110,15 @@ async function startExpress(count = 1) {
   }
 }
 
-async function launch(dir, count) {
+async function launch(dir, count, activationHeight, paymasterHeight) {
   const runtime = join(dir, 'runtime');
   const input = join(dir, 'test.neo-express');
   const host = join(runtime, 'neoxp.dll');
   const options = { cwd: dir, windowsHide: true, timeout: 90000, maxBuffer: 4 * 1024 * 1024 };
   const command = (...args) => run('dotnet', [host, ...args], options);
-  await run('pwsh', ['-NoProfile', '-File', join(__dirname, 'build-neo-express.ps1'), '-Work', dir], { ...options, timeout: 240_000 });
+  const build = ['-NoProfile', '-File', join(__dirname, 'build-neo-express.ps1'), '-Work', dir];
+  if (paymasterHeight !== undefined) build.push('-Paymaster');
+  await run('pwsh', build, { ...options, timeout: 240_000 });
   const identity = {
     express: (await command('--version')).stdout.trim(),
     neoAssemblySha256: await hashFile(join(runtime, 'Neo.dll')),
@@ -107,6 +126,8 @@ async function launch(dir, count) {
     consensusNodes: count,
   };
   const reserved = await ports(count * 2);
+  if (paymasterHeight !== undefined)
+    identity.dbftAssemblySha256 = await hashFile(join(runtime, 'DBFTPlugin.dll'));
   const nodes = [];
   const running = n => n.child.exitCode === null && n.child.signalCode === null;
   const close = async () => {
@@ -134,7 +155,10 @@ async function launch(dir, count) {
     config['consensus-nodes'].forEach((entry, i) => {
       Object.assign(entry, { 'rpc-port': reserved[i * 2], 'tcp-port': reserved[i * 2 + 1] });
     });
-    config.settings = { 'protocol.Hardforks.HF_PostQuantum': '0', 'chain.SecondsPerBlock': '1', 'rpc.BindAddress': '127.0.0.1' };
+    config.settings = { 'protocol.Hardforks.HF_PostQuantum': String(activationHeight),
+      'chain.SecondsPerBlock': '1', 'rpc.BindAddress': '127.0.0.1' };
+    if (paymasterHeight !== undefined)
+      config.settings['protocol.Hardforks.HF_Paymaster'] = String(paymasterHeight);
     await writeFile(input, JSON.stringify(config));
     for (let node = 0; node < count; node++) {
       const rpc = transport(reserved[node * 2]);
@@ -142,7 +166,7 @@ async function launch(dir, count) {
         cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       });
       const entry = { node, child, pid: child.pid, exit: once(child, 'exit'), rpc, log: '',
-        inclusion: txid => inclusion(rpc, txid) };
+        inclusion: (txid, expectedState) => inclusion(rpc, txid, expectedState) };
       nodes.push(entry);
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => {
         entry.log = (entry.log + chunk).slice(-2000);
@@ -168,6 +192,7 @@ async function launch(dir, count) {
       assert.equal(new Set(entry.validators).size, count, 'unexpected validator count');
       assert.deepEqual(entry.validators, nodes[0].validators);
     }
+    if (count === 4) await waitForFirstBlock(nodes);
     return {
       rpc, identity, networkMagic, genesisHash, close, nodes, validators: nodes[0].validators,
       inclusion: nodes[0].inclusion,
@@ -180,8 +205,10 @@ async function launch(dir, count) {
       },
     };
   } catch (error) {
-    await close();
+    try { await close(); } catch (shutdown) {
+      throw new AggregateError([error, shutdown], 'Neo Express startup and shutdown failed', { cause: error });
+    }
     throw error;
   }
 }
-module.exports = { startExpress };
+module.exports = { startExpress, waitForFirstBlock };

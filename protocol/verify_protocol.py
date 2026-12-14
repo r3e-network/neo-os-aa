@@ -311,7 +311,6 @@ def main():
 
         # Cross-check Layer-2 KAT presence directly inside NEP markdowns
         derivation_txt = (NEPS_DIR / "nep-pq-key-derivation.md").read_text(encoding="utf-8")
-        ci_txt = (NEPS_DIR / "nep-smartaccount-client-interop.md").read_text(encoding="utf-8")
         hw_txt = (NEPS_DIR / "nep-pq-hardware-signer.md").read_text(encoding="utf-8")
         for row in pq_seed["zoo24Vectors"]:
             check(row["xiHex"] in derivation_txt, f"nep-pq-key-derivation.md missing xi KAT {row['xiHex']}")
@@ -347,6 +346,7 @@ def main():
         NEPS_DIR / "nep-pq-keystore.md",
         NEPS_DIR / "nep-smartaccount-client-interop.md",
         NEPS_DIR / "nep-pq-hardware-signer.md",
+        NEPS_DIR / "nep-smartaccount-paymaster.md",
     ]
     actual_nep_names = sorted(p.name for p in NEPS_DIR.glob("nep-*.md"))
     expected_nep_names = sorted(p.name for p in nep_files)

@@ -231,6 +231,16 @@ test('GitHub workflows align to SmartAccount gates, pinned actions, and never wa
   assert.match(corpus, /apt-get install -y coq/);
 });
 
+test('native workflow tests Paymaster separately from the base release', () => {
+  const workflow = readWorkflow(new URL('../.github/workflows/native-profile.yml', import.meta.url));
+  const steps = workflow.split('      - name: ');
+  const feeTests = steps.filter(step => step.includes('-p:EnablePaymaster=true'));
+  assert.equal(feeTests.length, 1);
+  assert.ok(feeTests[0].includes('dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release'));
+  assert.ok(feeTests[0].includes('--artifacts-path "$RUNNER_TEMP/paymaster"'));
+  assert.ok(feeTests[0].includes('NEOOS_NATIVE_CORE_SOURCE:'));
+});
+
 test('native workflow tracks wallet vectors for pushes and pull requests', () => {
   const workflow = readWorkflow(new URL('../.github/workflows/native-profile.yml', import.meta.url));
   const filters = workflow.split('  workflow_dispatch:')[0].split('    paths:\n').slice(1);

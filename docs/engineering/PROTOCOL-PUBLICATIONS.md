@@ -2,6 +2,10 @@
 
 ## Account terminology and illustrations
 
+The account edition presents Paymaster as a fee service for existing users. The sponsor selects an application revision, method, argument and a limit per signing address. Show the independent checks on the signed request and on the executed call. Keep opening, optional migration and mandatory migration distinct. Preserve the original opening layout, failure semantics and comparison with ordinary v1 payment. The [scope guide](PAYMASTER-SCOPES.md) defines the current local draft.
+
+Keep the three private-chain examples separate. The application plan has 18 GAS for three calls, with at most two successes per signing address. The optional migration plan (`0x01`) has 18 GAS for two openings. The targeted migration plan (`0xC2`) has 12 GAS for two openings that each require a transfer from the named source to an invited proxy. In the signature edition, keep the DsaTx layout and its test vector intact. Explain why changing the payer changes the signed transaction without adding payment rules to the signature registry.
+
 Open both editions with a traditional 40 B single-signature script and a 60 B SmartAccount proxy. Show opening and payment as two uses of the same permanent script.
 
 Explain direct payment, fee sponsorship, address changes and registration separately. Show witness selection per signer, then one application script after successful verification. A wallet can offer ML-DSA-65 with a rotatable SmartAccount from the outset on supporting networks. This is a UX recommendation. It does not change consensus, availability or the wallet defaults. Check both languages, printed opening sections and slide 2, including narrow screens and a change of scheme.
@@ -43,7 +47,7 @@ Omit the selector to build or check both. Each successful task reports its slide
 
 ## Technical edition and reader contract
 
-Each chapter opens with a design question or decision, explains its mechanism and works through a consequence. The paper has a linked contents page, numbered exhibits, text references and a technical appendix. The talks take 25 slides for SmartAccount and 22 for post-quantum signatures, including covers. Each slide includes an editable exhibit and a speaking narrative with local sources. The same bilingual chapter files in `scripts/publications/` supply the body, figure captions and presenter notes. The layout templates keep offline builds independent of a slide editor.
+Each chapter opens with a design question or decision, explains its mechanism and works through a consequence. The paper has a linked contents page, numbered exhibits, text references and a technical appendix. The talks take 27 slides for SmartAccount and 22 for post-quantum signatures, including covers. Each slide includes an editable exhibit and a speaking narrative with local sources. The same bilingual chapter files in `scripts/publications/` supply the body, figure captions and presenter notes. The layout templates keep offline builds independent of a slide editor.
 
 The account walkthrough follows the Neo Express receipt across heights 18–20. It separates opening from payment, identity from authority and logical revocation from storage reclamation. It derives the 2-of-3 mask and inclusive time window, then distinguishes local proof coverage from network adoption. The signature walkthrough reconstructs a digest, measures the serialized witness including length prefixes, explains wallet and device boundaries and separates migration from recovery. Numeric examples are conditional on their stated inputs. Changes to the exhibit structure require matching template slots. Rebuild and check both languages before distributing a replacement.
 

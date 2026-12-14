@@ -36,3 +36,9 @@ For a single-key account the first transaction registers the scheme and public k
 ## Algorithm choice and fee sponsorship
 
 Choose the signing algorithm and authorization policy separately. Launch Active schemes at `HF_PostQuantum` are `01` (`secp256r1`), `02` (`secp256k1`), and `04` (`ML-DSA-65`); schemes `03` (`UOV-Is-pkc`), `05` (`FN-DSA-512`), `06` (`Falcon-padded-512`), and `07` (`SLH-DSA-SHA2-128s`) start **Reserved** (`status = 0`). Never silently downgrade when an Active PQ scheme is unavailable. Independent fee payers (`Signers[0]` in Neo N3 `Transaction`) pay GAS natively without holding spending authority over the account.
+
+**Who pays if the transfer fails?** In v1 the first signer needs enough GAS for the system fee and network fee. When someone else pays, your new address can start with zero GAS. The payer signs each transaction. If an included transfer faults, the payer still pays. Check the receipt and account state before retrying.
+
+**Can I use my current address?** Yes. On a network that separately activates the Paymaster draft (`docs/engineering/PAYMASTER-SCOPES.md`), a sponsor can approve a plan once for a particular application version, method and parameters. You sign the action yourself. A campaign can be open to all addresses or restricted to a list. The limit counts successful calls by signing address. No new account or GAS advance is needed for an eligible call.
+
+The application must return Boolean `true` without forwarding the call or loading another script. Opening and migration have their own plans. A failed action or a failed required transfer cannot be included under the plan. The sponsor pays nothing and the budget and quota stay unchanged. A wallet must ask before switching to self-payment. The extension is inactive in v1.

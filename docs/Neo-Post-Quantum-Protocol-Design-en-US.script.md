@@ -181,7 +181,7 @@ Bytes 27–32 in D spell verify in ASCII. Bytes 35–54 in E contain the service
 
 ## Slide 8: How the signed message binds the transaction
 
-The DsaTx preimage is 101 B. Account authority selects the scheme. Every signer checks the same transaction.
+The DsaTx preimage is 101 B. Changing the payer requires a new signature.
 
 - Offset · Width · Field · Encoding
 - 0–12 · 13 B · Domain, version, network · NeoSA/Tx ‖ 01 ‖ LE32
@@ -193,7 +193,7 @@ DsaTx = SHA256(preimage). Scheme 04 signs the 32 B digest in pure ML-DSA-65 mode
 
 ### Narration
 
-Hash the standard unsigned transaction serialization. Encode the network magic in four little-endian bytes, the two hashes in wire order and both eight-byte counters in big-endian order. A device and wallet can compare these regions before signing.
+Encode network magic in little endian, hashes in wire order and both counters in big endian. The transaction hash binds signer order, fees and script. A new payer changes that hash. Users still authorize the action. Changing a plan ID in the script requires a new signature.
 
 Opening uses zero counters. For a registered account read epoch and rosterGen from one snapshot. Refresh them and the authority after rotation or a roster change. Scheme 04 uses the digest as a message with empty context. HashML-DSA is a distinct algorithm.
 

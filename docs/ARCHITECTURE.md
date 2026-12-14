@@ -33,6 +33,16 @@ flowchart TD
 
 **Reading the diagram.** Each signer follows its own path. For example, a traditional sponsor can pay fees for a SmartAccount transfer. The lower branches illustrate operations a script can combine. SmartAccount proof tags identify single-key or threshold opening (`0x01` / `0x04`), registered single-key or threshold authorization (`0x00` / `0x02`), or a scoped session (`0x03`). Opening rechecks the proof before writing state. Witness scopes still apply during execution. A guard can use `getTxSessionKey` to check the session, quotas and allowlist.
 
+### Who authorizes the fee?
+
+The diagram above describes v1. A sponsor using `buildSponsoredSigners` signs each transaction. An included v1 transaction still incurs fees if execution faults.
+
+The [Paymaster draft](engineering/PAYMASTER-SCOPES.md) requires separate activation. If `HF_Paymaster` first installs the extension at height `H`, transactions can manage plans from `H + 1` once the parent manifest includes the extension. A new plan must itself be committed before use. An absent fork or an earlier height keeps the v1 rules.
+
+The extension gives `Signers[0]` a fee-only witness (`0x05`, scope `None`). Each sponsor can have one current plan. For an application, the user in slot 1 signs the plan ID and exact call as part of the transaction. The validator checks the signer, deployment ID, update counter, method, fixed arguments, limits and expiry. A listed address cannot use the plan to run other code.
+
+Validators also execute the ordered candidate on an isolated snapshot. The approved method must return Boolean `true`. Calls to other contracts, callbacks and dynamic script loading invalidate the trial. Internal functions in the deployed script are allowed. A separate opening plan can omit, permit or require migration. A failed required action invalidates the candidate and discards trial fees and usage. The proposer must recheck the revised block against the parent.
+
 ### Protocol parameters
 
 SmartAccount is a **Neo N3-native Witness-First** consensus upgrade implemented under `contracts/native/`: protocol/ABI version **1** (23 methods / 13 events), record schema **1**, signing domains **4** (`DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`), built-in M-of-N key threshold (`40,320`-block 15 s floor dynamically Policy-scaled to `201,600` blocks on `3 s` MainNet), dual-mode AI-agent session keys (`0x59`/`0x03` with `DirectContract`/`CalledByGuard`, `maxFeePerTx`, Layer-2 `getTxSessionKey`, `revokeAllSessions`), native non-reentrant social recovery (`0x5A`/`0x5B` with the same Policy-calibrated block delay and cleared-guardian `guardianGen` visibility in `getRecovery`), ERC-1271 `verifyMessage`, deterministic binary storage codecs, and zero EVM-style `UserOperation` or module-slot baggage. `SmartAccount` (`0x398dc3f0227d7efac5533ed5ce9937390c158084`) is the sole writable owner of the public-key registry (`0x60`) and account state.

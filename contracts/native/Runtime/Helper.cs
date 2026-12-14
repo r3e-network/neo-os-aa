@@ -271,6 +271,24 @@ namespace Neo.SmartContract
             ReadOnlySpan<byte> proof = proofBlob.Span;
             switch (proof[0])
             {
+#if SMARTACCOUNT_PAYMASTER
+                case SmartAccount.ProofTagFee:
+                {
+                    if (proof.Length != 1 || !SmartAccount.TryReadFeePayer(tx, out var payer) || payer != accountId
+                        || !settings.IsHardforkEnabled(Hardfork.HF_Paymaster, activationHeight))
+                        return -1;
+                    // Admission executes the native verifier. Quoting does not, so apply the plan here
+                    // and let the wallet enforce its limit after all witness and byte fees are known.
+                    if (!checkCurrentNetFee)
+                    {
+                        if (!SmartAccount.TryMatchFeePlan(settings, snapshot, activationHeight, tx,
+                                out _, out ulong limit, quote: true))
+                            return -1;
+                        sessionMaxFeePerTx = limit;
+                    }
+                    return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, 0);
+                }
+#endif
                 case SmartAccountProtocol.ProofTagSingle:
                 {
                     if (!snapshot.TryGet(StorageKey.Create(saContractId, SmartAccountProtocol.PrefixAccountControl, accountId), out StorageItem? item)

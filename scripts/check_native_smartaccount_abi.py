@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Check the SmartAccount Witness-First ABI, manifest fixture, shared manifest, and profile constants."""
+"""Check the SmartAccount Witness-First ABI, manifest fixture, shared manifest, and profile constants.
+
+The ordinary build must still expose the 23 v1 methods and 13 events. The
+SMARTACCOUNT_PAYMASTER build may add exactly the four HF_Paymaster methods
+in the fee sponsorship draft. Both projections must preserve all v1 exports,
+events, fees, profile constants and CryptoLib registration boundaries.
+"""
 import argparse
 import hashlib
 import json
@@ -24,7 +30,7 @@ METHOD = re.compile(
     r"\[\s*ContractMethod\(\s*(?:Hardfork\.(\w+)\s*,\s*)?"
     r"CpuFee\s*=\s*(BaseCpuFee|\d+)\s*,\s*RequiredCallFlags\s*=\s*"
     r"(CallFlags\.\w+(?:\s*\|\s*CallFlags\.\w+)*)\s*\)\s*\]\s*"
-    r"(?:private|public|internal|protected)\s+(?:async\s+)?"
+    r"(?:private|public|internal|protected)\s+(?:static\s+)?(?:async\s+)?"
     r"(\S+)\s+(\w+)\s*\(([^()]*)\)"
 )
 EVENT = re.compile(
@@ -134,13 +140,52 @@ def string_constants(sources):
     return table
 
 
-def source_abi(native, base_cpu):
+def paymaster_methods():
+    sponsor = parameter("sponsorId", "Hash160")
+    expected = parameter("expectedId", "ByteArray")
+    signatures = (
+        ("setFeePlan", "ByteArray", "All", [sponsor, expected, parameter("terms", "ByteArray")]),
+        ("revokeFeePlan", "Void", "All", [sponsor, expected]),
+        ("getFeePlan", "Array", "ReadStates", [sponsor]),
+        ("hasUsedFeePlan", "Boolean", "ReadStates",
+         [sponsor, parameter("planId", "ByteArray"), parameter("accountId", "Hash160")]),
+    )
+    return [
+        {"name": name, "returntype": result, "parameters": fields, "safe": flags == "ReadStates",
+         "callFlags": flags, "activeIn": "HF_Paymaster"}
+        for name, result, flags, fields in signatures
+    ]
+
+
+def project_source(text, filename, paymaster):
+    """Read the production profile. Only the crypto registry may contain test hooks."""
+    guards = {"#if SMARTACCOUNT_PAYMASTER": paymaster}
+    if filename == "CryptoLib.PostQuantum.cs":
+        guards["#if SMARTACCOUNT_TEST_HOOKS"] = False
+    include = None
+    output = []
+    for line in text.splitlines():
+        directive = line.strip()
+        if include is None and directive in guards:
+            include = guards[directive]
+        elif include is not None and directive == "#endif":
+            include = None
+        elif re.match(r"#\s*(?:if|elif|else|endif|define|undef)\b", directive):
+            raise ValueError(f"{filename}: unsupported conditional {directive!r}")
+        elif include is not False:
+            output.append(line)
+    require(include is None, f"{filename}: unterminated conditional")
+    return "\n".join(output)
+
+
+def source_abi(native, base_cpu, *, paymaster=False):
     methods, events, raw_events, sources = [], [], [], {}
     for path in sorted(native.glob("*.cs")):
         text = COMMENTS_OR_STRINGS.sub(
             lambda m: " " if m[0].startswith(("//", "/*")) else m[0],
             path.read_text(encoding="utf-8"),
         )
+        text = project_source(text, path.name, paymaster)
         sources[path.name] = text
         if not path.name.startswith("SmartAccount"):
             continue
@@ -421,15 +466,18 @@ def validate(declaration, fixture, parameters, native, shared_manifest=SHARED_MA
     digest = declaration["profileParameterDigest"]
     require(profile_digest(parameters) == digest, "profile digest differs from canonical ABI")
 
-    source_methods, source_events, sources, str_table = source_abi(native, base_cpu)
-    compare_rows(methods, source_methods, METHOD_FIELDS + ("callFlags", "activeIn"), "source method")
-    compare_rows(events, source_events, EVENT_FIELDS + ("id",), "source event")
-    require(all(row["activeIn"] == "HF_PostQuantum" for row in source_events),
-            "all SmartAccount events must declare Hardfork.HF_PostQuantum")
-    require(str_table.get("SmartAccountProtocol.ProfileDigestHex") == digest,
-            "source SmartAccountProtocol.ProfileDigestHex differs from canonical profile")
-    check_wire_constants(sources, profile)
-    check_cryptolib_verify_by_key_hash(sources, base_cpu)
+    for enabled in (False, True):
+        source_methods, source_events, sources, str_table = source_abi(native, base_cpu, paymaster=enabled)
+        expected = sorted(methods + paymaster_methods(), key=lambda row: row["name"]) if enabled else methods
+        label = "Paymaster source" if enabled else "source"
+        compare_rows(expected, source_methods, METHOD_FIELDS + ("callFlags", "activeIn"), f"{label} method")
+        compare_rows(events, source_events, EVENT_FIELDS + ("id",), f"{label} event")
+        require(all(row["activeIn"] == "HF_PostQuantum" for row in source_events),
+                "all SmartAccount events must declare Hardfork.HF_PostQuantum")
+        require(str_table.get("SmartAccountProtocol.ProfileDigestHex") == digest,
+                "source SmartAccountProtocol.ProfileDigestHex differs from canonical profile")
+        check_wire_constants(sources, profile)
+        check_cryptolib_verify_by_key_hash(sources, base_cpu)
 
     require(fixture["name"] == declaration["name"] == "SmartAccount", "manifest name differs from SmartAccount")
     extra = fixture["extra"]["smartAccount"]
@@ -457,7 +505,8 @@ def main():
     declaration = load(ABI)
     check_profile_metadata(load(PROFILE))
     validate(declaration, load(args.fixture), PARAMETERS, NATIVE, SHARED_MANIFEST, SHARED_SDK)
-    print(f"SmartAccount native ABI verified: {len(declaration['methods'])} methods, {len(declaration['events'])} events")
+    print(f"SmartAccount native ABI verified: {len(declaration['methods'])} methods, {len(declaration['events'])} events"
+          f"; opt-in HF_Paymaster adds {len(paymaster_methods())} methods")
 
 
 if __name__ == "__main__":

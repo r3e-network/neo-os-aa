@@ -1,6 +1,7 @@
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
+using Akka.Actor;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Neo.Extensions;
 using Neo.Ledger;
@@ -10,10 +11,14 @@ using Neo.SmartContract;
 using Neo.SmartContract.Native;
 using Neo.VM;
 using Neo.VM.Types;
+using Neo.Wallets;
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
 using Array = Neo.VM.Types.Array;
 using static Neo.UnitTests.SmartContract.Native.SmartAccountTestSupport;
 
@@ -23,7 +28,7 @@ namespace Neo.UnitTests.SmartContract.Native
     public class UT_SmartAccount_BootstrapAndVerify
     {
         [TestMethod]
-        public void FundingAndWitnessCountKeepTheirNativeValidationOrder()
+        public async Task FundingAndWitnessCountKeepTheirNativeValidationOrder()
         {
             var settings = SaSettings;
             var snapshot = CreateSnapshot(settings);
@@ -41,6 +46,253 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual(VerifyResult.Invalid, CheckState());
             tx.Signers = [];
             Assert.AreEqual(VerifyResult.Invalid, CheckState());
+
+            await SponsoredPqOpeningsCommitTransfersAndChargeIncludedFaults();
+        }
+
+        private static async Task SponsoredPqOpeningsCommitTransfersAndChargeIncludedFaults()
+        {
+            const long gas = 100_000_000;
+            KeyPair validator = new(SHA256.HashData("opening validator"u8));
+            KeyPair sponsor = new(SHA256.HashData("opening sponsor"u8));
+            KeyPair source = new(SHA256.HashData("token source"u8));
+            var settings = TestProtocolSettings.SoleNode with
+            {
+                StandbyCommittee = [validator.PublicKey], SeedList = [],
+                Hardforks = TestProtocolSettings.SoleNode.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1)
+            };
+            using TestBlockchain.TestNeoSystem system = new(settings);
+            var timeout = TimeSpan.FromSeconds(10);
+            var parent = system.GenesisBlock;
+            byte[] consensus = Contract.CreateMultiSigRedeemScript(1, [validator.PublicKey]);
+            byte[] payerScript = Contract.CreateSignatureRedeemScript(sponsor.PublicKey);
+            byte[] sourceScript = Contract.CreateSignatureRedeemScript(source.PublicKey);
+            var payer = payerScript.ToScriptHash();
+            var from = sourceScript.ToScriptHash();
+            BigInteger Balance(UInt160 address) => NativeContract.GAS.BalanceOf(system.StoreView, address);
+            Witness Sign(IVerifiable item, KeyPair key, byte[] script) => new()
+            {
+                InvocationScript = PushMinimal(item.Sign(key, settings.Network)), VerificationScript = script
+            };
+            Transaction Call(byte[] script, params Signer[] signers) => new()
+            {
+                Script = script, Signers = signers, Attributes = [], Witnesses = [],
+                SystemFee = 5 * gas, NetworkFee = gas, ValidUntilBlock = 10
+            };
+            Block Candidate(Transaction tx)
+            {
+                var header = new Header
+                {
+                    Index = parent.Index + 1, PrevHash = parent.Hash, Timestamp = parent.Timestamp + 15_000,
+                    NextConsensus = parent.NextConsensus, MerkleRoot = tx.Hash, Witness = Witness.Empty
+                };
+                header.Witness = Sign(header, validator, consensus);
+                return new Block { Header = header, Transactions = [tx] };
+            }
+            async Task Include(Transaction tx, VMState expected)
+            {
+                Assert.AreEqual(VerifyResult.Succeed, tx.Verify(settings, system.StoreView, new TransactionVerificationContext(), []));
+                var block = Candidate(tx);
+                var relay = await system.Blockchain.Ask<Blockchain.RelayResult>(block, timeout);
+                Assert.AreEqual(VerifyResult.Succeed, relay.Result);
+                Assert.AreEqual(block.Hash, NativeContract.Ledger.CurrentHash(system.StoreView));
+                Assert.AreEqual(expected, NativeContract.Ledger.GetTransactionState(system.StoreView, tx.Hash)?.State);
+                parent = block;
+            }
+
+            using ScriptBuilder fund = new();
+            foreach (var (to, amount) in new[] { (payer, 18 * gas), (from, 2 * gas) })
+                fund.EmitDynamicCall(NativeContract.GAS.Hash, "transfer", consensus.ToScriptHash(), to, amount, null).Emit(OpCode.ASSERT);
+            var funding = Call(fund.ToArray(), new Signer { Account = consensus.ToScriptHash(), Scopes = WitnessScope.CalledByEntry });
+            funding.Witnesses = [Sign(funding, validator, consensus)];
+            Assert.IsFalse(settings.IsSmartAccountEnabled(0));
+            Assert.IsTrue(settings.IsSmartAccountEnabled(1));
+            Assert.IsNull(NativeContract.ContractManagement.GetContract(system.StoreView, NativeContract.SmartAccount.Hash));
+            await Include(funding, VMState.HALT);
+            Assert.IsNotNull(NativeContract.ContractManagement.GetContract(system.StoreView, NativeContract.SmartAccount.Hash));
+            Assert.AreEqual((BigInteger)(18 * gas), Balance(payer));
+            Assert.AreEqual((BigInteger)(2 * gas), Balance(from));
+
+            var userA = TestSignerKey.CreateMlDsa65(0xa1);
+            var userB = TestSignerKey.CreateMlDsa65(0xb2);
+            // B's first transfer requests more than the source has left. Retry the same identity with the available amount.
+            foreach (var (user, amount, expected) in new[]
+                { (userA, gas, VMState.HALT), (userB, 2 * gas, VMState.FAULT), (userB, gas, VMState.HALT) })
+            {
+                Assert.AreEqual(BigInteger.Zero, Balance(user.ProxyAddress));
+                Assert.IsFalse(SmartAccount.AccountExists(system.StoreView, user.AccountId));
+                var feesBefore = Balance(payer);
+                var sourceBefore = Balance(from);
+                Assert.AreEqual(expected == VMState.HALT, sourceBefore >= amount);
+                using ScriptBuilder script = new();
+                script.EmitDynamicCall(NativeContract.SmartAccount.Hash, "bootstrapAccount", CallFlags.All, user.AccountId.ToArray());
+                script.EmitDynamicCall(NativeContract.GAS.Hash, "transfer", from, user.ProxyAddress, amount, null).Emit(OpCode.ASSERT);
+                var tx = Call(script.ToArray(),
+                    new Signer { Account = payer, Scopes = WitnessScope.None },
+                    new Signer { Account = user.ProxyAddress, Scopes = WitnessScope.CalledByEntry },
+                    new Signer { Account = from, Scopes = WitnessScope.CalledByEntry });
+                var digest = SmartAccountProtocol.ComputeTxDigest(settings.Network, NativeContract.SmartAccount.Hash, user.AccountId, 0, 0, tx.Hash.GetSpan());
+                var proof = BuildBootstrapProofBlob(user.SchemeId, user.PublicKey, user.Sign(digest));
+                var opening = new Witness { InvocationScript = PushMinimal(proof), VerificationScript = user.ProxyScript };
+                var transfer = Sign(tx, source, sourceScript);
+
+                // Scope None restricts application authority. It does not waive the ordinary sender's signature.
+                var unsignedPayer = Call(script.ToArray(), tx.Signers);
+                unsignedPayer.Witnesses = [new Witness { VerificationScript = payerScript }, opening, transfer];
+                Assert.AreEqual(tx.Hash, unsignedPayer.Hash);
+                Assert.AreEqual(VerifyResult.Invalid, unsignedPayer.Verify(settings, system.StoreView, new TransactionVerificationContext(), []));
+                var rejected = await system.Blockchain.Ask<Blockchain.RelayResult>(unsignedPayer, timeout);
+                Assert.AreEqual(VerifyResult.Invalid, rejected.Result);
+                Assert.IsFalse(system.MemPool.ContainsKey(unsignedPayer.Hash));
+                Assert.AreEqual(feesBefore, Balance(payer));
+                Assert.IsFalse(NativeContract.Ledger.ContainsTransaction(system.StoreView, unsignedPayer.Hash));
+
+                tx.Witnesses = [Sign(tx, sponsor, payerScript), opening, transfer];
+                await Include(tx, expected);
+                bool committed = expected == VMState.HALT;
+                Assert.AreEqual(feesBefore - tx.SystemFee - tx.NetworkFee, Balance(payer));
+                Assert.AreEqual(sourceBefore - (committed ? amount : 0), Balance(from));
+                Assert.AreEqual((BigInteger)(committed ? amount : 0), Balance(user.ProxyAddress));
+                Assert.AreEqual(committed, SmartAccount.AccountExists(system.StoreView, user.AccountId));
+                var account = (Array)InvokeReadOnly(system.StoreView, settings, "getAccount", user.AccountId.ToArray());
+                Assert.AreEqual(committed, account[0].GetBoolean());
+                Assert.AreEqual(committed, SmartAccount.TryResolveRegisteredKey(system.StoreView, user.KeyHash, out var scheme, out var key));
+                if (committed)
+                {
+                    Assert.AreSequenceEqual(user.KeyHash, account[2].GetSpan().ToArray());
+                    Assert.AreEqual(BigInteger.One, account[4].GetInteger());
+                    Assert.AreEqual(SignatureScheme.MlDsa65, scheme.Id);
+                    Assert.IsTrue(key.Span.SequenceEqual(user.PublicKey));
+                }
+            }
+            Assert.AreEqual(BigInteger.Zero, Balance(payer));
+            Assert.AreEqual(BigInteger.Zero, Balance(from));
+            Assert.AreEqual((BigInteger)gas, Balance(userA.ProxyAddress));
+
+            await InactivePaymasterWitnessDoesNotChargeEitherOpeningTemplate();
+
+            async Task InactivePaymasterWitnessDoesNotChargeEitherOpeningTemplate()
+            {
+                var proxyPayer = TestSignerKey.CreateEcdsa(0x73);
+                var core = NativeContract.SmartAccount.Hash;
+                var manifest = NativeContract.ContractManagement.GetContract(system.StoreView, core).Manifest;
+                foreach (string method in new[] { "setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan" })
+                    Assert.IsNull(manifest.Abi.GetMethod(method, -1));
+
+                using ScriptBuilder deposit = new();
+                foreach (var (to, amount) in new[] { (proxyPayer.ProxyAddress, 18 * gas), (from, gas) })
+                    deposit.EmitDynamicCall(NativeContract.GAS.Hash, "transfer", consensus.ToScriptHash(), to, amount, null).Emit(OpCode.ASSERT);
+                var funds = Call(deposit.ToArray(), new Signer { Account = consensus.ToScriptHash(), Scopes = WitnessScope.CalledByEntry });
+                funds.Witnesses = [Sign(funds, validator, consensus)];
+                await Include(funds, VMState.HALT);
+
+                Witness Opening(TestSignerKey key, Transaction tx)
+                {
+                    var digest = SmartAccountProtocol.ComputeTxDigest(settings.Network, core, key.AccountId, 0, 0, tx.Hash.GetSpan());
+                    var proof = BuildBootstrapProofBlob(key.SchemeId, key.PublicKey, key.Sign(digest));
+                    return new Witness { InvocationScript = PushMinimal(proof), VerificationScript = key.ProxyScript };
+                }
+
+                var self = Call(SmartAccountProtocol.BuildBootstrapPrefixScript(proxyPayer.AccountId),
+                    new Signer { Account = proxyPayer.ProxyAddress, Scopes = WitnessScope.CalledByEntry });
+                self.Witnesses = [Opening(proxyPayer, self)];
+                await Include(self, VMState.HALT);
+                Assert.AreEqual((BigInteger)(12 * gas), Balance(proxyPayer.ProxyAddress));
+                Assert.AreEqual((BigInteger)gas, Balance(from));
+                var planId = DraftMigrationPlanId(settings.Network, proxyPayer, gas);
+
+                foreach (bool migrate in new[] { false, true })
+                {
+                    var user = TestSignerKey.CreateMlDsa65(migrate ? (byte)0xd4 : (byte)0xc3);
+                    using ScriptBuilder script = new();
+                    script.EmitDynamicCall(core, "bootstrapAccount", CallFlags.All, user.AccountId.ToArray());
+                    script.EmitPush(planId).Emit(OpCode.DROP);
+                    Assert.HasCount(105, script.ToArray());
+                    List<Signer> signers =
+                    [
+                        new() { Account = proxyPayer.ProxyAddress, Scopes = WitnessScope.None },
+                        new() { Account = user.ProxyAddress, Scopes = WitnessScope.CalledByEntry }
+                    ];
+                    if (migrate)
+                    {
+                        script.EmitDynamicCall(NativeContract.GAS.Hash, "transfer", from, user.ProxyAddress, gas, null).Emit(OpCode.ASSERT);
+                        signers.Add(new Signer { Account = from, Scopes = WitnessScope.CalledByEntry });
+                    }
+
+                    var signed = Call(script.ToArray(), signers.ToArray());
+                    var opening = Opening(user, signed);
+                    var payment = PaymentWitness(proxyPayer, settings, signed);
+                    signed.Witnesses = migrate ? [payment, opening, Sign(signed, source, sourceScript)] : [payment, opening];
+                    Assert.AreEqual(VerifyResult.Succeed, signed.Verify(settings, system.StoreView, new TransactionVerificationContext(), []));
+
+                    // Reuse every other witness so only the payer's invocation differs.
+                    var draft = Call(signed.Script.ToArray(), signed.Signers);
+                    var feeWitness = new Witness { InvocationScript = PushMinimal([0x05]), VerificationScript = proxyPayer.ProxyScript };
+                    Assert.AreSequenceEqual(new byte[] { 0x0c, 0x01, 0x05 }, feeWitness.InvocationScript.ToArray());
+                    Assert.AreEqual(65, feeWitness.Size);
+                    Assert.IsTrue(SmartAccountProtocol.IsProxyVerificationScript(feeWitness.VerificationScript.Span, out var id));
+                    Assert.AreEqual(proxyPayer.AccountId, id);
+                    Assert.IsTrue(Neo.SmartContract.Helper.TryReadActiveProxyProof(settings, system.StoreView, parent.Index + 1, feeWitness, out var tag));
+                    Assert.AreSequenceEqual(new byte[] { 0x05 }, tag.ToArray());
+                    draft.Witnesses = [feeWitness, .. signed.Witnesses.Skip(1)];
+                    Assert.AreEqual(signed.Hash, draft.Hash);
+                    Assert.IsTrue(payment.VerificationScript.Span.SequenceEqual(feeWitness.VerificationScript.Span));
+                    Assert.AreEqual(VerifyResult.Invalid, draft.VerifyStateIndependent(settings));
+                    Assert.AreEqual(VerifyResult.Invalid, draft.VerifyStateDependent(settings, system.StoreView, new TransactionVerificationContext(), []));
+                    Assert.IsFalse(Candidate(draft).VerifyTransactionsAgainstParent(settings, system.StoreView));
+                    var feesBefore = Balance(proxyPayer.ProxyAddress);
+                    var rejected = await system.Blockchain.Ask<Blockchain.RelayResult>(draft, timeout);
+                    Assert.AreEqual(VerifyResult.Invalid, rejected.Result);
+                    Assert.IsFalse(system.MemPool.ContainsKey(draft.Hash));
+                    Assert.IsFalse(NativeContract.Ledger.ContainsTransaction(system.StoreView, draft.Hash));
+                    Assert.AreEqual(parent.Hash, NativeContract.Ledger.CurrentHash(system.StoreView));
+                    Assert.AreEqual(parent.Index, NativeContract.Ledger.CurrentIndex(system.StoreView));
+                    Assert.AreEqual(feesBefore, Balance(proxyPayer.ProxyAddress));
+                    Assert.AreEqual((BigInteger)gas, Balance(from));
+                    Assert.AreEqual(BigInteger.Zero, Balance(user.ProxyAddress));
+                    Assert.IsFalse(SmartAccount.AccountExists(system.StoreView, user.AccountId));
+                    Assert.IsFalse(SmartAccount.TryResolveRegisteredKey(system.StoreView, user.KeyHash, out _, out _));
+
+                    await Include(signed, VMState.HALT);
+                    Assert.AreEqual(feesBefore - signed.SystemFee - signed.NetworkFee, Balance(proxyPayer.ProxyAddress));
+                    Assert.AreEqual((BigInteger)(migrate ? 0 : gas), Balance(from));
+                    Assert.AreEqual((BigInteger)(migrate ? gas : 0), Balance(user.ProxyAddress));
+                    Assert.IsTrue(SmartAccount.AccountExists(system.StoreView, user.AccountId));
+                }
+            }
+        }
+
+        private static byte[] DraftMigrationPlanId(uint network, TestSignerKey sponsor, long gas)
+        {
+            // Mode 1, heights 7–10, two openings, 6 GAS per opening, optional transfer of exactly 1 GAS.
+            byte[] terms = new byte[113];
+            terms[0] = 1;
+            BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(1), 7);
+            BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(5), 10);
+            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(9), 6 * gas);
+            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(17), 12 * gas);
+            BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(25), 2);
+            NativeContract.GAS.Hash.GetSpan().CopyTo(terms.AsSpan(29));
+            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(49), gas);
+            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(81), gas);
+            using ScriptBuilder sb = new();
+            var core = NativeContract.SmartAccount.Hash;
+            sb.EmitDynamicCall(core, "setFeePlan", CallFlags.All, sponsor.AccountId.ToArray(), System.Array.Empty<byte>(), terms);
+            // A serialization input only. The v1 chain has no plan methods and this transaction is never submitted.
+            var admin = new Transaction
+            {
+                Signers = [new Signer { Account = sponsor.ProxyAddress, Scopes = WitnessScope.CalledByEntry }],
+                Script = sb.ToArray(), Attributes = [], Witnesses = [], SystemFee = 5 * gas, NetworkFee = gas, ValidUntilBlock = 10
+            };
+            Span<byte> input = stackalloc byte[106];
+            "NeoSA/FeePlan\x01"u8.CopyTo(input);
+            BinaryPrimitives.WriteUInt32LittleEndian(input[14..], network);
+            core.GetSpan().CopyTo(input[18..]);
+            sponsor.AccountId.GetSpan().CopyTo(input[38..]);
+            BinaryPrimitives.WriteUInt64BigEndian(input[58..], 1);
+            BinaryPrimitives.WriteUInt64BigEndian(input[66..], 0);
+            admin.Hash.GetSpan().CopyTo(input[74..]);
+            return SHA256.HashData(input);
         }
 
         [TestMethod]

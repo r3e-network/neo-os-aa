@@ -15,6 +15,38 @@ core model mutations typecheck but cannot complete the proofs.
 
 The default command (`python3 formal/verify.py` without `--model-only`) remains **fail-closed** (`FORMAL-NEOVM-COMPILER-REFINEMENT` OPEN) because an abstract Coq model does not establish NeoVM/C# refinement correspondence.
 
+## Atomic sponsorship proposal
+
+The independent [Paymaster draft](../protocol/neps/nep-smartaccount-paymaster.md) has its
+own proof checks. Run `python -B -m unittest formal.test_paymaster_research` with Coq
+8.18 and `coqchk` available. The check compiles [the model](research/PaymasterAtomicity.v)
+in a temporary directory, checks that each theorem is closed and runs the kernel checker.
+The same command checks changes to activation, receipt matching, fees and usage tracking.
+For each change, the modified definitions must still compile and a proof must fail.
+The protocol corpus workflow also runs the Python settlement tests with the shared
+JavaScript transaction builder. Run those locally with
+`python -B -m unittest discover -s formal/research -p test_fee_sponsorship.py`.
+
+The opening model follows a single sponsor and plan over one ordered block. Inputs are the
+activation height, certified parent readiness, height window and receipt facts from
+trial execution. A failed sponsored row anywhere must discard every tentative debit.
+Ordinary faults still cost the payer. A successful candidate must reconcile the GAS
+balance, budget and quota with independent sums. The final usage list must contain
+every sponsored ID in reverse processing order followed by the old list, with no
+duplicates. The single-row rule covers both acceptance and rejection, including
+equality at the fee cap, budget, activation height and window boundaries.
+
+For applications, the same actor may use the plan more than once. The additional
+model counts successful actions per signer and proves how consecutive requests
+share the budget, fee balance, total slots and each signer's allowance.
+If any request fails, settlement restores the entire parent state. The model
+takes eligibility and execution results as inputs. Tests of the interpreter
+and [four-validator network](../tests/localchain/PAYMASTER.md) check those inputs separately.
+
+The model uses exact natural numbers. It assumes valid transaction encodings, witnesses
+and fee amounts. It does not implement NeoVM, verify token balances, simulate consensus
+or prove the C# implementation. These theorems are separate from the v1 counts.
+
 ## Activation of the 60-byte proxy
 
 The core model checks one transaction entry point for a recognized

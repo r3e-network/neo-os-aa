@@ -5,6 +5,11 @@ bilingual presentation decks (.pptx + .script.md) and A4 technical whitepapers (
 
 Reads protocol data, the release evidence ledger, Coq declarations and native source.
 The check compares published contents with the reviewed bilingual templates.
+The account edition keeps v1 sponsorship in the transaction chapter. A separate
+Paymaster chapter shows a sponsored application call and account opening.
+A failed action invalidates the candidate before fees or quota can commit.
+The extension has no assigned NEP number and does not change the v1 ABI or profile.
+Appendix D lists the extension digest separately from the implemented v1 methods.
 
 Usage:
     python scripts/build_materials.py          # build both protocols in English and Chinese
@@ -534,6 +539,14 @@ def technical_detail(truth, slide, zh):
         m = next(x for x in vectors["schemeMetrics"] if x["id"] == 4)
         details = [["10 / 10", "3 B + 10 × 3,309 B + 3 B = 33,096 B"],
                    ["F = 300,000", f'{m["maxThresholdGasAtF300k"]:,} datoshi']]
+    elif topic == (13, "flow"):
+        details = [["03 / 0–34", "0C 20 ‖ planId[32] ‖ 45"],
+                   ["35–60", "0C 02 07 01 ‖ 0C 14 ‖ actor20"],
+                   ["61–92", '12 C0 1B ‖ 0C 05 "claim" ‖ 0C 14 ‖ target20'],
+                   ["93–98", "41 62 7D 5B 52 ‖ 39   (ASSERT)"],
+                   ["开户 0–69" if zh else "Open 0–69", "bootstrapAccount(accountId)"],
+                   ["70–104", "0C 20 ‖ planId[32] ‖ 45"],
+                   ["65 B", "03 ‖ 0C 01 05 ‖ 3C ‖ proxyScript[60]"]]
     if not details:
         return ""
     return '<div class="detail">' + exhibit(details) + '</div>'
@@ -687,7 +700,11 @@ def build_whitepaper_sections(truth, lang):
         rows = [["ID", "Owner", "Status", "Scope"]] + [[r[k] for k in ("id", "owner", "status", "scope")]
                     for r in truth["boundaries"]["boundaries"]]
         appendix("附录 D　项目共用台账" if zh else "Appendix D   Shared project register", exhibit(rows, True),
-                 "<p>" + ("末两项由后量子协议单独验收。" if zh else "The last two items belong to the separate PQ review.") + "</p>")
+                 "<p>" + ("末两项由后量子协议单独验收。Paymaster 扩展需另设 H_fee，且父区块状态中须已有扩展和计划，才能代付。"
+                          "以下四个提案方法独立于 v1 的 23 个方法。" if zh else
+                          "The last two items belong to the separate PQ review. Sponsorship requires H_fee and a parent state "
+                          "with the extension and plan in place. The draft adds four methods beyond the 23 in v1.") +
+                 "</p><p>setFeePlan · revokeFeePlan · getFeePlan · hasUsedFeePlan</p>")
         sections[-1]["body"] += exhibit([["NEP", "SHA-256"]] + [[n["file"], n["sha256"]] for n in truth["neps"]
                                                             if n["file"].startswith("nep-smartaccount")], True)
     return sections

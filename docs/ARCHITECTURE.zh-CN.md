@@ -33,6 +33,16 @@ flowchart TD
 
 **如何读图**　上半部分对每位签名者分别验证。比如，代付者可以用传统账户，转账者用 SmartAccount。下半部分列举交易脚本可以组合的操作。SmartAccount 证明中，`0x01` / `0x04` 对应单钥 / 门限开户，`0x00` / `0x02` 对应已登记单钥 / 门限，`0x03` 对应受限会话。开户调用会重新核验凭据再写入。合约执行仍受见证作用域约束，守卫可通过 `getTxSessionKey` 复核会话、配额与白名单。
 
+### 谁批准手续费支出？
+
+上图描述 v1。用 `buildSponsoredSigners` 安排代付时，付款人逐笔签名。普通交易一旦入块，即使执行失败仍须付费。
+
+[Paymaster 草案](engineering/SMARTACCOUNT-PAYMASTER-DESIGN.zh-CN.md)单独激活。如果 `HF_Paymaster` 在高度 `H` 首次安装扩展，父块清单包含扩展后，最早可在 `H + 1` 管理计划。新计划本身也要先入块，后续交易才能使用。未配置该分叉或尚未达到激活高度时仍按 v1 处理。
+
+扩展为 `Signers[0]` 设置仅支付手续费的见证（`0x05`，作用域 `None`）。每个赞助账户同时最多有一个有效计划。应用代付由第二个签名人签署包含计划编号和完整调用的交易。节点核对签名地址、合约部署编号、更新计数、方法、固定参数、额度与有效期。进入名单只获得指定操作的代付资格。
+
+验证人还会在隔离快照上按区块顺序试执行。应用方法须返回布尔值 `true`。允许同一份合约脚本内的函数调用，禁止跨合约调用、回调和动态加载脚本。开户计划另分为只开户、可选迁入、强制迁入。约定操作失败会使候选块无效，试算费用和次数一并丢弃。提议人须从父块状态重新验证调整后的区块。
+
 ### 协议参数
 
 SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（23 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **5** 个（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、双模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方。

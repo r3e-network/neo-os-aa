@@ -10,7 +10,7 @@ A traditional account embeds a P-256 key in its 40 B single-signature script. A 
 
 New single-key accounts can opt into `neo-sa-origin/v1`. A dedicated ML-DSA-65 child opens the account. The same transaction rotates to a distinct daily key. Confirm execution and current authority before accepting funds. A mnemonic and passphrase can locate the identity but cannot replace an independent signer. Changing keys within one algorithm does not remove dependence on that algorithm.
 
-[Wallet and recovery](../docs/SA-WALLET-EXPERIENCE.md) · [Review all eight NEPs](https://github.com/neo-project/proposals/issues/245)
+[Wallet and recovery](../docs/SA-WALLET-EXPERIENCE.md) · [Review the nine draft NEPs](https://github.com/neo-project/proposals/issues/245)
 
 ### Before a key change
 
@@ -47,4 +47,4 @@ Because no mainnet network has launched yet, SmartAccount drops backward-compati
 - [`requirements.json`](requirements.json) — Stable requirement registry (`55` requirements across `16` domains).
 - [`gen_vectors.py`](gen_vectors.py) and [`vectors.json`](vectors.json) cover the proxy, four domains, proof sizes and wallet examples.
 - [`verify_protocol.py`](verify_protocol.py) — Fail-closed offline verification suite checking JCS digest, NeoVM script opcodes, vectors, ABI parity, requirement anchors, and NEP-1 compliance.
-- [Eight NEP drafts](neps/README.md) — [Upstream review index #245](https://github.com/neo-project/proposals/issues/245). Each proposal has its own discussion and draft PR. Run `python -X utf8 -B -m unittest protocol.test_nep_publication` to check the local drafts.
+- [Nine NEP drafts](neps/README.md) — [Upstream review index #245](https://github.com/neo-project/proposals/issues/245). Each proposal has its own discussion and draft PR. Run `python -X utf8 -B -m unittest protocol.test_nep_publication` to check the local drafts.

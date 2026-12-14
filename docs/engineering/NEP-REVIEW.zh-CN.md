@@ -1,4 +1,4 @@
-# 八份 NEP 的提案范围与评审记录
+# 九份 NEP 的提案范围与评审记录
 
 2026-12-13 · Draft · 以 [协议正文](../../protocol/NEO_SmartAccount_Protocol.md)、[参数](../../protocol/profile.json)、[ABI](../../protocol/smartaccount-native.abi.json) 和 [向量](../../protocol/vectors.json) 为校对依据。各提案独立评审、分别编号。算法注册表与账户服务分层激活。
 
@@ -20,7 +20,7 @@
 
 ## 同步与复核
 
-以每份草案的 `Discussions-To` 和本地索引的单文件 PR 映射为依据。双语索引应能到达全部八份草案。客户端和派生草案共用开户向量，钱包草案保留身份与当前签名器的区别。修改草案后重算目录、字节数和 SHA-256，再生成双语出版物。GitHub 的讨论正文与 PR 描述应说明适用范围、关联提案和复核依据。最后按 PR 最新提交核对文件，保留既有评审对话。索引测试同时核对八份草案合计的 UTF-8 字节数与 LF 行数。归档的阶段性数据按当时版本解释。
+以每份草案的 `Discussions-To` 和本地索引的单文件 PR 映射为依据。双语索引应能到达全部九份草案。客户端和派生草案共用开户向量，钱包草案保留身份与当前签名器的区别。修改草案后重算目录、字节数和 SHA-256，再生成双语出版物。GitHub 的讨论正文与 PR 描述应说明适用范围、关联提案和复核依据。最后按 PR 最新提交核对文件，保留既有评审对话。索引测试同时核对九份草案合计的 UTF-8 字节数与 LF 行数。归档的阶段性数据按当时版本解释。
 
 ## 上游意见与处置
 
@@ -53,6 +53,7 @@
 | `nep-pq-keystore.md` | 私钥加密容器、外部引用及只读记录 | 比对容器和钱包内嵌记录，单独校验绑定地址 |
 | `nep-smartaccount-client-interop.md` | 在线交互、恢复和授权状态 | 检查 SDK 保护等级与会话说明 |
 | `nep-pq-hardware-signer.md` | 设备能力、展示和分帧 | 按四类传输容量复算帧数 |
+| `nep-smartaccount-paymaster.md` | 应用调用、开户与资产迁入的条件代付 | 核对 10 种合法模式字节、使用次数、目标版本和两种应用参数布局，复算计划及脚本向量 |
 
 文件格式沿用 NEP-6 的扩展字段。独立密钥容器可以暂时没有地址，嵌入钱包后必须关联有效收款地址。新账户统一通过 60 B 代理脚本验证。签名算法由链上登记与生效权限确定。传统 Neo N3 地址保持原有规则。钱包需按容器的存储模式判断备份要求，不能从地址反推当前算法。
 
@@ -73,9 +74,21 @@
 | [#249](https://github.com/neo-project/proposals/issues/249) | [#254](https://github.com/neo-project/proposals/pull/254) | [`nep-smartaccount-client-interop.md`](https://github.com/Jim8y/proposals/blob/0476439a5b76e389b811c409da4e30c2f5f708a0/nep-smartaccount-client-interop.md) | `0476439a5b76` |
 | [#250](https://github.com/neo-project/proposals/issues/250) | [#255](https://github.com/neo-project/proposals/pull/255) | [`nep-pq-hardware-signer.md`](https://github.com/Jim8y/proposals/blob/d0c9cede8577f1b00eb4edfb58fa8a04d371a22c/nep-pq-hardware-signer.md) | `d0c9cede8577` |
 
+### 单独评审的 Paymaster 扩展
+
+[讨论 #262](https://github.com/neo-project/proposals/issues/262) · [草稿 PR #263](https://github.com/neo-project/proposals/pull/263) · [开户与迁入版本快照](https://github.com/Jim8y/proposals/blob/5653a3a36774351cc00c8d3aa4a316037af7fc28/nep-smartaccount-paymaster.md) · [本地英文草案](../../protocol/neps/nep-smartaccount-paymaster.md)
+
+第九份草案在上方八份快照之后单独提交。上游链接保留当时的开户与迁入版本。以下说明对应本地新增的[应用代付范围](PAYMASTER-SCOPES.md)。该扩展单独激活，新增 4 个计划方法与专用代付证明。基础 v1 仍为 23 个方法、13 个事件。
+
+用户可用现有单签、多签或已登记的 SmartAccount 所有者权限，签署赞助人预先批准的应用操作，无需另行开户。例如，赞助人可以为领取指定活动权益支付手续费。计划绑定合约地址、部署编号、更新计数、方法和固定参数。应用必须返回布尔值 `true`，执行范围限于目标合约内部。
+
+应用按签名地址累计成功次数，[hasUsedFeePlan](PAYMASTER-PLAN-API.md) 表示至少用过一次。即使查询为真，用户也可能还有剩余次数。开户则按新账户标识限用一次，邀请名单核对新代理地址。赞助人可以允许只开户、允许附带迁入，或要求迁入成功，还可以为必选迁入指定转出地址。
+
+同一区块内的所有申请须合并核对个人次数、计划剩余笔数和总预算。应用调用、开户或约定迁入失败时，整个候选块无效，试算不产生费用或用量记录。重建后须从父状态重验。普通交易仍按原规则收费。发布测试可复算字节向量，已有四节点开户和迁入回执只覆盖当时的测试范围。
+
 ## 校对与交付
 
-见[上游总索引 #245](https://github.com/neo-project/proposals/issues/245) 和[本地八项映射](../../protocol/neps/README.md)。替代关系已分别写入 [#242 结束说明](https://github.com/neo-project/proposals/issues/242#issuecomment-7648654675) 和 [#243 结束说明](https://github.com/neo-project/proposals/pull/243#issuecomment-7648651978)。#218 保留独立讨论。
+见[上游总索引 #245](https://github.com/neo-project/proposals/issues/245) 和[本地九项映射](../../protocol/neps/README.md)。替代关系已分别写入 [#242 结束说明](https://github.com/neo-project/proposals/issues/242#issuecomment-7648654675) 和 [#243 结束说明](https://github.com/neo-project/proposals/pull/243#issuecomment-7648651978)。#218 保留独立讨论。
 
 按 [NEP-1](https://github.com/neo-project/proposals/blob/master/nep-1.mediawiki) 使用 Markdown、Standard 类型、实名作者和独立的讨论链接。编辑分配编号前使用提案文件名在正文记录尚未编号的依赖。Requires 头只列已有正式编号的依赖。每个草案从同一个上游基线单独提交，差异只包含对应文件。旧讨论在新提案可访问后再交叉引用并归档。
 
@@ -89,4 +102,4 @@ python -X utf8 -B scripts/check_native_smartaccount_abi.py
 python -X utf8 -B scripts/build_materials.py --check
 ```
 
-预期八份草案、55 项需求标识、23 个方法与 13 个事件均能追溯。每份提案按主题区分规范条款、示例、设备限制和激活条件。测试向量中的保留方案只演示编码。公开分支仅包含提案正文，参考实现的本地路径不代表已发布的代码版本。
+预期九份草案、55 项需求标识、23 个方法与 13 个事件均能追溯。每份提案按主题区分规范条款、示例、设备限制和激活条件。测试向量中的保留方案只演示编码。公开分支仅包含提案正文，参考实现的本地路径不代表已发布的代码版本。

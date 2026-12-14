@@ -49,7 +49,8 @@ function commitSigners({ receipt, witness }, expected) {
   return signers;
 }
 
-function checkAgreement(rows, validators) {
+function checkAgreement(rows, validators, expectedState = 'HALT') {
+  assert.ok(expectedState === 'HALT' || expectedState === 'FAULT');
   assert.equal(rows.length, 4, 'expected four observers');
   assert.equal(validators.length, 4, 'expected four validators');
   assert.equal(new Set(validators).size, 4, 'expected distinct validators');
@@ -60,7 +61,7 @@ function checkAgreement(rows, validators) {
     assert.deepEqual([...row.validators].sort(), expected, 'validator set');
     assert.deepEqual(row.receipt, rows[0].receipt, 'receipt disagreement on node ' + row.node);
   }
-  assert.equal(rows[0].receipt.vmState, 'HALT');
+  assert.equal(rows[0].receipt.vmState, expectedState);
   return rows.map(row => ({ node: row.node, pid: row.pid, signers: commitSigners(row, expected) }));
 }
 

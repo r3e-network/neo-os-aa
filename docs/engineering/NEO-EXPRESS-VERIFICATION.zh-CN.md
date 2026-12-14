@@ -1,6 +1,52 @@
 # Neo Express 四验证人与单节点链上验证
 
-2026-12-12 至 2026-12-13 · [签名前读取记录](NEO-EXPRESS-SIGNING-SNAPSHOT.json) · [费用对照记录](NEO-EXPRESS-FEE-COMPARISON.json) · [首次验证记录](NEO-EXPRESS-VERIFICATION.json) · [复现步骤](../../tests/localchain/README.md#neo-express-integration)
+2026-12-12 至 2026-12-14 · [签名前读取记录](NEO-EXPRESS-SIGNING-SNAPSHOT.json) · [费用对照记录](NEO-EXPRESS-FEE-COMPARISON.json) · [首次验证记录](NEO-EXPRESS-VERIFICATION.json) · [复现步骤](../../tests/localchain/README.md#neo-express-integration)
+
+## 12 月 14 日应用代付与定向迁入
+
+两条独立私链各使用四个同机验证节点，原生程序集 SHA-256 为 `4033b912ff1a0a9e418ce28b1ea4b559416152ee7ee49933b1aee5e2b75b9b1e`。两次试验均在本地启用 Paymaster。下方初版开户记录使用另一份构建，结果分开统计。
+
+| 模式 | 计划和条件 | 实际结果 |
+| --- | --- | --- |
+| [应用代付](NEO-EXPRESS-PAYMASTER-APPLICATION.json) | 名单计划共 18 GAS，3 笔，每地址最多 2 笔 | A 成功两次后第三次被拒，B 仍可使用最后一笔。更早的公开计划中，方法返回 false 后写入被丢弃 |
+| [定向迁入](NEO-EXPRESS-PAYMASTER-TARGETED.json) | `0xC2` 计划共 12 GAS，限定来源与两个新地址，必须完成迁入 | 三次不合规申请未扣费。两个合格地址各收到 1 GAS，赞助方共支付 12 GAS 手续费 |
+
+[代付验证报告](PAYMASTER-VERIFICATION.zh-CN.md#应用代付与定向迁入)列出每次申请前后的预算和次数，并区分四节点试验与原生 VM 对转调、脚本加载的测试。
+
+## 12 月 14 日集成复测
+
+### 初版开户与迁入构建
+
+**该版本串行复跑 18/18 通过，未跳过。** 在 Windows 上使用 .NET SDK 10.0.116 和 Node.js 24.15.0，耗时 472.7 秒。15 项实际启动 Neo Express，其中 12 项为基础场景，3 项覆盖自动代付与激活配置。另外 3 项离线核验编码和签名。所有链使用同一份 `Neo.dll`，SHA-256 为 `18be07015b5de7225056df4fa43ad2a0d114980a8590ea6dce5985d6af038c9b`。只有配置 `HF_Paymaster` 的链使用重新编译的 dBFT 插件。原始 v1 归档保留原构建摘要。
+
+首轮基础复跑有一次租约代次测试在创世注资时超时，尚未部署探针。启动工具现等四个进程确认同一个第 1 块再注资。未增加入块等待时间，也未自动重发交易。调整后全套通过，不能仅据此确定此前超时的唯一原因。另有 34 项本地链辅助测试通过。
+
+### 基础场景与早期归档
+
+**12 个基础集成场景均有通过记录，其中 9 个使用四验证人、3 个使用单节点。** 分组复跑，未跳过用例。范围见 [Neo Express 集成测试](../../tests/localchain/README.md#four-validator-verification)。另有三条四节点链分别从创世激活 Paymaster、延迟至第 12 块安装、完全省略该设置。详见[启用扩展的四节点实测](PAYMASTER-VERIFICATION.zh-CN.md#初版开户与迁入的四节点存档)及[签名回执](NEO-EXPRESS-PAYMASTER.json)。
+
+使用本地集成的 Neo Express `3.10.1.18+3373db93dd.local`，每项测试都新建临时链。所有节点运行同一个 SmartAccount v1 原生程序集，SHA-256 为 `4d863a482eec9c0f22bcdf9e4c1c442d2f3b40b47c8039759d6be32680bc32de`。所有进程在同一台机器上，结论限于该构建和测试配置。下文早期归档保留各自的网络、区块高度和参数。
+
+| 测试脚本 | 节点数 | 已核对的结果 |
+| --- | ---: | --- |
+| [延迟激活](../../tests/localchain/neo-express-activation.integration.cjs) | 4 | 同一签名的开户交易在候选高度 15、16 被拒。第 16 块部署服务，第 17 块成功登记 |
+| [代付与迁入](../../tests/localchain/neo-express-sponsorship.integration.cjs) | 4 | 16 次未激活见证提交被拒。逐笔签名对照的三笔 HALT、一笔 FAULT 均按账本扣费 |
+| [普通与合并支付](../../tests/localchain/neo-express.integration.cjs) | 1 | 逐步支付、合并开户和支付、两种换钥路径与实际费用 |
+| [四节点共识](../../tests/localchain/neo-express-validators.integration.cjs) | 4 | 16 个交易区块的观测一致，覆盖单钥、4/5、10/10 以及同算法换钥 |
+| [登记和会话](../../tests/localchain/neo-express-registration.integration.cjs) | 1 | 三种登记和授权方式、费用等于会话上限时支付、换钥后旧授权失效 |
+| [治理并发](../../tests/localchain/neo-express-governance.integration.cjs) | 4 | 换钥取消待处理门限和恢复请求，四个节点记录相同的事件顺序 |
+| [回到单钥](../../tests/localchain/neo-express-custody-target.integration.cjs) | 4 | 提案目标与等待窗口一致。本次未等待数十万块执行到期申请 |
+| [门限开销](../../tests/localchain/neo-express-threshold-cost.integration.cjs) | 4 | 在本地单笔系统费 20 GAS 限制下验证两种预登记分配 |
+| [临时存储](../../tests/localchain/neo-express-temporary.integration.cjs) | 1 | 载荷计价和到期清理 |
+| [租约代次](../../tests/localchain/neo-express-lease-epochs.integration.cjs) | 4 | 旧代过期后新代记录仍在 |
+| [标记打包](../../tests/localchain/neo-express-marker-pack.integration.cjs) | 4 | 打包、溢出和续期后记录一致 |
+| [标记清理](../../tests/localchain/neo-express-marker-sweep.integration.cjs) | 4 | 有界清理只移除上一代记录 |
+
+**复跑记录。** 一次代付测试在验证人启动期间退出，关闭其他进程时的错误覆盖了首次错误。测试工具现保留这两个错误。并行运行期间，门限开销测试和额外的四节点支付覆盖率测试各有一次在创世注资时等待入块超过 45 秒。没有确认根因。两项在新链上串行复跑通过，超时设置保持原值。另有 27 项本地链辅助测试通过。激活、代付、四节点支付及观察者测试的串行覆盖率检查，在两个新增集成脚本、链启动工具和一致性检查工具上合计行覆盖率 98.64%，分支覆盖率 95.95%。该统计只覆盖这四个 JavaScript 文件。
+
+**激活边界。** 测试把 `HF_PostQuantum` 与 SmartAccount 的默认激活点都设为 16。四个节点在父块高度 14、15 时查询不到原生服务，收到长见证开户交易均返回 `-509`，余额保持 10 GAS。父块达到 16 后重发原字节，第 17 块成功开户，余额为 4 GAS。四个节点对第 15、16、17 块的区块头版本、前块引用、哈希和最终账户记录达成一致。该测试不涉及 Paymaster 的独立激活高度 `H_fee`。
+
+**如何解读失败。** 见[代付逐块记录](PAYMASTER-VERIFICATION.zh-CN.md#neo-express-四节点代付对照)和[本轮签名证据](NEO-EXPRESS-SPONSORSHIP.json)。只有明确声明预期 FAULT 的用例能接受执行失败。仅靠合约断言可以回滚开户写入，无法撤销已入块的 v1 手续费。未部署的 Paymaster 计划无法在这些节点上完成付费。临时存储与标记实验使用隔离探针，不属于 v1 服务的新接口。
 
 ## 四验证人共识与账户门限
 
