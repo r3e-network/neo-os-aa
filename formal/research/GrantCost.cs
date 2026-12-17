@@ -45,7 +45,7 @@ public class GrantCost
             Assert.AreEqual(10, after);
 
             byte[] Grant(uint end) => Call("grantSessionKey", owner.AccountId, session.KeyHash,
-                1, NativeContract.GAS.Hash, end, 1_000_000_000L, 90, Array.Empty<byte>());
+                1, NativeContract.GAS.Hash, end, 1_000_000_000L, Array.Empty<byte>(), 90, Array.Empty<byte>());
             var revoke = Call("revokeAllSessions", owner.AccountId, 90, Array.Empty<byte>());
             var grant = Grant(150);
             Measure(snapshot, owner, Grant(140), 1);

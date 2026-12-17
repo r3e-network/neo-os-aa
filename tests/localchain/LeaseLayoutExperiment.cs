@@ -152,11 +152,11 @@ public class LeaseLayoutExperiment
             if (i != 0)
                 advance.Add(Measure(snapshot, at, Call(Smart, "revokeAllSessions", Owner.AccountId, 90, Array.Empty<byte>()), 10 * i));
             using var script = new ScriptBuilder();
-            script.EmitPush(Array.Empty<byte>()).EmitPush(90).EmitPush(Budget).EmitPush(150).EmitPush(Target).EmitPush(1);
+            script.EmitPush(Array.Empty<byte>()).EmitPush(90).EmitPush(Array.Empty<byte>()).EmitPush(Budget).EmitPush(150).EmitPush(Target).EmitPush(1);
             if (i == 0 && !registered)
                 script.EmitDynamicCall(Smart, "registerKey", session.SchemeId, session.PublicKey);
             else script.EmitPush(session.KeyHash);
-            script.EmitPush(Owner.AccountId).EmitPush(8).Emit(OpCode.PACK).EmitPush(CallFlags.All)
+            script.EmitPush(Owner.AccountId).EmitPush(9).Emit(OpCode.PACK).EmitPush(CallFlags.All)
                 .EmitPush("grantSessionKey").EmitPush(Smart).EmitSysCall(ApplicationEngine.System_Contract_Call);
             rows.Add(Measure(snapshot, at, script.ToArray(), 10 * i + 1));
         }

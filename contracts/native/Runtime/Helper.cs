@@ -35,9 +35,11 @@ namespace Neo.SmartContract
     {
         /// <summary>
         /// The maximum GAS that can be consumed when <see cref="VerifyWitnesses"/> is called.
-        /// The unit is datoshi, 1 datoshi = 1e-8 GAS
+        /// The unit is datoshi, 1 datoshi = 1e-8 GAS.
+        /// Set to 30 GAS so a worst-case 10-of-10 SQIsign-I threshold witness at F = 300,000
+        /// (2,518,549,002 datoshi, about 25.19 GAS) fits with margin for fee-factor changes.
         /// </summary>
-        public const long MaxVerificationGas = 1_50000000;
+        public const long MaxVerificationGas = 3_000_000_000;
 
         /// <summary>
         /// Calculates the verification fee for a signature address.
@@ -271,11 +273,10 @@ namespace Neo.SmartContract
             ReadOnlySpan<byte> proof = proofBlob.Span;
             switch (proof[0])
             {
-#if SMARTACCOUNT_PAYMASTER
                 case SmartAccount.ProofTagFee:
                 {
                     if (proof.Length != 1 || !SmartAccount.TryReadFeePayer(tx, out var payer) || payer != accountId
-                        || !settings.IsHardforkEnabled(Hardfork.HF_Paymaster, activationHeight))
+                        || !settings.IsHardforkEnabled(Hardfork.HF_Iara, activationHeight))
                         return -1;
                     // Admission executes the native verifier. Quoting does not, so apply the plan here
                     // and let the wallet enforce its limit after all witness and byte fees are known.
@@ -288,7 +289,6 @@ namespace Neo.SmartContract
                     }
                     return SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, parentHeight, proof.Length, 0);
                 }
-#endif
                 case SmartAccountProtocol.ProofTagSingle:
                 {
                     if (!snapshot.TryGet(StorageKey.Create(saContractId, SmartAccountProtocol.PrefixAccountControl, accountId), out StorageItem? item)
@@ -353,7 +353,7 @@ namespace Neo.SmartContract
                             return -1;
                         UInt160 proxy = SmartAccountProtocol.GetAccountAddress(accountId);
                         if (!SmartAccount.AllowsSessionTransaction(tx, proxy, session, activationHeight,
-                            checkCurrentNetFee ? SmartAccount.SessionCheck.Transaction : SmartAccount.SessionCheck.Quote))
+                            checkCurrentNetFee ? SmartAccount.SessionCheck.Transaction : SmartAccount.SessionCheck.Quote, snapshot))
                             return -1;
                         sessionMaxFeePerTx = session.MaxFeePerTx;
                     }

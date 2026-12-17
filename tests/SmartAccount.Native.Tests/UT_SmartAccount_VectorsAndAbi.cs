@@ -404,23 +404,18 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual(1, (int)extra["abiVersion"]!.AsNumber());
             Assert.AreEqual(SmartAccountProtocol.ProfileDigestHex, extra["profileParameterDigest"]!.AsString());
 
-            // The signature registry may activate before the account service or run without it.
             var settings = SmartAccountTestSupport.SaSettings;
-            var delayed = settings with
-            {
-                Hardforks = settings.Hardforks.SetItem(Hardfork.HF_PostQuantum, 2),
-                SmartAccountActivationHeight = 4
-            };
+            var delayed = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_Iara, 4) };
             for (uint height = 1; height <= 5; height++)
-                AssertKeyAbi(delayed, height, registryActive: height >= 2, serviceActive: height >= 4);
-            AssertKeyAbi(delayed with { SmartAccountEnabled = false, SmartAccountActivationHeight = null },
-                5, registryActive: true, serviceActive: false);
+                AssertKeyAbi(delayed, height, registryActive: height >= 4, serviceActive: height >= 4);
+            AssertKeyAbi(delayed with { Hardforks = delayed.Hardforks.Remove(Hardfork.HF_Iara) },
+                5, registryActive: false, serviceActive: false);
 
             static void AssertKeyAbi(ProtocolSettings network, uint height, bool registryActive, bool serviceActive)
             {
                 var crypto = NativeContract.CryptoLib.GetContractState(network, height).Manifest.Abi;
                 var account = NativeContract.SmartAccount.GetContractState(network, height).Manifest.Abi;
-                string context = $"Height {height}, SmartAccountEnabled={network.SmartAccountEnabled}";
+                string context = $"Height {height}, SmartAccountEnabled={network.IsSmartAccountEnabled(height)}";
                 Assert.DoesNotContain(e => e.Name == "KeyRegistered", crypto.Events, context);
                 Assert.IsNull(crypto.GetMethod("registerKey", -1), context);
                 Assert.IsNull(crypto.GetMethod("getKey", -1), context);

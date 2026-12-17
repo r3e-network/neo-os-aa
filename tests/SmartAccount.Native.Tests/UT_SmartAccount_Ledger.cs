@@ -34,8 +34,7 @@ namespace Neo.UnitTests.Ledger
         {
             StandbyCommittee = [Validator.PublicKey],
             SeedList = [],
-            Hardforks = TestProtocolSettings.SoleNode.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1),
-            SmartAccountActivationHeight = 2
+            Hardforks = TestProtocolSettings.SoleNode.Hardforks.SetItem(Hardfork.HF_Iara, 2)
         };
 
         private static Witness Sign(IVerifiable item) => new()

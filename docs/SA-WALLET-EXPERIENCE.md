@@ -93,7 +93,7 @@ Application and finalization take only the account ID. The pending ID can change
 
 ### One account, one verification script
 
-`HF_PostQuantum` enables the scheme registry. When `SmartAccountEnabled` is true, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height must be at least the fork height. Omit it when the service is disabled. Before activation only the original transaction rules apply. At H_SA and later, eligible SmartAccount transactions may use the extended invocation limit. Use the next block height for mempool checks and the block's own height for replay.
+Configure one height H in `Hardforks.HF_Iara` for the signature registry, SmartAccount and Paymaster. Omission keeps the historical rules. An explicit zero deploys at genesis. Mempool admission uses the next candidate height and replay uses the block height. Account witnesses require deployment in the committed parent. First deployment at H normally permits opening from H + 1.
 
 1. Derive the single-key `accountId` from the initial tagged key. Fix `VerificationScript = proxyScript(accountId)`. Save the original ID and receiving address.
 2. Use an opening proof (`0x01`) and call `bootstrapAccount` before the first transfer in the same transaction. Later single-key proofs use `0x00`. Nodes resolve the scheme and key on chain.
@@ -105,7 +105,7 @@ Traditional accounts retain their original addresses. Moving their assets into S
 
 Use the SmartAccount proxy address for new accounts with rotation. Open with a `0x01` proof. During Application the contract registers the scheme and public key under `0x60`. For payments use the original ID, verify current authority via `getAccount` and `getKey`, then push only `0x00 || rawSig`. A new ML-DSA-65 key row incurs storage fees for 1,990 B. Each later single-key invocation saves 1,953 B. Other state writes and transaction fees apply separately.
 
-New SmartAccount onboarding SHOULD default to an `Active` **ML-DSA-65 (`0x04`)** custody key (`HF_PostQuantum` baseline Active schemes are `01/02/04`; `03` UOV-Is-pkc, `05` FN-DSA-512, `06` Falcon-padded-512, and `07` SLH-DSA-SHA2-128s remain Reserved at launch). When a network has not yet activated ML-DSA-65, wallets MUST explicitly disclose that ML-DSA-65 is unavailable on that network and MUST NEVER silently downgrade to classical ECDSA or a Reserved scheme.
+At `HF_Iara` the registry activates `01` and `02` (ECDSA), `03` (UOV-Is-pkc), `04` (ML-DSA-65), `08` (SQIsign-I p324_3) and `09` (Falcon-padded-1024). IDs `05`, `06` and `07` remain reserved. Recommend Falcon-padded-1024 for new accounts when supported. Verify the network status, signer and backup before opening. Keep ML-DSA-65 available. Never silently change the algorithm. The [Iara guide](engineering/IARA.md) compares UOV registration costs and SQIsign verification time.
 
 For an existing account, read the first field of `getRecovery(accountId)`. A guardian roster is configured when `guardianThresholdM > 0`. An account without guardians returns `[0, guardianGen, [], Null]`, including after the roster has been cleared. Preserve the reported generation for the next update. A top-level `Null` means no account or recovery records exist.
 

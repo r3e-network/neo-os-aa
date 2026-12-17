@@ -98,6 +98,20 @@ class FeeSponsorshipTests(unittest.TestCase):
             req = replace(req, script=script, signers=req.signers + ((SOURCE, 1),), amount=amount)
         return Payment(fee - 1, 1, req)
 
+    def test_iara_opening_binds_the_exact_active_pq_scheme(self):
+        row = self.opening()
+        for scheme in (3, 4, 8, 9):
+            payment = replace(row, opening=replace(row.opening, scheme=scheme))
+            receipt = replace(OPENED, created=replace(OPENED.created, scheme=scheme))
+            self.assertEqual(apply_block(self.parent, 10, (payment,), (receipt,)).gas, 9)
+            mismatch = replace(receipt, created=replace(receipt.created, scheme=3 if scheme != 3 else 4))
+            with self.assertRaises(ValueError):
+                apply_block(self.parent, 10, (payment,), (mismatch,))
+        for scheme in (0, 1, 2, 5, 6, 7, 10, 255, 256, 8.0):
+            payment = replace(row, opening=replace(row.opening, scheme=scheme))
+            with self.assertRaises(ValueError):
+                charge_block(self.parent, 10, (payment,))
+
     def test_public_transaction_envelope(self):
         parent = self.owner.install(MIGRATIONS, 9)
         plain = self.public_opening()

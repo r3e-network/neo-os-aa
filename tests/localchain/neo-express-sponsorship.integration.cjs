@@ -21,7 +21,7 @@ const signer = (wire, scopes = tx.WitnessScope.CalledByEntry) =>
 const fees = { systemFee: String(5n * unit), networkFee: String(unit) };
 const fee = BigInt(fees.systemFee) + BigInt(fees.networkFee);
 
-// The admin hash is a serialization input only. v1 has no setFeePlan method.
+// Hash an unsigned management request, leaving the sponsor without a committed plan.
 function migrationPlan(network, payer, height, expiry) {
   const terms = Buffer.alloc(113);
   terms[0] = 1;
@@ -196,7 +196,7 @@ async function commitControl(host, nodes, request, expectedState) {
     signedDigest: sha(signed).toString('hex'), rejectedDigest: sha(request.draft).toString('hex') } };
 }
 
-test('four Neo Express validators distinguish inactive sponsorship, charged FAULT and retry',
+test('four Neo Express validators distinguish a missing plan, charged FAULT and retry',
   { timeout: 600_000 }, async t => {
     const host = await startExpress(4);
     t.after(() => host.close());
@@ -206,7 +206,7 @@ test('four Neo Express validators distinguish inactive sponsorship, charged FAUL
       const methods = contract.manifest.abi.methods.map(m => m.name);
       assert.ok(methods.includes('bootstrapAccount'));
       for (const name of ['setFeePlan', 'getFeePlan', 'revokeFeePlan', 'hasUsedFeePlan'])
-        assert.ok(!methods.includes(name), 'v1 negative control requires an inactive extension');
+        assert.ok(methods.includes(name), name);
       return { ...node, chain: await sdk.discoverAccount(node.rpc, trust, { batchSigningReads: true }) };
     }));
     function fresh() {
@@ -225,6 +225,12 @@ test('four Neo Express validators distinguish inactive sponsorship, charged FAUL
     await Promise.all(nodes.map(node => node.inclusion(tokenFunding.txid)));
     const opened = await submitMlDsa(host, nodes[0].chain, payer, null, 3n * unit, 1);
     await Promise.all(nodes.map(node => node.inclusion(opened.txid)));
+    for (const { rpc } of nodes) {
+      const query = await rpc('invokefunction', [sdk.CORE_HASH, 'getFeePlan',
+        [{ type: 'Hash160', value: sdk.toDisplayHash160(payer.id) }]]);
+      assert.equal(query.state, 'HALT', query.exception);
+      assert.deepEqual(query.stack[0].value, []);
+    }
     let payerGas = BigInt(funding.datoshi) - 3n * unit - opened.networkFee;
     const initialPayerDatoshi = String(payerGas);
     let sourceGas = 2n * unit;

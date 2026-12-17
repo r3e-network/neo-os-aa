@@ -6,6 +6,43 @@ Witness-First API and implementation. Both support CommonJS `require`, ESM named
 and default imports, and TypeScript declarations. Internal source paths are not
 public exports.
 
+## Iara wallet profile
+
+Verify the configured `HF_Iara` height, the 27 methods and 13 events in the
+native manifest, and the live algorithm statuses before requesting a signature.
+SmartAccount, the signature registry and Paymaster activate together. Existing
+account IDs and 60-byte scripts remain valid. Rebuild consumers against the
+updated profile and reject a peer advertising an older manifest or digest.
+
+For a new daily key, offer `PREFERRED_PQC_SCHEME_ID` (9, Falcon-padded-1024)
+first. A 24-word mnemonic supplies 256 bits of entropy. Pass the 32-byte result
+of `derivePqSeedXi(rootSeed, 9, account, index)` to `expandFalcon1024Seed`
+inside the signer. It returns the 48-byte key generation input. Keep the
+32-byte value in an encrypted seed backup. The expanded private key is 2,305
+bytes. A wallet restoring an existing account must use the recorded scheme.
+The optional `neo-sa-origin/v1` identity continues to derive its ML-DSA-65 key.
+
+An external provider must support the selected scheme and verify the exact
+32-byte digest. For example, a wallet using a compatible Falcon provider can
+submit a detached signature for local verification as follows.
+
+```js
+const digest = plan.signingDigest(rawTxHash);
+const signature = await signer.sign(plan.schemeId, digest);
+const invocation = plan.buildInvocation(rawTxHash, signature, {
+  verifiers: { 9: (sig, msg, pk) => falcon1024padded.verify(sig, msg, pk) },
+});
+```
+
+Verification adapters must return the synchronous Boolean `true` for valid
+signatures. A Promise or any other return value fails verification. Missing
+providers and invalid signatures stop signing. Never substitute another scheme. UOV
+(`03`) uses a 32-byte seed. SQIsign (`08`) requires an external provider and
+an encrypted 270-byte secret key or a verified reference to that record.
+Mnemonic derivation and mnemonic entropy estimates are unavailable for
+SQIsign. Restore from its protected key and omit its derivation coordinates
+from identity backups. Mnemonic recovery scans skip this scheme.
+
 ## Install a local candidate
 
 From `sdk/js`, using Node.js 22.12 or later, run:
@@ -78,9 +115,9 @@ Set `batchAccountReads: true` in the discovery options for a trusted gateway wit
 ### Protocol primitives
 
 New accounts use `proxyScript(accountId)`. The first `0x01` witness supplies a scheme ID, public key and signature. Verification is read-only. During Application the `bootstrapAccount` prefix registers the key and account. Confirm both execution and payment before reusing the account. Later single-key payments push `0x00 || rawSig`. The node resolves the scheme and key from current state. For ML-DSA-65 the invocation falls from 5,266 B to 3,313 B.
-- **(SmartAccount Proxy & NeoVM Builders)**: Fixed 60 B `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proofBlob)` (`0x00` single, `0x01` bootstrap, `0x02` bitmask M-of-N threshold, `0x03` dual-mode scoped delegation, `0x04` direct M-of-N threshold genesis) in `TriggerType.Verification`, 70 B `bootstrapPrefixScript(accountId, trailingScript?)`, `contractCallScript`, `buildLegacyAccountMigrationScript`, all 12 state-changing invocation builders (`registerKeyScript` .. `finalizeRecoveryScript`), `thresholdGenesisAccountId` / `buildThresholdBootstrapProof` / `parseThresholdBootstrapProof`, `estimateTimelockWindow`, `normalizeLowSEcdsa`, `txDigest` (101 B `NeoSA/Tx`), `adminDigest` (`NeoSA/Admin`: `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `cancelRecoveryDigest`), `guardianDigest` (108 B `NeoSA/Guardian`: `initiateRecoveryDigest`), `buildSessionSigner`, and `messageDigest` (134 B `NeoSA/Msg` for `verifyMessage`).
+- **(SmartAccount Proxy & NeoVM Builders)**: Fixed 60 B `proxyScript(accountId)` calling `SmartAccount.verify(accountId, proofBlob)` (`0x00` single, `0x01` bootstrap, `0x02` bitmask M-of-N threshold, `0x03` three-mode scoped delegation, `0x04` direct M-of-N threshold genesis) in `TriggerType.Verification`, 70 B `bootstrapPrefixScript(accountId, trailingScript?)`, `contractCallScript`, `buildLegacyAccountMigrationScript`, all 12 state-changing invocation builders (`registerKeyScript` .. `finalizeRecoveryScript`), `thresholdGenesisAccountId` / `buildThresholdBootstrapProof` / `parseThresholdBootstrapProof`, `encodeCallConstraint`, `buildSessionCallScript`, `estimateTimelockWindow`, `normalizeLowSEcdsa`, `txDigest` (101 B `NeoSA/Tx`), `adminDigest` (`NeoSA/Admin`: `rotateDigest`, `proposeThresholdDigest`, `cancelThresholdDigest`, `grantSessionDigest`, `revokeSessionDigest`, `revokeAllSessionsDigest`, `setGuardiansDigest`, `cancelRecoveryDigest`), `guardianDigest` (108 B `NeoSA/Guardian`: `initiateRecoveryDigest`), `buildSessionSigner`, and `messageDigest` (134 B `NeoSA/Msg` for `verifyMessage`).
 - **Post-Quantum Keystore (`nep-pq-keystore` v1)**: `mnemonicToRootSeed` (2,048-word BIP-39 & SHA-256 checksum verified), `derivePqSeedXi`, `expandSlhDsa128sSeed`, `encryptPqKeystore`, `decryptPqKeystore`, `createRefPqKeystore`, `createWatchOnlyPqKeystore`, `validateKeystoreHeader`, `verifyKeystoreAddressBinding`, `validateNep6PqAccountEntry`, `assertNotNep2ForPq`, and `toNeoAddress` / `fromNeoAddress`.
-Check `getversion`, `getblockhash(0)` and `getcontractstate` before calling `getProtocolInfo()`. The v1 result has nine fields. Read `schemeStatuses` (7 to 255 pairs) at index 6, `storagePrice` at index 7 and `baseCpuUnits` at index 8. Refresh the price for every quote. If discovery fails or a gateway reports `activationHeight = -1`, stop account operations.
+Check `getversion`, `getblockhash(0)` and `getcontractstate` before calling `getProtocolInfo()`. The v1 result has nine fields. Read `schemeStatuses` (9 to 255 pairs) at index 6, `storagePrice` at index 7 and `baseCpuUnits` at index 8. Refresh the price for every quote. If discovery fails or a gateway reports `activationHeight = -1`, stop account operations.
 - **Live account state** supports single-call `getAccount(accountId)`, SHA-256-verified `getKey(keyHash)`, `getSchemeInfo(schemeId)`, `getSessionKey(accountId, sessionKeyHash)`, `getTxSessionKey(accountId)`, `getRecovery(accountId)`, `verifyMessage(accountId, appDomain, payloadHash, proof)`, and `checkPqQuorumCompleteness(...)` (with `hybridCoAuth` & 5-level `pqSecurityLevel`).
 
 ## Verify the package

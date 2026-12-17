@@ -69,6 +69,7 @@ const pqKeystore = keystore.createPqKeystoreCrypto({
 const {
   CORE_HASH,
   PROFILE_DIGEST,
+  PREFERRED_PQC_SCHEME_ID,
   PROTOCOL_VERSION,
   RECORD_SCHEMA_VERSION,
   BASELINE_MILLISECONDS_PER_BLOCK,
@@ -90,6 +91,10 @@ const {
   CRYPTOLIB_HASH,
   SESSION_SCOPE_DIRECT_CONTRACT,
   SESSION_SCOPE_CALLED_BY_GUARD,
+  SESSION_SCOPE_BOUND_CALL,
+  CALL_KIND_FIXED_DATA,
+  CALL_KIND_AMOUNT_CAP,
+  CALL_KIND_TRANSFER_CAP,
   ACTION_ROTATE,
   ACTION_PROPOSE_THRESHOLD,
   ACTION_CANCEL_THRESHOLD,
@@ -146,6 +151,8 @@ const {
   applyThresholdScript,
   cancelThresholdScript,
   grantSessionKeyScript: rawGrantSessionKeyScript,
+  encodeCallConstraint,
+  buildSessionCallScript,
   revokeSessionKeyScript,
   revokeAllSessionsScript,
   setGuardiansScript,
@@ -194,6 +201,7 @@ const grantSessionKeyScript = (
   expiryBlock,
   authProof,
   trailingScript,
+  options,
 ) => {
   const acc = hash160(accountId, 'accountId');
   const target = typeof allowedContract === 'string'
@@ -212,6 +220,7 @@ const grantSessionKeyScript = (
     expiryBlock,
     authProof,
     trailingScript,
+    options,
   );
 };
 
@@ -222,6 +231,7 @@ const {
   PQ_KEYSTORE_VERSION,
   NEO_PQ_SEED_LABEL,
   NEO_PQ_SLH128S_LABEL,
+  NEO_PQ_FALCON1024_LABEL,
   NEO_ADDRESS_VERSION,
   ARGON2ID_PROFILES,
   EXPANDED_SECRET_KEY_BYTES,
@@ -240,6 +250,7 @@ const {
 module.exports = Object.freeze({
   CORE_HASH,
   PROFILE_DIGEST,
+  PREFERRED_PQC_SCHEME_ID,
   PROTOCOL_VERSION,
   RECORD_SCHEMA_VERSION,
   ABI_VERSION,
@@ -262,6 +273,10 @@ module.exports = Object.freeze({
   CRYPTOLIB_HASH,
   SESSION_SCOPE_DIRECT_CONTRACT,
   SESSION_SCOPE_CALLED_BY_GUARD,
+  SESSION_SCOPE_BOUND_CALL,
+  CALL_KIND_FIXED_DATA,
+  CALL_KIND_AMOUNT_CAP,
+  CALL_KIND_TRANSFER_CAP,
   ACTION_ROTATE,
   ACTION_PROPOSE_THRESHOLD,
   ACTION_CANCEL_THRESHOLD,
@@ -289,6 +304,7 @@ module.exports = Object.freeze({
   PQ_KEYSTORE_VERSION,
   NEO_PQ_SEED_LABEL,
   NEO_PQ_SLH128S_LABEL,
+  NEO_PQ_FALCON1024_LABEL,
   NEO_ADDRESS_VERSION,
   ARGON2ID_PROFILES,
   EXPANDED_SECRET_KEY_BYTES,
@@ -327,6 +343,8 @@ module.exports = Object.freeze({
   applyThresholdScript,
   cancelThresholdScript,
   grantSessionKeyScript,
+  encodeCallConstraint,
+  buildSessionCallScript,
   revokeSessionKeyScript,
   revokeAllSessionsScript,
   setGuardiansScript,

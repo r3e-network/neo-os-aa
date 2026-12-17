@@ -1,6 +1,8 @@
 # Paymaster sponsorship rules
 
-The [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md) adds four plan methods behind the experimental Paymaster fork. These rules are for a fresh private chain using the matching overlay. A v1 node has no automated sponsorship. Nodes using the earlier experimental build must coordinate an upgrade before accepting these rules. No account ID, signature domain, fee witness or base ABI changes.
+`HF_Iara` introduces the signature registry, SmartAccount and [Paymaster](../../protocol/neps/nep-smartaccount-paymaster.md) at one configured height H. Four of the 27 native methods manage or query fee plans. All validators use the same activation height and implementation. Omitting the height keeps the historical rules.
+
+Authorization reads the committed parent state. When the account service first deploys at H, the earliest opening or plan approval is H + 1. The new plan can first sponsor an eligible transaction at H + 2. Its own start and end heights, budget, fee limits and remaining uses still apply. For an opening, check the exact account and signature scheme in the `AccountCreated` event against the signed request.
 
 ## What the sponsor authorizes
 
@@ -8,7 +10,7 @@ A sponsor signs one plan for an application action or an account operation. An e
 
 | Use | Mode byte | Additional terms after the common 29 bytes | Successful result |
 | --- | --- | --- | --- |
-| Public opening | 00 | None | New ML-DSA-65 account |
+| Public opening | 00 | None | New active post-quantum account (03, 04, 08 or 09) |
 | Invited opening | 80 | Sorted new proxy addresses | Listed proxy opens |
 | Opening with optional migration | 01 | Token and inclusive amount range | Opening alone or successful migration |
 | Migration from a named source to an invited proxy | C2 | Token, amount range, source address, new proxy addresses | Opening and specified transfer both succeed |
@@ -50,4 +52,4 @@ Each distinct sponsor and subject pair can retain a usage slot after expiry. The
 
 ## Verification
 
-Use [the native and Neo Express setup](../../tests/localchain/PAYMASTER.md) in an isolated artifacts directory with the Paymaster build enabled. Run the fee plan, witness, candidate and activation tests, then repeat the base suite without the build flag. The four-validator trials use separate disposable networks. Compare the [application claims](NEO-EXPRESS-PAYMASTER-APPLICATION.json) against the signing address limits and the [targeted migration](NEO-EXPRESS-PAYMASTER-TARGETED.json) against the source and recipient lists. Keep the reviewed plan, network and activation height together when interpreting receipts.
+Use [the native and Neo Express setup](../../tests/localchain/PAYMASTER.md) with the Iara overlay. Use the same binary for omitted, genesis and delayed activation tests. The four-validator trials use separate disposable networks. Compare the [application claims](iara/NEO-EXPRESS-PAYMASTER-APPLICATION.json) against the signing address limits and the [targeted migration](iara/NEO-EXPRESS-PAYMASTER-TARGETED.json) against the source and recipient lists. Keep the reviewed plan, network and activation height together when interpreting receipts.

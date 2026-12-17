@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { footprint, dailyWitness, leaseFootprint, sweepPlan } from './session-economics.mjs';
+import { estimateProxyWitnessFee } from '../shared/nativeSmartAccount.mjs';
 import { sessionLeaseKey, markerSweep, leaseClock } from './session-epochs.mjs';
 
 const price = 100_000n;
@@ -103,14 +104,18 @@ test('one shared global row, two independent accounts, zero to two remaining val
 
 test('witness cost comparison uses both length prefixes, integer rounding and actual network fees', () => {
   const pq = dailyWitness(4, 300000n);
-  assert.deepEqual(pq, { openingBytes: 5330n, proxyBytes: 3377n, proxyFee: 9830922n });
+  assert.deepEqual(pq, { openingBytes: 5330n, proxyBytes: 3377n, proxyFee: 33423882n });
   assert.equal(pq.openingBytes - pq.proxyBytes, 1953n);
-  assert.equal(dailyWitness(4, 300001n).proxyFee, 9830955n);
+  assert.equal(dailyWitness(4, 300001n).proxyFee, 33423993n);
   const evidence = JSON.parse(readFileSync(new URL('../docs/engineering/NEO-EXPRESS-VALIDATORS.json', import.meta.url)));
-  for (const [index, scheme] of [[1,4],[3,1]]) {
+  // The archived four-validator run predates the post-quantum CPU recalibration:
+  // it records profile 66d442ce… and the earlier ML-DSA-65 price (262,144 CPU).
+  assert.equal(evidence.payments.profileDigest, '66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6');
+  for (const [index, scheme, archivedCpu] of [[1, 4, 262144n], [3, 1, null]]) {
     const result = evidence.payments.results[index];
     const costs = dailyWitness(scheme, 300000n);
-    assert.equal(BigInt(result.networkFee), costs.proxyFee + BigInt(result.txBytes) * 1000n);
+    const fee = archivedCpu === null ? costs.proxyFee : estimateProxyWitnessFee(archivedCpu, 300000n);
+    assert.equal(BigInt(result.networkFee), fee + BigInt(result.txBytes) * 1000n);
     assert.equal(costs.proxyBytes, BigInt(result.invocationBytes + 60 + (scheme === 4 ? 4 : 2)));
   }
   assert.equal(dailyWitness(2, 300000n).openingBytes, 163n);

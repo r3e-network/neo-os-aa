@@ -47,9 +47,9 @@ class FormalRunnerTests(unittest.TestCase):
                                       "formal/coq/SmartAccountPostQuantum.v",
                                       "formal/coq/SmartAccountSessionWire.v", "tests/fixtures/session-slot-refinement.json"})
         self.assertEqual(verify.profile_digest(inputs[verify.PROFILE]), verify.PROFILE_DIGEST)
-        reports = verify.ROOT.parent / "docs/engineering"
-        model = json.loads((reports / "SA-PQ-V1-MODEL.json").read_bytes())
-        cil = json.loads((reports / "SA-PQ-V1-CIL.json").read_bytes())
+        reports = verify.ROOT.parent / "docs/engineering/iara"
+        model = json.loads((reports / "MODEL.json").read_bytes())
+        cil = json.loads((reports / "CIL.json").read_bytes())
         for report, passed in ((model, "modelChecksPassed"), (cil, "cilChecksPassed")):
             self.assertIs(report[passed], True)
             self.assertIs(report["implementationVerified"], False)
@@ -82,11 +82,11 @@ class FormalRunnerTests(unittest.TestCase):
         source = (verify.ROOT / verify.MODEL).read_text(encoding="utf-8")
         names = verify.assumptions_to_audit(source)
         for theorem in ("proxy60_entry_iff", "smartaccount_activation_unavailable",
-                        "proxy60_late_activation", "proxy60_activation_boundaries",
+                        "iara_first_plan_use", "proxy60_activation_boundaries",
                         "proxy60_genesis_deployment"):
             self.assertIn(theorem, names)
-        for label in ("proxy-ignores-disabled", "proxy-drops-pq-floor", "proxy-ignores-later-height",
-                      "proxy-defaults-to-genesis", "proxy-excludes-activation-height",
+        for label in ("proxy-ignores-disabled", "proxy-drops-fork-floor", "proxy-excludes-first-parent",
+                      "plan-same-block-use", "plan-installed-before-service",
                       "proxy-allows-missing-parent", "proxy-accepts-unrelated-state"):
             self.assertIn(label, verify.MUTATIONS)
             old, new = verify.MUTATIONS[label]
@@ -98,7 +98,7 @@ class FormalRunnerTests(unittest.TestCase):
         for name in ("trace_counters_monotone", "revocation_survives_all_traces",
                      "threshold_masks_iff", "guardian_masks_iff", "effective_masks_iff",
                      "policy_timelock_minimum", "signing_lengths_separate_domains",
-                     "ml_dsa_65_threshold_budget", "invalid_schedule_rejected_iff",
+                     "iara_pq_invocation_sizes", "ml_dsa_65_threshold_budget", "invalid_schedule_rejected_iff",
                      "scheme_visibility_before_introduction", "complete_scheme_timeline",
                      "full_retirement_is_permanent", "retiring_without_cutoff_remains_usable",
                      "retiring_preserves_only_existing_roles", "permanently_reserved_row",
@@ -115,7 +115,8 @@ class FormalRunnerTests(unittest.TestCase):
         profile = json.loads((verify.ROOT.parent / verify.PROFILE).read_bytes())
         source = (verify.ROOT / "coq/SmartAccountPostQuantum.v").read_text(encoding="utf-8")
         verify.check_witness_constants(source, profile)
-        for name in ("ML65_PK", "ML65_SIG", "INVOCATION_LIMIT", "ROSTER_LIMIT"):
+        for name in ("ML65_PK", "ML65_SIG", "UOV_PK", "UOV_SIG", "SQI_PK", "SQI_SIG",
+                     "FALCON1024_PK", "FALCON1024_SIG", "INVOCATION_LIMIT", "ROSTER_LIMIT"):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 verify.check_witness_constants(source.replace(f"{name} : N :=", f"{name} : N := 1 +"), profile)
 

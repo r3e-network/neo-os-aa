@@ -2,7 +2,7 @@
   "name": "NeoSmartAccount-PostQuantum",
   "protocolVersion": 1,
   "recordSchemaVersion": 1,
-  "preferredPqcSchemeId": 4,
+  "preferredPqcSchemeId": 9,
   "transactionMaxBytes": 102400,
   "witnessInvocationMaxBytes": 67072,
   "verificationScriptMaxBytes": 1024,
@@ -48,8 +48,8 @@
       "family": "MQ",
       "keyBytes": 66576,
       "signatureBytes": 96,
-      "verificationCpuUnits": 524288,
-      "launchStatus": "Reserved"
+      "verificationCpuUnits": 32768,
+      "launchStatus": "Active"
     },
     {
       "id": 4,
@@ -57,7 +57,7 @@
       "family": "Lattice",
       "keyBytes": 1952,
       "signatureBytes": 3309,
-      "verificationCpuUnits": 262144,
+      "verificationCpuUnits": 1048576,
       "launchStatus": "Active"
     },
     {
@@ -86,6 +86,24 @@
       "signatureBytes": 7856,
       "verificationCpuUnits": 524288,
       "launchStatus": "Reserved"
+    },
+    {
+      "id": 8,
+      "name": "SQIsign-I-p324-3",
+      "family": "Isogeny",
+      "keyBytes": 83,
+      "signatureBytes": 200,
+      "verificationCpuUnits": 8388608,
+      "launchStatus": "Active"
+    },
+    {
+      "id": 9,
+      "name": "Falcon-padded-1024",
+      "family": "Lattice",
+      "keyBytes": 1793,
+      "signatureBytes": 1280,
+      "verificationCpuUnits": 262144,
+      "launchStatus": "Active"
     }
   ]
 }

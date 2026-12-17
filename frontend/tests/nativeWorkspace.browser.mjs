@@ -169,7 +169,16 @@ test('session storage planner recalculates locally and tracks verified policy', 
   const calls = rpc.calls.length;
   await panel.locator('summary').click();
   const scheme = panel.getByLabel('Session algorithm');
-  assert.deepEqual(await scheme.locator('option').evaluateAll(rows => rows.map(row => row.value)), ['1', '2', '4']);
+  assert.deepEqual(await scheme.locator('option').evaluateAll(rows => rows.map(row => row.value)), ['1', '2', '3', '4', '8', '9']);
+  assert.equal(await scheme.inputValue(), '9');
+  const warning = panel.getByRole('note');
+  assert.equal(await warning.count(), 0);
+  await scheme.selectOption('3');
+  assert.match(await warning.innerText(), /66\.614 GAS.*20 GAS/);
+  await panel.getByRole('checkbox').check();
+  assert.equal(await warning.count(), 0);
+  await panel.getByRole('checkbox').uncheck();
+  assert.equal(await warning.count(), 1);
   await scheme.selectOption('4');
   const count = panel.getByLabel('Distinct keys');
   await count.fill('2');
@@ -210,7 +219,8 @@ test('session storage planner recalculates locally and tracks verified policy', 
   await fillTrust();
   await verify();
   await panel.locator('summary').click();
-  assert.equal(await scheme.locator('option').count(), 2);
+  assert.equal(await scheme.locator('option').count(), 5);
+  await scheme.selectOption('1');
   await panel.getByText('0.372 GAS').waitFor();
   await page.getByRole('group', { name: /language/i }).getByRole('button').last().click();
   await page.setViewportSize({ width: 375, height: 800 });
@@ -269,7 +279,7 @@ test('the routed native inspector is read-only and reports threshold roster, PQ 
 
   await fillTrust();
   await verify();
-  await page.getByText('Checks passed · network 123 · H_SA 100 · checked at block 110').waitFor();
+  await page.getByText('Checks passed · network 123 · HF_Iara 100 · checked at block 110').waitFor();
   const schemes = page.getByText('Algorithms and registration fees', { exact: true });
   const ml = page.getByText(/#04 ML-DSA-65-pure/);
   assert.equal(await ml.isVisible(), false);
@@ -279,12 +289,18 @@ test('the routed native inspector is read-only and reports threshold roster, PQ 
   assert.equal(await quote.count(), 1);
   assert.match(await quote.innerText(), /1,990 B/);
   assert.match(await quote.innerText(), /1\.99 GAS/);
-  assert.doesNotMatch(await page.locator('[data-scheme-id="3"]').innerText(), /GAS/);
+  for (const [id, fee] of [[3, '66.614 GAS'], [8, '0.121 GAS'], [9, '1.831 GAS']]) {
+    assert.ok((await page.locator('[data-scheme-id="' + id + '"]').innerText()).includes(fee));
+  }
+  assert.match(await page.locator('[data-scheme-id="3"]').innerText(), /20 GAS/);
+  assert.doesNotMatch(await page.locator('[data-scheme-id="5"]').innerText(), /GAS/);
   await schemes.click();
   await lookup();
   const view = page.getByTestId('native-account-summary');
   await view.getByRole('heading', { name: 'Threshold 2-of-2' }).waitFor();
   await view.getByTestId('pq-protection-badge').getByText('Post-Quantum Protected').waitFor();
+  const fees = view.getByTestId('opening-fees');
+  assert.equal(await fees.count(), 0);
   await view.getByText('17 NEO', { exact: true }).waitFor();
   await view.getByText('2.00000001 GAS', { exact: true }).waitFor();
   await view.getByText('Pending threshold transition').waitFor();
@@ -328,9 +344,28 @@ test('the routed native inspector is read-only and reports threshold roster, PQ 
   await addressInput.fill(accountId);
 
   rpc.unregister();
-  await lookup();
+  await addressInput.press('Enter');
   await view.getByRole('heading', { name: 'Not registered' }).waitFor();
   await view.getByText('17 NEO', { exact: true }).waitFor();
+  assert.equal(await fees.count(), 1);
+  assert.equal(await fees.locator('button, a, input, select').count(), 0);
+  const english = await fees.innerText();
+  assert.match(english, /ordinary.*you sign.*Signers\[0\].*enough GAS.*must sign each transaction.*new account.*zero GAS.*FAULT/is);
+  assert.match(english, /Paymaster.*once.*Falcon-padded-1024.*ML-DSA-65.*source.*sign.*transfer fails.*no fee.*slot/is);
+  assert.match(english, /quote.*retry.*self-payment.*consent/is);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot('opening-fees-en.png');
+
+  const calls = rpc.calls.length;
+  await page.getByRole('group', { name: /language/i }).getByRole('button').last().press('Enter');
+  await view.getByRole('heading', { name: '尚未开户' }).waitFor();
+  const chinese = await fees.innerText();
+  assert.match(chinese, /你签名.*自付.*Signers\[0\].*逐笔签名.*新账户.*零 GAS.*FAULT/s);
+  assert.match(chinese, /Paymaster.*一次授权.*Falcon-padded-1024.*ML-DSA-65.*原持币账户.*签名.*迁入失败.*不收费.*名额/s);
+  assert.match(chinese, /报价.*重试.*改为自付.*同意/s);
+  assert.equal(rpc.calls.length, calls);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await screenshot('opening-fees-zh.png');
   assert.deepEqual(walletCalls, []);
   assert.deepEqual(errors, []);
 });
@@ -380,10 +415,10 @@ test('stale and pre-activation responses cannot authorize a lookup; changing tru
   rpc.state.contract.manifest.extra.smartAccount.abiVersion = 1;
   rpc.state.height = 99;
   await verify();
-  await page.getByRole('alert').filter({ hasText: 'below H_SA' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: 'below HF_Iara' }).waitFor();
   rpc.state.height = 100;
   await verify();
-  await page.getByText('Checks passed · network 123 · H_SA 100 · checked at block 100').waitFor();
+  await page.getByText('Checks passed · network 123 · HF_Iara 100 · checked at block 100').waitFor();
   await lookup();
   await page.getByTestId('native-account-summary').waitFor();
   await page.getByLabel('Expected genesis hash').fill('8'.repeat(64));
@@ -406,14 +441,15 @@ test('registration quotes and session choices follow the same live scheme status
   assert.match(await retiring.innerText(), /Retiring/);
   assert.doesNotMatch(await retiring.innerText(), /GAS/);
   const planner = page.getByTestId('session-storage');
-  assert.deepEqual(await planner.locator('select').first().locator('option').evaluateAll(opts => opts.map(o => o.value)), ['1', '2']);
+  assert.deepEqual(await planner.locator('select').first().locator('option').evaluateAll(opts => opts.map(o => o.value)), ['1', '2', '3', '8', '9']);
   const reads = rpc.calls.length;
   await screenshot('quotes-en.png');
   await page.setViewportSize({ width: 320, height: 870 });
   await page.getByRole('button', { name: '切换到中文' }).click();
   await retiring.getByText(/退役中/).waitFor();
   assert.match(await page.locator('[data-scheme-id="1"]').innerText(), /0\.071 GAS/);
-  assert.match(await page.locator('[data-scheme-id="3"]').innerText(), /未启用/);
+  assert.match(await page.locator('[data-scheme-id="3"]').innerText(), /20 GAS.*入块/);
+  assert.match(await page.locator('[data-scheme-id="7"]').innerText(), /未启用/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await screenshot('quotes-zh.png');
   assert.equal(rpc.calls.length, reads);

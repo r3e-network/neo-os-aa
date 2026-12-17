@@ -6,15 +6,15 @@
   "protocolVersion": 1,
   "abiVersion": 1,
   "recordSchemaVersion": 1,
-  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "profileDigest": "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e",
   "protocolParameters": "protocol/profile.json",
   "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
   "normativeParameters": "protocol/profile.json",
-  "description": "SmartAccount Witness-First protocol: Neo N3 Layer-0 PQ scheme registry (HF_PostQuantum), single 60-byte SmartAccount proxy account abstraction with direct 0x04 threshold genesis, compact bitmask M-of-N key threshold, separated 4-timelock height delays/windows, dual-mode scoped delegation & PolicyGuard (+ maxFeePerTx + revokeAllSessions), native non-reentrant social recovery, and verifyMessage, JS SDK, and read-only explorer.",
+  "description": "SmartAccount Witness-First protocol: Neo N3 Layer-0 PQ scheme registry (HF_Iara), single 60-byte SmartAccount proxy account abstraction with direct 0x04 threshold genesis, compact bitmask M-of-N key threshold, separated 4-timelock height delays/windows, three-mode scoped delegation & PolicyGuard (DirectContract/CalledByGuard/BoundCall call constraint, + maxFeePerTx + revokeAllSessions), native non-reentrant social recovery, and verifyMessage, JS SDK, and read-only explorer.",
   "targetGeneration": {
-    "hardfork": "HF_PostQuantum",
-    "preferredPqcSchemeId": 4,
-    "postQuantum": "SmartAccount supports active schemes 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65); schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) start Reserved and require a coordinated hardfork plus 4-part cryptographic review."
+    "hardfork": "HF_Iara",
+    "preferredPqcSchemeId": 9,
+    "postQuantum": "Iara activates 01 and 02 (ECDSA), 03 (UOV-Is-pkc), 04 (ML-DSA-65), 08 (SQIsign-I p324_3) and 09 (Falcon-padded-1024). IDs 05, 06 and 07 remain reserved."
   },
   "canonicalSourceRoots": [
     "protocol",
@@ -72,12 +72,12 @@
     {
       "id": "EXTERNAL-PROTOCOL-ACCEPTANCE",
       "owner": "external",
-      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6) by Neo N3 maintainers."
+      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e) by Neo N3 maintainers."
     },
     {
       "id": "PUBLIC-HARDFORK-ACTIVATION",
       "owner": "external",
-      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, and SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
+      "evidence": "Coordinated Neo N3 network hardfork (HF_Iara for signatures, SmartAccount and Paymaster) with activated block heights pinned in protocol settings."
     },
     {
       "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
@@ -92,7 +92,7 @@
     {
       "id": "FORMAL-NATIVE-FEE-RESOURCE-REFINEMENT",
       "owner": "repo",
-      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
+      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering SmartAccount.verify 0x00/0x01/0x02/0x03/0x04/0x05 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
     },
     {
       "id": "MULTI-VALIDATOR-TESTNET-DRILLS",
@@ -102,12 +102,12 @@
     {
       "id": "HARDWARE-WALLET-PQ-SIGNING",
       "owner": "external",
-      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
+      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for UOV-Is-pkc (03), ML-DSA-65 (04), SQIsign-I (08) and Falcon-padded-1024 (09) over DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
     },
     {
       "id": "POST-QUANTUM-SCHEME-ACTIVATION-BACKLOG",
       "owner": "external",
-      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 03 (UOV), 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
+      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
     }
   ],
   "releasePolicy": {

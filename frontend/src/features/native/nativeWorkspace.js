@@ -7,6 +7,7 @@ import {
   SCHEMES,
   SESSION_SCOPE_CALLED_BY_GUARD,
   SESSION_SCOPE_DIRECT_CONTRACT,
+  SESSION_SCOPE_BOUND_CALL,
   THRESHOLD_ROSTER_MAX,
   checkPqQuorumCompleteness,
   createSchemeRegistry,
@@ -247,7 +248,7 @@ async function resolveSchemesFromProtocol(send, item, currentSchemes = SCHEMES, 
     fail('Invalid protocol info shape.');
   }
   const rawSchemes = item.value[6];
-  if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < 7 || rawSchemes.value.length > 255) {
+  if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < Object.keys(SCHEMES).length || rawSchemes.value.length > 255) {
     fail('Invalid schemeStatuses shape.');
   }
   const missingIds = [];
@@ -260,7 +261,7 @@ async function resolveSchemesFromProtocol(send, item, currentSchemes = SCHEMES, 
 
   const script = missingIds.map((id) => readCall(CORE, 'getSchemeInfo', pushInt(id))).join('');
   const stack = await invokeRead(send, script, missingIds.length);
-  const extensions = Object.values(currentSchemes).filter((entry) => entry.id > 7);
+  const extensions = Object.values(currentSchemes).filter((entry) => !SCHEMES[entry.id]);
   for (let i = 0; i < missingIds.length; i++) {
     const row = stack[i];
     if (isNull(row)) continue;
@@ -306,7 +307,7 @@ function checkProtocol(item, magic, genesis, activation, schemes = SCHEMES) {
   ) {
     fail('The node protocol info does not match the configured network, ABI, profile and activation.');
   }
-  if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < 7 || rawSchemes.value.length > 255) {
+  if (rawSchemes?.type !== 'Array' || !Array.isArray(rawSchemes.value) || rawSchemes.value.length < Object.keys(SCHEMES).length || rawSchemes.value.length > 255) {
     fail('Invalid schemeStatuses shape.');
   }
   const rawPrice = vmUint(rawStoragePrice, U64, 'storagePrice');
@@ -316,7 +317,7 @@ function checkProtocol(item, magic, genesis, activation, schemes = SCHEMES) {
   const schemeStatuses = rawSchemes.value.map((entry, idx) => {
     const [sid, st] = tuple(entry, 2, 'scheme status row');
     const id = Number(vmUint(sid, 255n, 'schemeId'));
-    if (id <= prevId || (idx < 7 && id !== idx + 1)) {
+    if (id <= prevId || (idx < Object.keys(SCHEMES).length && id !== idx + 1)) {
       fail('Unexpected scheme ordering in getProtocolInfo.');
     }
     prevId = id;
@@ -611,7 +612,7 @@ export function createNativeAccountInspector(input, sendOverride) {
     if (!Number.isSafeInteger(count) || count < 1 || count > Number(U32) + 1) fail('Invalid RPC block count.');
     const height = count - 1;
     if (height < activation) {
-      fail(`SmartAccount is not active: node height ${height} is below H_SA (${activation}).`);
+      fail(`SmartAccount is not active: node height ${height} is below HF_Iara (${activation}).`);
     }
     requireManifest(contract);
     const [info] = await invokeRead(send, PROTOCOL_CALL, 1);
@@ -758,7 +759,8 @@ export function createNativeAccountInspector(input, sendOverride) {
       rawScopeMode,
       rawMaxFee,
       rawSessionEpoch,
-    ] = tuple(rawSession, 7, 'session key');
+      rawCallConstraint,
+    ] = tuple(rawSession, 8, 'session key');
     const validUntilBlock = Number(vmUint(rawValidUntil, U32, 'session validUntilBlock'));
     const allowedHex = vmBytes(rawAllowedContract, 20, 'session allowedContract', true);
     if (allowedHex === ZERO_HASH || allowedHex === CORE || allowedHex === proxy) {
@@ -766,13 +768,19 @@ export function createNativeAccountInspector(input, sendOverride) {
     }
     const sessEpoch = vmUint(rawEpoch, U64, 'session epoch');
     const sessRosterGen = vmUint(rawRosterGen, U64, 'session rosterGen');
-    const scopeMode = Number(vmUint(rawScopeMode, 2n, 'session scopeMode'));
-    if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD) {
+    const scopeMode = Number(vmUint(rawScopeMode, 3n, 'session scopeMode'));
+    if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD
+      && scopeMode !== SESSION_SCOPE_BOUND_CALL) {
       fail('Invalid session scopeMode.');
     }
     const maxFee = vmUint(rawMaxFee, (1n << 63n) - 1n, 'session maxFeePerTx');
     if (maxFee < 1n) fail('Invalid session maxFeePerTx.');
     const sessGen = vmUint(rawSessionEpoch, U64, 'session sessionEpoch');
+    // A bound session (scope mode 3) carries the one call it may make; other sessions carry nothing.
+    const callConstraint = vmBytes(rawCallConstraint, undefined, 'session callConstraint');
+    if (callConstraint.length > 198 || (scopeMode === SESSION_SCOPE_BOUND_CALL) !== (callConstraint.length > 0)) {
+      fail('Invalid session callConstraint.');
+    }
 
     const generationMismatch =
       String(sessEpoch) !== account.epoch
@@ -799,6 +807,7 @@ export function createNativeAccountInspector(input, sendOverride) {
       epoch: String(sessEpoch),
       rosterGen: String(sessRosterGen),
       sessionEpoch: String(sessGen),
+      callConstraint,
       network,
       ledgerHeight,
     };

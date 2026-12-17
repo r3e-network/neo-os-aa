@@ -39,12 +39,10 @@ public class UT_CryptoLib_Build
             Assert.Contains(name, fixture, $"Missing test hook {name}.");
             Assert.DoesNotContain(name, node, $"Node contains test hook {name}.");
         }
-#if SMARTACCOUNT_PAYMASTER
-        const bool paymaster = true;
-#else
-        const bool paymaster = false;
-#endif
-        Assert.AreEqual(paymaster, fixture.Contains("PaymasterCandidate"));
-        Assert.AreEqual(paymaster, node.Contains("PaymasterCandidate"));
+        foreach (var name in new[] { "PaymasterCandidate", "SqiSignI", "Falcon1024", "UovIsPkcNative" })
+        {
+            Assert.Contains(name, fixture);
+            Assert.Contains(name, node);
+        }
     }
 }

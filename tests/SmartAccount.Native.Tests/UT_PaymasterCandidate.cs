@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
@@ -24,13 +23,13 @@ using static Neo.UnitTests.SmartContract.Native.SmartAccountTestSupport;
 namespace Neo.UnitTests.SmartContract.Native;
 
 [TestClass]
-public class UT_PaymasterCandidate
+public partial class UT_PaymasterCandidate
 {
     private const long Gas = 100_000_000;
     private const long Fee = 4 * Gas;
     private const long Funding = 100 * Gas;
 
-    private sealed class Chain : IDisposable
+    private sealed partial class Chain : IDisposable
     {
         private readonly KeyPair validator = new(SHA256.HashData("candidate validator"u8));
         private readonly KeyPair source = new(SHA256.HashData("candidate source"u8));
@@ -52,14 +51,14 @@ public class UT_PaymasterCandidate
         internal bool Used(TestSignerKey user) => SmartAccount.IsFeePlanUsed(Parent, Sponsor.AccountId, Plan, user.AccountId);
         internal VMState? State(Transaction tx) => NativeContract.Ledger.GetTransactionState(Parent, tx.Hash)?.State;
 
-        internal Chain(uint? feeActivation = 1)
+        internal Chain(uint? iaraActivation = 1)
         {
-            var forks = TestProtocolSettings.SoleNode.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1);
+            var forks = TestProtocolSettings.SoleNode.Hardforks;
             var settings = TestProtocolSettings.SoleNode with
             {
                 StandbyCommittee = [validator.PublicKey], SeedList = [],
-                Hardforks = feeActivation.HasValue ? forks.SetItem(Hardfork.HF_Paymaster, feeActivation.Value)
-                    : forks.Remove(Hardfork.HF_Paymaster)
+                Hardforks = iaraActivation.HasValue ? forks.SetItem(Hardfork.HF_Iara, iaraActivation.Value)
+                    : forks.Remove(Hardfork.HF_Iara)
             };
             system = new TestBlockchain.TestNeoSystem(settings);
             consensusScript = Contract.CreateMultiSigRedeemScript(1, [validator.PublicKey]);
@@ -90,7 +89,7 @@ public class UT_PaymasterCandidate
             return new Witness { VerificationScript = key.ProxyScript, InvocationScript = PushMinimal(proof) };
         }
 
-        internal async Task FundAndOpen()
+        internal async Task FundAndOpen(bool open = true)
         {
             using ScriptBuilder funding = new();
             var from = consensusScript.ToScriptHash();
@@ -99,6 +98,7 @@ public class UT_PaymasterCandidate
             var deposit = Tx(funding.ToArray(), Direct(from));
             deposit.Witnesses = [Sign(deposit, validator, consensusScript)];
             await Include(deposit);
+            if (!open) return;
 
             var self = Tx(SmartAccountProtocol.BuildBootstrapPrefixScript(Sponsor.AccountId), Direct(Sponsor.ProxyAddress));
             self.Witnesses = [Open(Sponsor, self)];
@@ -146,12 +146,18 @@ public class UT_PaymasterCandidate
             return tx;
         }
 
-        internal Transaction OrdinaryTransfer(UInt160 recipient, bool abort)
+        internal Transaction OrdinaryTransfer(UInt160 recipient, bool abort, bool traditionalPayer = false)
         {
             using ScriptBuilder script = new();
             script.EmitDynamicCall(NativeContract.GAS.Hash, "transfer", Source, recipient, Gas, null)
                 .Emit(OpCode.ASSERT);
             if (abort) script.Emit(OpCode.ABORT);
+            if (traditionalPayer)
+            {
+                var ordinary = Tx(script.ToArray(), Direct(consensusScript.ToScriptHash()), Direct(Source));
+                ordinary.Witnesses = [Sign(ordinary, validator, consensusScript), Sign(ordinary, source, sourceScript)];
+                return ordinary;
+            }
             var tx = Tx(script.ToArray(), Direct(Sponsor.ProxyAddress), Direct(Source));
             tx.Witnesses = [PaymentWitness(Sponsor, system.Settings, tx), Sign(tx, source, sourceScript)];
             return tx;
@@ -230,7 +236,7 @@ public class UT_PaymasterCandidate
             .Select(row => (Convert.ToHexString(row.Key.ToArray()), Convert.ToHexString(row.Value.Value.Span))).ToArray();
 
         internal bool HasPlanApi => NativeContract.ContractManagement.GetContract(Parent, NativeContract.SmartAccount.Hash)
-            .Manifest.Abi.GetMethod("setFeePlan", 3) is not null;
+            ?.Manifest.Abi.GetMethod("setFeePlan", 3) is not null;
 
         internal void AssertUnopened(TestSignerKey key)
         {
@@ -298,13 +304,14 @@ public class UT_PaymasterCandidate
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public async Task HistoricalV1TransfersReplayAcrossLaterFeeActivation(bool verify)
+    public async Task HistoricalTransfersReplayAcrossIaraActivation(bool verify)
     {
-        using Chain legacy = new(feeActivation: null);
-        using Chain replay = new(feeActivation: 4);
-        await legacy.FundAndOpen();
+        using Chain legacy = new(iaraActivation: null);
+        using Chain replay = new(iaraActivation: 4);
+        await legacy.FundAndOpen(open: false);
+        await legacy.Include();
         var recipient = TestSignerKey.CreateEcdsa(0x57).ProxyAddress;
-        var initial = legacy.OrdinaryTransfer(recipient, abort: false);
+        var initial = legacy.OrdinaryTransfer(recipient, abort: false, traditionalPayer: true);
         await legacy.Include(initial);
         await replay.Import(verify, legacy.At(1), legacy.At(2), legacy.At(3));
         Assert.IsFalse(legacy.HasPlanApi);
@@ -312,7 +319,7 @@ public class UT_PaymasterCandidate
         Assert.AreSequenceEqual(legacy.Rows(), replay.Rows());
         Assert.AreEqual(VMState.HALT, replay.State(initial));
 
-        var fault = legacy.OrdinaryTransfer(recipient, abort: true);
+        var fault = legacy.OrdinaryTransfer(recipient, abort: true, traditionalPayer: true);
         await legacy.Relay([fault], VerifyResult.Succeed, fault);
         await replay.Import(verify, legacy.At(4));
         Assert.IsFalse(legacy.HasPlanApi);
@@ -321,7 +328,7 @@ public class UT_PaymasterCandidate
         Assert.AreEqual((BigInteger)Gas, replay.Balance(recipient));
         Assert.AreEqual(legacy.Balance(legacy.Sponsor.ProxyAddress), replay.Balance(replay.Sponsor.ProxyAddress));
 
-        var later = legacy.OrdinaryTransfer(recipient, abort: false);
+        var later = legacy.OrdinaryTransfer(recipient, abort: false, traditionalPayer: true);
         await legacy.Include(later);
         await replay.Import(verify, legacy.At(5));
         Assert.AreEqual(VMState.HALT, replay.State(later));
@@ -352,6 +359,28 @@ public class UT_PaymasterCandidate
         Assert.AreEqual(VerifyResult.Succeed, chain.Pool.TryAdd(claims[quota], chain.Parent));
         Assert.AreEqual(100u, chain.Current.RemainingCount);
         Assert.AreEqual((BigInteger)(Funding - 2 * Fee), chain.Balance(chain.Sponsor.ProxyAddress));
+    }
+
+    [TestMethod]
+    public async Task PersistedSpendRemovesAStaleMigrationThatStillVerifies()
+    {
+        using Chain chain = new();
+        await chain.Install();
+        var stale = chain.Opening(chain.First, 2 * Gas);
+        Assert.AreEqual(VerifyResult.Succeed, chain.Pool.TryAdd(stale, chain.Parent));
+        await chain.Include(chain.OrdinaryTransfer(chain.Second.ProxyAddress, abort: false));
+
+        Assert.AreEqual((BigInteger)Gas, chain.Balance(chain.Source));
+        Assert.AreEqual(VerifyResult.Succeed, chain.Verify(stale));
+        Assert.IsFalse(chain.Admits(stale));
+        Assert.IsFalse(chain.Pool.ContainsKey(stale.Hash));
+        var retry = chain.Opening(chain.First, Gas);
+        Assert.AreEqual(VerifyResult.Succeed, chain.Pool.TryAdd(retry, chain.Parent));
+        Assert.AreEqual(1, chain.Pool.VerifiedCount);
+        Assert.AreEqual(600 * Gas, chain.Current.RemainingFee);
+        Assert.AreEqual(100u, chain.Current.RemainingCount);
+        Assert.AreEqual((BigInteger)(Funding - 3 * Fee), chain.Balance(chain.Sponsor.ProxyAddress));
+        chain.AssertUnopened(chain.First);
     }
 
     [TestMethod]
@@ -526,4 +555,3 @@ public class UT_PaymasterCandidate
         chain.AssertUnopened(chain.Second);
     }
 }
-#endif

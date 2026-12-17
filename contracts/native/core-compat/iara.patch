@@ -1,0 +1,971 @@
+diff --git a/src/Neo/Hardfork.cs b/src/Neo/Hardfork.cs
+--- a/src/Neo/Hardfork.cs
++++ b/src/Neo/Hardfork.cs
+@@ -22,6 +22,8 @@
+         HF_Gorgon,
+         HF_Huyao,
+         HF_Iara,
+-        HF_SmartAccountV1
++        HF_SmartAccountV1,
++        HF_AccountRekey,
++        HF_PostQuantum
+     }
+ }
+diff --git a/src/Neo/Ledger/Blockchain.cs b/src/Neo/Ledger/Blockchain.cs
+--- a/src/Neo/Ledger/Blockchain.cs
++++ b/src/Neo/Ledger/Blockchain.cs
+@@ -85,6 +85,11 @@
+         public record RelayResult(IInventory Inventory, VerifyResult Result);
+
+         internal record Initialize;
++        /// <summary>
++        /// A block that was parked for want of the state of its parent, taken up again.
++        /// <paramref name="Last"/> tells that it is the last one of the list it was parked in.
++        /// </summary>
++        private record RejudgeParkedBlock(Block Block, bool Last);
+         private class UnverifiedBlocksList
+         {
+             public List<Block> Blocks { get; } = [];
+@@ -96,6 +101,7 @@
+
+         private static readonly Script s_onPersistScript, s_postPersistScript;
+         private const int MaxTxToReverifyPerIdle = 10;
++        private const int MaxBlocksAwaitingState = 4;
+         private readonly NeoSystem _system;
+         private readonly Dictionary<UInt256, Block> _blockCache = [];
+         private readonly Dictionary<uint, UnverifiedBlocksList> _blockCacheUnverified = [];
+@@ -130,12 +136,19 @@
+             foreach (var block in blocks)
+             {
+                 if (block.Index <= currentHeight) continue;
+-                if (block.Index != currentHeight + 1)
+-                    throw new InvalidOperationException();
+-                if (verify && !block.Verify(_system.Settings, _system.StoreView))
+-                    throw new InvalidOperationException();
++                var snapshot = _system.StoreView;
++                bool requiresTransactionChecks = block.RequiresTransactionChecks(_system.Settings);
++                if (block.Index != currentHeight + 1 || !block.VerifyPayloadCeilings(_system.Settings) ||
++                    (verify && !block.Verify(_system.Settings, snapshot)) ||
++                    (requiresTransactionChecks && !block.VerifyTransactionsAgainstParent(_system.Settings, snapshot)))
++                {
++                    if (!requiresTransactionChecks) throw new InvalidOperationException();
++                    Sender.Tell(new Status.Failure(new InvalidOperationException($"Cannot verify block {block.Index}.")));
++                    return;
++                }
+                 Persist(block);
+                 ++currentHeight;
++                RejudgeParkedBlocks(currentHeight + 1, statefulOnly: true);
+             }
+             Sender.Tell(new ImportCompleted());
+         }
+@@ -167,6 +180,13 @@
+             }
+
+             list.Blocks.Add(block);
++        }
++
++        private VerifyResult ParkBlockAwaitingState(Block block)
++        {
++            if (!_blockCacheUnverified.TryGetValue(block.Index, out var parked) || parked.Blocks.Count < MaxBlocksAwaitingState)
++                AddUnverifiedBlockToCache(block);
++            return VerifyResult.UnableToVerify;
+         }
+
+         private void OnFillMemoryPool(IEnumerable<Transaction> transactions)
+@@ -201,11 +221,13 @@
+             Sender.Tell(new object());
+         }
+
+-        private void OnInventory(IInventory inventory, bool relay = true)
++        private void OnInventory(IInventory inventory, bool relay = true) => OnInventory(inventory, relay, false, false);
++
++        private void OnInventory(IInventory inventory, bool relay, bool rejudging, bool lastOfParked)
+         {
+             var result = inventory switch
+             {
+-                Block block => OnNewBlock(block),
++                Block block => OnNewBlock(block, rejudging),
+                 Transaction transaction => OnNewTransaction(transaction),
+                 ExtensiblePayload payload => OnNewExtensiblePayload(payload),
+                 _ => throw new NotSupportedException()
+@@ -215,9 +237,18 @@
+                 _system.LocalNode.Tell(new LocalNode.RelayDirectly(inventory));
+             }
+             SendRelayResult(inventory, result);
+-        }
+-
+-        private VerifyResult OnNewBlock(Block block)
++
++            // The task manager has already recorded the block as received. When transaction checks reject
++            // the next block (or the last parked candidate fails), reopen the height after reporting the verdict.
++            if (result == VerifyResult.Invalid && inventory is Block rejected
++                && (rejudging ? lastOfParked : rejected.RequiresTransactionChecks(_system.Settings))
++                && rejected.Index == NativeContract.Ledger.CurrentIndex(_system.StoreView) + 1)
++            {
++                _system.TaskManager.Tell(new TaskManager.RetryHeight(rejected.Index));
++            }
++        }
++
++        private VerifyResult OnNewBlock(Block block, bool rejudging = false)
+         {
+             if (!block.TryGetHash(out var blockHash)) return VerifyResult.Invalid;
+
+@@ -226,20 +257,53 @@
+             var headerHeight = _system.HeaderCache.Last?.Index ?? currentHeight;
+             if (block.Index <= currentHeight)
+                 return VerifyResult.AlreadyExists;
++            bool requiresTransactionChecks = block.RequiresTransactionChecks(_system.Settings);
++            if (requiresTransactionChecks && !block.VerifyPayloadCeilings(_system.Settings))
++                return VerifyResult.Invalid;
+             if (block.Index - 1 > headerHeight)
+             {
++                // Only the heights the node is going to ask for are kept: it fetches blocks by height
++                // in windows of InvPayload.MaxHashesCount, and a block that is further ahead than that
++                // is not needed before the chain gets there. Dropping it keeps a peer from piling up
++                // blocks for arbitrary heights while the headers are behind.
++                if (block.Index - currentHeight > InvPayload.MaxHashesCount)
++                    return VerifyResult.UnableToVerify;
++                if (requiresTransactionChecks)
++                    return ParkBlockAwaitingState(block);
+                 AddUnverifiedBlockToCache(block);
+                 return VerifyResult.UnableToVerify;
+             }
+             if (block.Index == headerHeight + 1)
+             {
+                 if (!block.Verify(_system.Settings, snapshot, _system.HeaderCache))
++                {
++                    if (block.Header.RequiresParentState(_system.Settings) && block.Index - 1 > currentHeight)
++                    {
++                        // The header omits its verification script, so its witness is verified against
++                        // the state of the parent block. The parent is only a cached header here, so
++                        // that state is not available yet and this failure proves nothing. Keep the
++                        // block and retry it once the parent is persisted; reporting it as invalid would
++                        // disconnect the honest peers that relayed it. Honest peers all relay the same
++                        // block, so only a handful of copies is worth keeping.
++                        return ParkBlockAwaitingState(block);
++                    }
++
++                    // The verdict stands: the state of the parent is there, or the witness does not depend on it.
+                     return VerifyResult.Invalid;
++                }
+             }
+             else
+             {
+                 var header = _system.HeaderCache[block.Index];
+                 if (header == null || !blockHash.Equals(header.Hash))
++                    return VerifyResult.Invalid;
++            }
++            if (requiresTransactionChecks)
++            {
++                // The accepted batch cache cannot hold blocks that still need parent-state verification.
++                if (block.Index - 1 > currentHeight)
++                    return ParkBlockAwaitingState(block);
++                if (!block.VerifyTransactionsAgainstParent(_system.Settings, snapshot))
+                     return VerifyResult.Invalid;
+             }
+             _blockCache.TryAdd(blockHash, block);
+@@ -273,12 +337,9 @@
+                     if (blockToPersist.Index + 99 >= headerHeight)
+                         _system.LocalNode.Tell(new LocalNode.RelayDirectly(blockToPersist));
+                 }
+-                if (_blockCacheUnverified.TryGetValue(currentHeight + 1, out var unverifiedBlocks))
+-                {
+-                    foreach (var unverifiedBlock in unverifiedBlocks.Blocks)
+-                        Self.Tell(unverifiedBlock, ActorRefs.NoSender);
+-                    _blockCacheUnverified.Remove(block.Index + 1);
+-                }
++                // The chain moved: the block right after the new tip can be verified now, whether it
++                // was waiting for the state of its parent or simply arrived ahead of its header.
++                RejudgeParkedBlocks(blocksToPersistList[^1].Index + 1);
+             }
+             else
+             {
+@@ -290,18 +351,39 @@
+             return VerifyResult.Succeed;
+         }
+
++        private void RejudgeParkedBlocks(uint index, bool statefulOnly = false)
++        {
++            if (!_blockCacheUnverified.TryGetValue(index, out var parked) ||
++                (statefulOnly && !parked.Blocks.Any(block => block.RequiresTransactionChecks(_system.Settings))))
++                return;
++
++            _blockCacheUnverified.Remove(index);
++            for (int i = 0; i < parked.Blocks.Count; i++)
++                Self.Tell(new RejudgeParkedBlock(parked.Blocks[i], i == parked.Blocks.Count - 1), ActorRefs.NoSender);
++        }
++
+         private void OnNewHeaders(Header[] headers)
+         {
+             if (!_system.HeaderCache.Full)
+             {
+                 var snapshot = _system.StoreView;
+-                var headerHeight = _system.HeaderCache.Last?.Index ?? NativeContract.Ledger.CurrentIndex(snapshot);
++                var currentHeight = NativeContract.Ledger.CurrentIndex(snapshot);
++                var headerHeight = _system.HeaderCache.Last?.Index ?? currentHeight;
+                 foreach (var header in headers)
+                 {
+                     if (!header.TryGetHash(out _)) continue;
+                     if (header.Index > headerHeight + 1) break;
+                     if (header.Index < headerHeight + 1) continue;
+-                    if (!header.Verify(_system.Settings, snapshot, _system.HeaderCache)) break;
++                    if (!header.Verify(_system.Settings, snapshot, _system.HeaderCache))
++                    {
++                        // The header omits its verification script and its parent is only a cached
++                        // header, so the validator set it must be checked against is not in the
++                        // state yet. This is a lack of information, not a verdict: header sync
++                        // pauses here and the blocks catch up first.
++                        if (header.RequiresParentState(_system.Settings) && header.Index - 1 > currentHeight)
++                            _system.TaskManager.Tell(new TaskManager.HeaderStall(header.Index));
++                        break;
++                    }
+                     if (!_system.HeaderCache.Add(header)) break;
+                     ++headerHeight;
+                 }
+@@ -358,6 +440,9 @@
+                 case Header[] headers:
+                     OnNewHeaders(headers);
+                     break;
++                case RejudgeParkedBlock rejudge:
++                    OnInventory(rejudge.Block, false, true, rejudge.Last);
++                    break;
+                 case Block block:
+                     OnInventory(block, false);
+                     break;
+@@ -446,6 +531,7 @@
+                     {
+                         clonedSnapshot = snapshot.CloneCache();
+                     }
++                    NativeContract.Ledger.SetTransactionVMState(snapshot, tx.Hash, transactionState.State);
+
+                     var applicationExecuted = new ApplicationExecuted(engine);
+                     Context.System.EventStream.Publish(applicationExecuted);
+diff --git a/src/Neo/Network/P2P/Payloads/Witness.cs b/src/Neo/Network/P2P/Payloads/Witness.cs
+--- a/src/Neo/Network/P2P/Payloads/Witness.cs
++++ b/src/Neo/Network/P2P/Payloads/Witness.cs
+@@ -25,10 +25,17 @@
+     {
+         // This is designed to allow a MultiSig 21/11 (committee)
+         // Invocation = 11 * (64 + 2) = 726
+-        public const int MaxInvocationScript = 1024;
++        // Deserialization has no height. Iara proxy admissions enforce eligibility
++        // and committed parent state before accepting a long invocation.
++        public const int MaxInvocationScript = 67072;
+
+         // Verification = m + (PUSH_PubKey * 21) + length + null + syscall = 1 + ((2 + 33) * 21) + 2 + 1 + 5 = 744
++        // A post-quantum key is never inlined here: a post-quantum account's address is the SmartAccount proxy
++        // script over its accountId, so the verification script stays as small as it has always been.
+         public const int MaxVerificationScript = 1024;
++
++        /// <summary>The invocation-script ceiling every height before <c>HF_Iara</c> is held to.</summary>
++        public const int LegacyMaxInvocationScript = 1024;
+
+         /// <summary>
+         /// The invocation script of the witness. Used to pass arguments for <see cref="VerificationScript"/>.
+diff --git a/src/Neo/Network/P2P/TaskManager.cs b/src/Neo/Network/P2P/TaskManager.cs
+--- a/src/Neo/Network/P2P/TaskManager.cs
++++ b/src/Neo/Network/P2P/TaskManager.cs
+@@ -41,7 +41,25 @@
+         /// <param name="Payload">The inventories that need to restart.</param>
+         public record RestartTasks(InvPayload Payload);
+
+-        private record Timer;
++        /// <summary>
++        /// Sent to <see cref="TaskManager"/> when <see cref="Ledger.Blockchain"/> could not verify the
++        /// header at <see cref="Index"/> because its witness is checked against the state of its
++        /// parent block, which is not persisted yet. Asking for headers again can not help before
++        /// that block is persisted, so header sync pauses there while the blocks catch up.
++        /// </summary>
++        /// <param name="Index">The index of the header that has to wait for the state of its parent.</param>
++        internal record HeaderStall(uint Index);
++
++        /// <summary>
++        /// Sent by <see cref="Ledger.Blockchain"/> when the blocks it kept for <see cref="Index"/> are
++        /// all invalid now that the state of their parent is there, and that height is the one the
++        /// chain needs next. Every session has it down as received, so it has to be forgotten before
++        /// anybody is asked for it again; otherwise the node waits for a block that never comes.
++        /// </summary>
++        /// <param name="Index">The index of the block to ask for again.</param>
++        internal record RetryHeight(uint Index);
++
++        internal record Timer;
+
+         private static readonly TimeSpan TimerInterval = TimeSpan.FromSeconds(30);
+         private static readonly TimeSpan TaskTimeout = TimeSpan.FromMinutes(1);
+@@ -60,6 +78,16 @@
+         private readonly ICancelable timer = Context.System.Scheduler.ScheduleTellRepeatedlyCancelable(
+             TimerInterval, TimerInterval, Context.Self, new Timer(), ActorRefs.NoSender);
+         private uint lastSeenPersistedIndex = 0;
++        /// <summary>
++        /// The lowest header index that could not be verified for lacking the state of its parent,
++        /// or <see langword="null"/> when header sync is not waiting for the blocks to catch up.
++        /// </summary>
++        /// <remarks>
++        /// It only holds header requests back. Blocks are still fetched by height in the ordinary
++        /// window: a block whose header is not verified yet is kept and verified against the state
++        /// of its parent once that is persisted, so the blocks make progress without the headers.
++        /// </remarks>
++        private uint? _headerStall;
+
+         private bool HasHeaderTask => globalInvTasks.ContainsKey(HeaderTaskHash);
+
+@@ -74,6 +102,19 @@
+             _knownHashes = new HashSetCache<UInt256>(Math.Max(100, system.MemPool.Capacity));
+             Context.System.EventStream.Subscribe(Self, typeof(Blockchain.PersistCompleted));
+             Context.System.EventStream.Subscribe(Self, typeof(Blockchain.RelayResult));
++        }
++
++        private void OnHeaderStall(HeaderStall stall)
++        {
++            // A header whose parent is persisted can be verified right away: there is nothing to wait for.
++            if (HeaderStallIsResolved(stall.Index, CurrentHeight())) return;
++
++            // Keep the lowest index: no header can be accepted before that one is verified. A stall
++            // whose parent is persisted by now has done its job and gives way to the new one.
++            if (_headerStall is uint existing && !HeaderStallIsResolved(existing, CurrentHeight()))
++                _headerStall = Math.Min(existing, stall.Index);
++            else
++                _headerStall = stall.Index;
+         }
+
+         private void OnHeaders(Header[] _)
+@@ -184,6 +225,12 @@
+                     if (rr.Inventory is Block invalidBlock && rr.Result == VerifyResult.Invalid)
+                         OnInvalidBlock(invalidBlock);
+                     break;
++                case HeaderStall stall:
++                    OnHeaderStall(stall);
++                    break;
++                case RetryHeight retry:
++                    OnRetryHeight(retry);
++                    break;
+                 case Timer _:
+                     OnTimer();
+                     break;
+@@ -191,6 +238,38 @@
+                     OnTerminated(terminated.ActorRef);
+                     break;
+             }
++        }
++
++        /// <summary>
++        /// Determines whether the block that a stalled header depends on is persisted: the header at
++        /// <paramref name="stalled"/> can be verified once its parent, the block before it, is.
++        /// </summary>
++        /// <param name="stalled">The index of the stalled header.</param>
++        /// <param name="persistedIndex">The index of the last persisted block.</param>
++        /// <returns><see langword="true"/> if the parent of the stalled header is persisted; otherwise, <see langword="false"/>.</returns>
++        private static bool HeaderStallIsResolved(uint stalled, uint persistedIndex) => persistedIndex + 1 >= stalled;
++
++        /// <summary>
++        /// Gets the index of the last persisted block, as far as this actor knows: the store can
++        /// still lag a little behind the blocks it was told about.
++        /// </summary>
++        private uint CurrentHeight()
++        {
++            return Math.Max(NativeContract.Ledger.CurrentIndex(system.StoreView), lastSeenPersistedIndex);
++        }
++
++        /// <summary>
++        /// Ends a stall whose parent block is persisted. It is done here, on the periodic tick, and
++        /// not on every persisted block: a peer can report a header that waits for the state of its
++        /// parent right behind the block tip, again after each block. Headers asked for on every
++        /// block would then be pulled over and over for nothing, while the blocks themselves do not
++        /// need them. Waiting for the tick costs header sync at most one interval; the blocks are
++        /// fetched by height all the same.
++        /// </summary>
++        private void ReleaseResolvedHeaderStall()
++        {
++            if (_headerStall is uint stalled && HeaderStallIsResolved(stalled, CurrentHeight()))
++                _headerStall = null;
+         }
+
+         private void OnRegister(VersionPayload version)
+@@ -352,8 +431,24 @@
+             sessions.Remove(actor);
+         }
+
++        private void OnRetryHeight(RetryHeight retry)
++        {
++            foreach (var session in sessions.Values)
++            {
++                session.IndexTasks.RemoveWhere(p => p.Key == retry.Index, p => DecrementGlobalTask(p.Key));
++                session.ReceivedBlockHashes.Remove(retry.Index);
++            }
++
++            foreach (var (actor, session) in sessions)
++            {
++                RequestTasks(actor, session);
++            }
++        }
++
+         private void OnTimer()
+         {
++            ReleaseResolvedHeaderStall();
++
+             foreach (var session in sessions.Values)
+             {
+                 var now = TimeProvider.Current.UtcNow;
+@@ -415,7 +510,10 @@
+             // When the number of AvailableTasks is no more than 0,
+             // no pending tasks of InventoryType.Block, it should process pending the tasks of headers
+             // If not HeaderTask pending to be processed it should ask for more Blocks
+-            if ((!HasHeaderTask || globalInvTasks[HeaderTaskHash] < MaxConcurrentTasks) && headerHeight < session.LastBlockIndex && !system.HeaderCache.Full)
++            // A header that waits for the state of its parent can not be verified yet, so headers are
++            // not requested and the blocks are fetched instead. They are fetched in the ordinary
++            // window, past the waiting header too: they are kept until their parent is persisted.
++            if (_headerStall is null && (!HasHeaderTask || globalInvTasks[HeaderTaskHash] < MaxConcurrentTasks) && headerHeight < session.LastBlockIndex && !system.HeaderCache.Full)
+             {
+                 session.InvTasks[HeaderTaskHash] = DateTime.UtcNow;
+                 IncrementGlobalTask(HeaderTaskHash);
+diff --git a/src/Neo/SmartContract/ApplicationEngine.cs b/src/Neo/SmartContract/ApplicationEngine.cs
+--- a/src/Neo/SmartContract/ApplicationEngine.cs
++++ b/src/Neo/SmartContract/ApplicationEngine.cs
+@@ -598,19 +598,31 @@
+             AddFemtoGas(gas * OpcodePriceMultiplier, applyFactor);
+         }
+
+-        /// <summary>Charges CPU work in the currently resumed native frame.</summary>
++        /// <summary>Charges a native storage write even when its caller is fee-whitelisted.</summary>
++        internal void AddRequiredStorageFee(int chargeableSize)
++        {
++            if (chargeableSize < 0) throw new ArgumentOutOfRangeException(nameof(chargeableSize));
++            bool previousWhitelist = _whitelisted;
++            try
++            {
++                _whitelisted = false;
++                AddFee(new BigInteger(chargeableSize) * StoragePrice, true);
++            }
++            finally { _whitelisted = previousWhitelist; }
++        }
++
++        /// <summary>Charges dynamic CPU work in the currently resumed native frame.</summary>
+         internal void AddNativeCpuFee(long cpuFee)
+         {
+             if (cpuFee < 0) throw new ArgumentOutOfRangeException(nameof(cpuFee));
+             if (CurrentScriptHash is null || !NativeContract.IsNative(CurrentScriptHash))
+                 throw new InvalidOperationException("Native CPU charging requires a current native frame.");
+-            // Native continuations can execute during a completed child's RET. Its
+-            // instruction exemption must not waive work performed by the resumed caller.
++            // Required dynamic CPU work is charged even for a whitelisted caller or frame.
+             bool returningInstructionWhitelist = _whitelisted;
+             try
+             {
+-                _whitelisted = CurrentContext!.GetState<ExecutionContextState>().WhiteListed;
+-                AddFee(cpuFee * _execFeeFactor, false);
++                _whitelisted = false;
++                AddFee(new BigInteger(cpuFee) * _execFeeFactor, false);
+             }
+             finally { _whitelisted = returningInstructionWhitelist; }
+         }
+@@ -654,29 +666,6 @@
+         internal void Throw(Exception ex)
+         {
+             OnFault(ex);
+-        }
+-
+-        /// <summary>
+-        /// Runs the loaded script to <see cref="VMState.HALT"/> or <see cref="VMState.FAULT"/> and applies the
+-        /// native end-of-execution checks to a run that halted. A native contract refuses there, through
+-        /// <see cref="OnFault"/>, what only the end of the script can show: SmartAccount faults a transaction whose
+-        /// reset left no governance validator, so the state of that run is never committed.
+-        /// </summary>
+-        public override VMState Execute()
+-        {
+-            VMState state = base.Execute();
+-            if (state == VMState.HALT)
+-            {
+-                try
+-                {
+-                    NativeContract.SmartAccount.AssertResetsLanded(this);
+-                }
+-                catch (Exception ex)
+-                {
+-                    OnFault(ex);
+-                }
+-            }
+-            return State;
+         }
+
+         private ExecutionContext CallContractInternal(UInt160 contractHash, string method, CallFlags flags, bool hasReturnValue, StackItem[] args)
+diff --git a/src/Neo/SmartContract/Native/ContractManagement.cs b/src/Neo/SmartContract/Native/ContractManagement.cs
+--- a/src/Neo/SmartContract/Native/ContractManagement.cs
++++ b/src/Neo/SmartContract/Native/ContractManagement.cs
+@@ -31,7 +31,7 @@
+     /// <summary>
+     /// A native contract used to manage all deployed smart contracts.
+     /// </summary>
+-    public sealed class ContractManagement : NativeContract
++    public sealed partial class ContractManagement : NativeContract
+     {
+         private const byte Prefix_MinimumDeploymentFee = 20;
+         private const byte Prefix_NextAvailableId = 15;
+diff --git a/src/Neo/SmartContract/Native/CryptoLib.UovIsPkc.cs b/src/Neo/SmartContract/Native/CryptoLib.UovIsPkc.cs
+new file mode 100644
+--- /dev/null
+@@ -0,0 +1,277 @@
++// Copyright (C) 2015-2026 The Neo Project.
++//
++// CryptoLib.UovIsPkc.cs file belongs to the neo project and is free software distributed under the MIT software
++// license, see the accompanying file LICENSE in the main directory of the repository or
++// http://www.opensource.org/licenses/mit-license.php for more details.
++//
++// Redistribution and use in source and binary forms, with or without modifications are permitted.
++
++using System;
++using System.Runtime.InteropServices;
++using System.Security.Cryptography;
++
++namespace Neo.SmartContract.Native
++{
++    /// <summary>
++    /// The binding to <c>libuov_is_pkc</c>, the native UOV-Is-pkc implementation.
++    ///
++    /// The library is the <a href="https://github.com/r3e-network/uov-is-pkc">r3e-network/uov-is-pkc</a> Rust crate
++    /// built as a C ABI. It is the only implementation of the scheme on this platform: there is no managed
++    /// fallback, because two implementations of a consensus-critical verification would be two things to keep
++    /// bit-identical and one of them would eventually drift.
++    ///
++    /// When the library cannot be loaded the call faults rather than answering. Answering <c>false</c> would be
++    /// indistinguishable from a valid rejection, and a node that silently reported every UOV signature as invalid
++    /// would disagree with every other node about the same block.
++    ///
++    /// Verification is the only entry point a node needs. Key generation and signing are bound here as well, so a
++    /// wallet produces its keys and signatures with the very implementation that will later verify them: there is no
++    /// second code path that could disagree about a key or a signature the platform accepts.
++    /// </summary>
++    internal static class UovIsPkcNative
++    {
++        /// <summary>
++        /// The library name without a prefix or an extension, which the runtime resolves to <c>uov_is_pkc.dll</c>,
++        /// <c>libuov_is_pkc.so</c> or <c>libuov_is_pkc.dylib</c> according to the platform.
++        /// </summary>
++        private const string Library = "uov_is_pkc";
++
++        /// <summary>The signature is valid for the message and key.</summary>
++        internal const int Ok = 0;
++
++        /// <summary>The signature is not valid for the message and key.</summary>
++        internal const int InvalidSignature = -1;
++
++        /// <summary>A pointer was null or a buffer was not the exact wire length.</summary>
++        internal const int InvalidArgument = -2;
++
++        /// <summary>The wire size of a compressed public key.</summary>
++        internal const int PublicKeySize = 66576;
++
++        /// <summary>The wire size of a signature.</summary>
++        internal const int SignatureSize = 96;
++
++        /// <summary>The wire size of a secret key.</summary>
++        internal const int SecretKeySize = 348704;
++
++        /// <summary>The size of the seed a key pair is generated from.</summary>
++        internal const int SeedSize = 32;
++
++        /// <summary>The size of a signature salt.</summary>
++        internal const int SaltSize = 16;
++
++        /// <summary>Signing exhausted every vinegar sample without an invertible oil system.</summary>
++        internal const int SigningFailed = -3;
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern nuint uov_is_pkc_public_key_bytes();
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern nuint uov_is_pkc_signature_bytes();
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern nuint uov_is_pkc_secret_key_bytes();
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern nuint uov_is_pkc_seed_bytes();
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern nuint uov_is_pkc_salt_bytes();
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern int uov_is_pkc_verify(
++            ref byte message, nuint messageLength,
++            ref byte publicKey, nuint publicKeyLength,
++            ref byte signature, nuint signatureLength);
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern int uov_is_pkc_keypair(
++            ref byte publicKey, nuint publicKeyLength,
++            ref byte secretKey, nuint secretKeyLength,
++            ref byte seed, nuint seedLength);
++
++        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
++        private static extern int uov_is_pkc_sign(
++            ref byte signature, nuint signatureLength,
++            ref byte message, nuint messageLength,
++            ref byte secretKey, nuint secretKeyLength,
++            ref byte salt, nuint saltLength);
++
++        /// <summary>
++        /// Verifies that <paramref name="signature"/> is a UOV-Is-pkc signature of <paramref name="message"/> under
++        /// <paramref name="publicKey"/>. The contract passes its 32-byte signing digest as the message; UOV-Is-pkc
++        /// pure-mode verification hashes <c>message || salt</c> internally with SHAKE-256 as its specification
++        /// requires, and this layer does not prehash it a second time. The compressed public key is expanded by the
++        /// library.
++        /// </summary>
++        /// <returns><c>true</c> when the signature is valid, <c>false</c> when it is not or a buffer is not the exact wire length.</returns>
++        /// <exception cref="InvalidOperationException">The native library reported an internal error.</exception>
++        /// <exception cref="NotSupportedException">The native library is not present or does not export the entry point.</exception>
++        internal static bool Verify(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey,
++            ReadOnlySpan<byte> signature)
++        {
++            int code = Invoke(ref First(message), message.Length, ref First(publicKey), publicKey.Length,
++                ref First(signature), signature.Length);
++            return code switch
++            {
++                Ok => true,
++                InvalidSignature or InvalidArgument => false,
++                _ => throw new InvalidOperationException($"UOV-Is-pkc verification reported code {code}."),
++            };
++        }
++
++        /// <summary>
++        /// Generates the key pair of a 32-byte seed. Deterministic: the same seed always produces the same pair, so a
++        /// wallet can hold 32 bytes and still own a 348,704-byte secret key. The library reads no randomness of its own,
++        /// so the seed must come from a cryptographically secure source; deriving it from a password destroys the
++        /// scheme's security.
++        /// </summary>
++        /// <returns>The compressed public key and the secret key, in that order.</returns>
++        /// <exception cref="ArgumentException">The seed is not exactly <see cref="SeedSize"/> bytes.</exception>
++        /// <exception cref="NotSupportedException">The native library is not present or does not export the entry point.</exception>
++        internal static (byte[] PublicKey, byte[] SecretKey) GenerateKeyPair(ReadOnlySpan<byte> seed)
++        {
++            if (seed.Length != SeedSize)
++                throw new ArgumentException($"A UOV-Is-pkc seed is exactly {SeedSize} bytes.", nameof(seed));
++            byte[] publicKey = new byte[PublicKeySize];
++            byte[] secretKey = new byte[SecretKeySize];
++            bool generated = false;
++            try
++            {
++                int code;
++                try
++                {
++                    code = uov_is_pkc_keypair(ref publicKey[0], (nuint)publicKey.Length,
++                        ref secretKey[0], (nuint)secretKey.Length, ref First(seed), (nuint)seed.Length);
++                }
++                catch (Exception exception) when (IsMissingLibrary(exception))
++                {
++                    throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable, exception);
++                }
++                if (code != Ok) Throw(code, "key generation");
++                generated = true;
++                return (publicKey, secretKey);
++            }
++            finally
++            {
++                if (!generated) CryptographicOperations.ZeroMemory(secretKey);
++            }
++        }
++
++        /// <summary>
++        /// Signs a message: the message is the digest the verifier will hand back to this layer, and UOV-Is-pkc
++        /// hashes <c>message || salt</c> internally with SHAKE-256 as its specification requires. Signing is a pure
++        /// function of the secret key, the message and the salt. The salt is not secret (it is part of the
++        /// signature) and must be freshly drawn from a cryptographically secure source for every signature, as the
++        /// scheme's usage contract requires; the library does not enforce freshness, and repeating the same key,
++        /// message and salt reproduces the same signature.
++        /// </summary>
++        /// <returns>The 96-byte signature.</returns>
++        /// <exception cref="ArgumentException">A buffer is not the exact wire length.</exception>
++        /// <exception cref="InvalidOperationException">Signing exhausted every vinegar sample.</exception>
++        /// <exception cref="NotSupportedException">The native library is not present or does not export the entry point.</exception>
++        internal static byte[] Sign(ReadOnlySpan<byte> message, ReadOnlySpan<byte> secretKey,
++            ReadOnlySpan<byte> salt)
++        {
++            if (secretKey.Length != SecretKeySize)
++                throw new ArgumentException($"A UOV-Is-pkc secret key is exactly {SecretKeySize} bytes.",
++                    nameof(secretKey));
++            if (salt.Length != SaltSize)
++                throw new ArgumentException($"A UOV-Is-pkc signature salt is exactly {SaltSize} bytes.", nameof(salt));
++            byte[] signature = new byte[SignatureSize];
++            int code;
++            try
++            {
++                code = uov_is_pkc_sign(ref signature[0], (nuint)signature.Length,
++                    ref First(message), (nuint)message.Length,
++                    ref First(secretKey), (nuint)secretKey.Length,
++                    ref First(salt), (nuint)salt.Length);
++            }
++            catch (Exception exception) when (IsMissingLibrary(exception))
++            {
++                throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable, exception);
++            }
++            if (code != Ok) Throw(code, "signing");
++            return signature;
++        }
++
++        /// <summary>
++        /// Turns a non-zero return code into the exception that describes it. Verification answers <c>false</c> because
++        /// a rejection is a normal answer; key generation and signing have no valid result to fall back to, so a failure
++        /// must be visible to the caller.
++        /// </summary>
++        private static void Throw(int code, string operation) => throw code switch
++        {
++            InvalidArgument => new ArgumentException(
++                $"UOV-Is-pkc {operation} was handed a buffer that is not the exact wire length."),
++            SigningFailed => new InvalidOperationException(
++                $"UOV-Is-pkc {operation} exhausted every vinegar sample without an invertible oil system."),
++            _ => new InvalidOperationException($"UOV-Is-pkc {operation} reported code {code}."),
++        };
++
++        /// <summary>
++        /// The wire sizes the library reports, so a test can prove the constants above are the library's own.
++        /// </summary>
++        /// <exception cref="NotSupportedException">The native library is not present or does not export the entry points.</exception>
++        internal static (int PublicKey, int Signature) WireSizes()
++        {
++            try
++            {
++                return ((int)uov_is_pkc_public_key_bytes(), (int)uov_is_pkc_signature_bytes());
++            }
++            catch (Exception exception) when (IsMissingLibrary(exception))
++            {
++                throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable, exception);
++            }
++        }
++
++        /// <summary>
++        /// The signing-side wire sizes the library reports, so a test can prove the constants above are the library's own.
++        /// </summary>
++        /// <exception cref="NotSupportedException">The native library is not present or does not export the entry points.</exception>
++        internal static (int SecretKey, int Seed, int Salt) SigningSizes()
++        {
++            try
++            {
++                return ((int)uov_is_pkc_secret_key_bytes(), (int)uov_is_pkc_seed_bytes(),
++                    (int)uov_is_pkc_salt_bytes());
++            }
++            catch (Exception exception) when (IsMissingLibrary(exception))
++            {
++                throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable, exception);
++            }
++        }
++
++        /// <summary>
++        /// A one-byte stand-in for an empty span. A zero-length span has no first element to take a reference to, so
++        /// this is what is passed instead, always together with a length of zero. The native side checks the length
++        /// before it dereferences anything, so the stand-in is never read.
++        /// </summary>
++        private static readonly byte[] s_empty = new byte[1];
++
++        /// <summary>A reference to the first byte of a span, or of the stand-in when the span is empty.</summary>
++        private static ref byte First(ReadOnlySpan<byte> span) =>
++            ref MemoryMarshal.GetReference(span.Length != 0 ? span : new ReadOnlySpan<byte>(s_empty));
++
++        private static int Invoke(ref byte message, int messageLength, ref byte publicKey, int publicKeyLength,
++            ref byte signature, int signatureLength)
++        {
++            try
++            {
++                return uov_is_pkc_verify(ref message, (nuint)messageLength, ref publicKey, (nuint)publicKeyLength,
++                    ref signature, (nuint)signatureLength);
++            }
++            catch (Exception exception) when (IsMissingLibrary(exception))
++            {
++                throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable, exception);
++            }
++        }
++
++        /// <summary>
++        /// Whether an exception means the library or one of its entry points could not be found, as opposed to a
++        /// fault inside it. Only the former is translated; anything else is left to propagate.
++        /// </summary>
++        private static bool IsMissingLibrary(Exception exception) =>
++            exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException;
++    }
++}
+diff --git a/src/Neo/SmartContract/Native/LedgerContract.cs b/src/Neo/SmartContract/Native/LedgerContract.cs
+--- a/src/Neo/SmartContract/Native/LedgerContract.cs
++++ b/src/Neo/SmartContract/Native/LedgerContract.cs
+@@ -333,6 +333,18 @@
+             return state?.Transaction is null ? null : state;
+         }
+
++        internal void SetTransactionVMState(DataCache snapshot, UInt256 hash, VMState state)
++        {
++            ArgumentNullException.ThrowIfNull(snapshot);
++
++            var item = snapshot.GetAndChange(CreateStorageKey(Prefix_Transaction, hash))
++                ?? throw new InvalidOperationException("Transaction state was not found in the ledger cache.");
++            var transactionState = item.GetInteroperable<TransactionState>();
++            if (transactionState.Transaction is null)
++                throw new InvalidOperationException("Transaction state does not contain a transaction.");
++            transactionState.State = state;
++        }
++
+         /// <summary>
+         /// Gets a transaction with the specified hash.
+         /// </summary>
+diff --git a/src/Neo/SmartContract/Native/NeoToken.cs b/src/Neo/SmartContract/Native/NeoToken.cs
+--- a/src/Neo/SmartContract/Native/NeoToken.cs
++++ b/src/Neo/SmartContract/Native/NeoToken.cs
+@@ -649,6 +649,19 @@
+         }
+
+         /// <summary>
++        /// Builds the canonical verification script of the validators that produce the next block,
++        /// read from the consensus state instead of being carried by the block witness.
++        /// </summary>
++        /// <param name="snapshot">The snapshot used to read data.</param>
++        /// <param name="validatorsCount">The number of validators in the system.</param>
++        /// <returns>The m-of-n verification script of the current validator set.</returns>
++        public byte[] GetNextBlockVerificationScript(IReadOnlyStore snapshot, int validatorsCount)
++        {
++            ECPoint[] validators = GetNextBlockValidators(snapshot, validatorsCount);
++            return Contract.CreateMultiSigRedeemScript(validators.Length - (validators.Length - 1) / 3, validators);
++        }
++
++        /// <summary>
+         /// Gets the validators of the next block.
+         /// </summary>
+         /// <param name="snapshot">The snapshot used to read data.</param>
+diff --git a/src/Neo/SmartContract/Native/PolicyContract.cs b/src/Neo/SmartContract/Native/PolicyContract.cs
+--- a/src/Neo/SmartContract/Native/PolicyContract.cs
++++ b/src/Neo/SmartContract/Native/PolicyContract.cs
+@@ -206,6 +206,14 @@
+             return (uint)(BigInteger)engine.SnapshotCache[_execFeeFactor];
+         }
+
++        internal long GetWitnessFee(ProtocolSettings settings, IReadOnlyStore snapshot, uint parentHeight, long cpuUnits)
++        {
++            BigInteger factor = (BigInteger)snapshot[_execFeeFactor];
++            if (!settings.IsHardforkEnabled(Hardfork.HF_Faun, parentHeight))
++                return checked((long)(factor * cpuUnits));
++            return checked((long)((factor * cpuUnits + ApplicationEngine.FeeFactor - 1) / ApplicationEngine.FeeFactor));
++        }
++
+         public long GetExecFeeFactor(ProtocolSettings settings, IReadOnlyStore snapshot, uint index)
+         {
+             if (settings.IsHardforkEnabled(Hardfork.HF_Faun, index))
+diff --git a/src/Neo/Targets/UovIsPkc.targets b/src/Neo/Targets/UovIsPkc.targets
+new file mode 100644
+--- /dev/null
++++ b/src/Neo/Targets/UovIsPkc.targets
+@@ -0,0 +1,120 @@
++<Project>
++
++  <!--
++    UOV-Is-pkc is the native implementation of the UOV-Is-pkc signature scheme. It is built from
++    https://github.com/r3e-network/uov-is-pkc, a standalone Rust crate exposing a C ABI, and this project
++    loads it through P/Invoke.
++
++    There is no managed fallback. A build that cannot produce the library therefore fails here rather than
++    producing an assembly that rejects every UOV signature at run time, which would make a node disagree
++    with its peers about the same block.
++
++    Every property below can be overridden on the command line:
++
++      dotnet build -p:UovIsPkcSourceDir=/opt/uov-is-pkc
++        Build from a checkout you already have. Implies -p:UovIsPkcFetch=false, so the working tree is used
++        exactly as it stands.
++
++      dotnet build -p:UovIsPkcFetch=false
++        Use the default artifacts directory as it stands, without contacting the remote.
++
++      dotnet build -p:UovIsPkcAutoBuild=false
++        Do not run cargo. The library must already be present under $(UovIsPkcSourceDir)/target/release,
++        which is what a container image that pre-builds the crate wants.
++
++      dotnet build -p:UovIsPkcToolchain=stable-x86_64-pc-windows-msvc
++        The rustup toolchain used on Windows. It selects both the cargo command and the rustc.exe passed
++        through RUSTC, so they always come from the same MSVC-hosted toolchain. Override UovIsPkcCargo or
++        UovIsPkcRustc directly to build without rustup.
++
++      dotnet build -p:UovIsPkcCargo="rustup run stable-x86_64-pc-windows-msvc cargo"
++        The cargo command used to build the crate. On Windows it defaults to
++        `rustup run $(UovIsPkcToolchain) cargo`: a gnullvm-hosted build links the DLL against libunwind.dll,
++        which neither .NET nor Python can resolve on a clean host. `rustup run` alone is not enough because
++        cargo still resolves rustc from PATH, where a standalone gnullvm installation can come first, so
++        RUSTC is pinned to the toolchain's rustc.exe for the cargo run.
++
++      dotnet build -p:UovIsPkcSkip=true
++        Do not produce or copy the library at all. The host must already be able to resolve it, for example
++        from the operating system's library search path.
++  -->
++
++  <PropertyGroup>
++    <UovIsPkcRepo Condition="'$(UovIsPkcRepo)' == ''">https://github.com/r3e-network/uov-is-pkc.git</UovIsPkcRepo>
++    <UovIsPkcCommit Condition="'$(UovIsPkcCommit)' == ''">3e88bb71457f446fac66a65e1e5c78a89c51b4d0</UovIsPkcCommit>
++
++    <_UovIsPkcSourceSupplied Condition="'$(UovIsPkcSourceDir)' != ''">true</_UovIsPkcSourceSupplied>
++    <UovIsPkcSourceDir Condition="'$(UovIsPkcSourceDir)' == ''">$(MSBuildThisFileDirectory)../../../artifacts/uov-is-pkc</UovIsPkcSourceDir>
++
++    <UovIsPkcFetch Condition="'$(UovIsPkcFetch)' == '' and '$(_UovIsPkcSourceSupplied)' == 'true'">false</UovIsPkcFetch>
++    <UovIsPkcFetch Condition="'$(UovIsPkcFetch)' == ''">true</UovIsPkcFetch>
++    <UovIsPkcAutoBuild Condition="'$(UovIsPkcAutoBuild)' == ''">true</UovIsPkcAutoBuild>
++    <UovIsPkcSkip Condition="'$(UovIsPkcSkip)' == ''">false</UovIsPkcSkip>
++
++    <!-- Windows DLLs must come from an MSVC-hosted compiler: gnullvm imports libunwind.dll.
++         `rustup run` picks the toolchain for cargo, but cargo still looks up rustc on PATH, where a
++         standalone gnullvm installation can come first; RUSTC pins the compiler to the same toolchain. -->
++    <UovIsPkcToolchain Condition="'$(UovIsPkcToolchain)' == '' and '$(OS)' == 'Windows_NT'">stable-x86_64-pc-windows-msvc</UovIsPkcToolchain>
++    <UovIsPkcCargo Condition="'$(UovIsPkcCargo)' == '' and '$(OS)' == 'Windows_NT'">rustup run $(UovIsPkcToolchain) cargo</UovIsPkcCargo>
++    <UovIsPkcCargo Condition="'$(UovIsPkcCargo)' == ''">cargo</UovIsPkcCargo>
++    <_UovIsPkcRustupHome Condition="'$(RUSTUP_HOME)' != ''">$(RUSTUP_HOME)</_UovIsPkcRustupHome>
++    <_UovIsPkcRustupHome Condition="'$(_UovIsPkcRustupHome)' == ''">$(USERPROFILE)\.rustup</_UovIsPkcRustupHome>
++    <UovIsPkcRustc Condition="'$(UovIsPkcRustc)' == '' and '$(OS)' == 'Windows_NT'">$(_UovIsPkcRustupHome)\toolchains\$(UovIsPkcToolchain)\bin\rustc.exe</UovIsPkcRustc>
++  </PropertyGroup>
++
++  <!--
++    Runs before AssignTargetPaths rather than before Build, because a project that references this one asks
++    for its copy-to-output items without ever running its Build target. Hooking here is what makes the
++    library land next to the test assembly as well as next to this one.
++  -->
++  <Target Name="UovIsPkcNative" BeforeTargets="AssignTargetPaths" Condition="'$(UovIsPkcSkip)' != 'true'">
++
++    <!-- 1. Obtain the pinned source. The stamp keeps a commit bump to one fetch, not one per build. -->
++    <PropertyGroup>
++      <_UovIsPkcStamp>$(UovIsPkcSourceDir)/.pinned-$(UovIsPkcCommit)</_UovIsPkcStamp>
++    </PropertyGroup>
++    <Exec Command="git clone --quiet &quot;$(UovIsPkcRepo)&quot; &quot;$(UovIsPkcSourceDir)&quot;"
++          Condition="'$(UovIsPkcFetch)' == 'true' and !Exists('$(UovIsPkcSourceDir)/.git')" />
++    <Exec Command="git -C &quot;$(UovIsPkcSourceDir)&quot; fetch --quiet --depth 1 origin $(UovIsPkcCommit)"
++          Condition="'$(UovIsPkcFetch)' == 'true' and !Exists('$(_UovIsPkcStamp)')" />
++    <Exec Command="git -C &quot;$(UovIsPkcSourceDir)&quot; checkout --quiet --detach $(UovIsPkcCommit)"
++          Condition="'$(UovIsPkcFetch)' == 'true' and !Exists('$(_UovIsPkcStamp)')" />
++    <Touch Files="$(_UovIsPkcStamp)" AlwaysCreate="true"
++           Condition="'$(UovIsPkcFetch)' == 'true' and !Exists('$(_UovIsPkcStamp)')" />
++
++    <!-- 2. Build it. Cargo is invoked with its lockfile, so a build never silently resolves a different
++         dependency graph than the one the crate pinned. -->
++    <Exec Command="$(UovIsPkcCargo) build --release --locked" WorkingDirectory="$(UovIsPkcSourceDir)"
++          Condition="'$(UovIsPkcAutoBuild)' == 'true' and '$(OS)' == 'Windows_NT'"
++          EnvironmentVariables="RUSTC=$(UovIsPkcRustc)" />
++    <Exec Command="$(UovIsPkcCargo) build --release --locked" WorkingDirectory="$(UovIsPkcSourceDir)"
++          Condition="'$(UovIsPkcAutoBuild)' == 'true' and '$(OS)' != 'Windows_NT'" />
++
++    <!-- 3. Find the shared library. Cargo names it by platform, so all three names are offered and the
++         one that exists wins; this avoids any operating-system detection in the build. -->
++    <ItemGroup>
++      <UovIsPkcNativeFile Include="$(UovIsPkcSourceDir)/target/release/uov_is_pkc.dll"
++                          Condition="Exists('$(UovIsPkcSourceDir)/target/release/uov_is_pkc.dll')" />
++      <UovIsPkcNativeFile Include="$(UovIsPkcSourceDir)/target/release/libuov_is_pkc.so"
++                          Condition="Exists('$(UovIsPkcSourceDir)/target/release/libuov_is_pkc.so')" />
++      <UovIsPkcNativeFile Include="$(UovIsPkcSourceDir)/target/release/libuov_is_pkc.dylib"
++                          Condition="Exists('$(UovIsPkcSourceDir)/target/release/libuov_is_pkc.dylib')" />
++    </ItemGroup>
++
++    <Error Condition="'@(UovIsPkcNativeFile)' == ''"
++           Text="UOV-Is-pkc native library not found under $(UovIsPkcSourceDir)/target/release. Build it with '$(UovIsPkcCargo) build --release --locked' in that directory, or pass -p:UovIsPkcSourceDir=&lt;path&gt;, or pass -p:UovIsPkcSkip=true if the host can already resolve libuov_is_pkc." />
++
++    <!-- 4. Carry it to the output of this project and of everything that references it. -->
++    <ItemGroup>
++      <Content Include="@(UovIsPkcNativeFile)"
++               CopyToOutputDirectory="PreserveNewest"
++               CopyToPublishDirectory="PreserveNewest"
++               Visible="false" />
++    </ItemGroup>
++  </Target>
++
++  <Target Name="UovIsPkcNativeClean" AfterTargets="Clean" Condition="'$(UovIsPkcSkip)' != 'true'">
++    <Delete Files="$(UovIsPkcSourceDir)/.pinned-*" ContinueOnError="true" />
++  </Target>
++
++</Project>

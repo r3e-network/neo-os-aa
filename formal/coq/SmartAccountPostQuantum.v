@@ -413,6 +413,12 @@ Qed.
 Print Assumptions signing_lengths_separate_domains.
 
 (* The following binary constants are checked against protocol/profile.json. *)
+Definition UOV_PK : N := 66576%N.
+Definition UOV_SIG : N := 96%N.
+Definition SQI_PK : N := 83%N.
+Definition SQI_SIG : N := 200%N.
+Definition FALCON1024_PK : N := 1793%N.
+Definition FALCON1024_SIG : N := 1280%N.
 Definition ML65_PK : N := 1952%N.
 Definition ML65_SIG : N := 3309%N.
 Definition INVOCATION_LIMIT : N := 67072%N.
@@ -420,6 +426,17 @@ Definition ROSTER_LIMIT : N := 10%N.
 
 Definition pushed_bytes (n : N) : N :=
   (n + if n <=? 255 then 2 else if n <=? 65535 then 3 else 5)%N.
+
+Theorem iara_pq_invocation_sizes :
+  (pushed_bytes (2 + UOV_PK + UOV_SIG) = 66679 /\
+   pushed_bytes (1 + UOV_SIG) = 99 /\
+   pushed_bytes (2 + SQI_PK + SQI_SIG) = 288 /\
+   pushed_bytes (1 + SQI_SIG) = 203 /\
+   pushed_bytes (2 + FALCON1024_PK + FALCON1024_SIG) = 3078 /\
+   pushed_bytes (1 + FALCON1024_SIG) = 1284 /\
+   66679 <= INVOCATION_LIMIT)%N.
+Proof. vm_compute. now repeat split. Qed.
+Print Assumptions iara_pq_invocation_sizes.
 
 Definition threshold_invocation (genesis : bool) (n m : N) : N :=
   pushed_bytes ((if genesis then 5 + n * (1 + ML65_PK) else 3) + m * ML65_SIG)%N.

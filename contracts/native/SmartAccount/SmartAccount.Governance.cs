@@ -113,7 +113,7 @@ namespace Neo.SmartContract.Native
 
         // ==================================================================== Custody Rotation (REQ-SA-ABI-005)
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void RotateCustody(ApplicationEngine engine, UInt160 accountId, BigInteger newSchemeId,
             byte[] newKeyHash, BigInteger expiryBlock, byte[] oldAuth, byte[] newSig)
         {
@@ -161,7 +161,7 @@ namespace Neo.SmartContract.Native
 
         // ==================================================================== 3-Step Built-in M-of-N Threshold (REQ-SA-ABI-006)
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private byte[] ProposeThreshold(ApplicationEngine engine, UInt160 accountId, BigInteger expiryBlock,
             BigInteger thresholdM, Array members, byte[] authProof)
         {
@@ -203,7 +203,7 @@ namespace Neo.SmartContract.Native
             return rid;
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void ApplyThreshold(ApplicationEngine engine, UInt160 accountId)
         {
             var control = RequireManagedAccount(engine, accountId);
@@ -232,7 +232,7 @@ namespace Neo.SmartContract.Native
                 new BigInteger(control.RosterGen), (BigInteger)proposal.ThresholdM);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void CancelThreshold(ApplicationEngine engine, UInt160 accountId, byte[] rid, byte[] authProof)
         {
             var control = RequireManagedAccount(engine, accountId);
@@ -251,12 +251,12 @@ namespace Neo.SmartContract.Native
             Notify(engine, SmartAccountProtocol.EventThresholdCancelled, accountId.ToArray(), rid);
         }
 
-        // ==================================================================== Dual-Mode AI-Agent Session Keys (0x59)
+        // ==================================================================== Three-Mode AI-Agent Session Keys (0x59)
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void GrantSessionKey(ApplicationEngine engine, UInt160 accountId, byte[] sessionKeyHash,
             BigInteger scopeMode, UInt160 allowedContract, BigInteger validUntilBlock, BigInteger maxFeePerTx,
-            BigInteger expiryBlock, byte[] authProof)
+            byte[] callConstraint, BigInteger expiryBlock, byte[] authProof)
         {
             var control = RequireManagedAccount(engine, accountId);
 
@@ -264,14 +264,23 @@ namespace Neo.SmartContract.Native
             uint expiry = RequireExpiryBlock(expiryBlock, height);
 
             Require(scopeMode == SmartAccountProtocol.SessionScopeDirectContract
-                    || scopeMode == SmartAccountProtocol.SessionScopeCalledByGuard,
+                    || scopeMode == SmartAccountProtocol.SessionScopeCalledByGuard
+                    || scopeMode == SmartAccountProtocol.SessionScopeBoundCall,
                 SmartAccountProtocol.ErrorSessionScopeInvalid);
             byte modeByte = (byte)scopeMode;
+            bool bound = modeByte == SmartAccountProtocol.SessionScopeBoundCall;
 
             UInt160 proxy = SmartAccountProtocol.GetAccountAddress(accountId);
             Require(allowedContract is not null && allowedContract != UInt160.Zero
                     && allowedContract != Hash && allowedContract != proxy,
                 SmartAccountProtocol.ErrorSessionScopeInvalid);
+
+            // A bound call always carries its constraint; the other two modes never do.
+            Require(bound ? callConstraint is { Length: > 0 } : callConstraint is null or { Length: 0 },
+                SmartAccountProtocol.ErrorSessionScopeInvalid);
+            if (bound)
+                Require(TryReadCallConstraint(engine.SnapshotCache, allowedContract!, callConstraint!, out _),
+                    SmartAccountProtocol.ErrorSessionScopeInvalid);
 
             if (validUntilBlock <= height || validUntilBlock > uint.MaxValue)
                 throw new ArgumentException($"{SmartAccountProtocol.ErrorDeadlineExpired} validUntilBlock must exceed current height.");
@@ -293,14 +302,16 @@ namespace Neo.SmartContract.Native
                 throw new InvalidOperationException(SmartAccountProtocol.ErrorUnauthorized);
 
             byte[] payloadHash = SmartAccountProtocol.ComputeGrantSessionPayloadHash(
-                sessionKeyHash!, modeByte, allowedContract!, sessionExpiry, feeCap, expiry, control.SessionEpoch);
+                sessionKeyHash!, modeByte, allowedContract!, sessionExpiry, feeCap, expiry, control.SessionEpoch,
+                bound ? callConstraint.AsSpan() : default);
             byte[] digest = AdminDigest(engine, accountId, control,
                 SmartAccountProtocol.AdminActionGrantSession, payloadHash);
             RequireAuthorizeAdmin(engine, accountId, control, digest, authProof);
 
             var session = new SessionKeyRecord(
                 modeByte, sessionExpiry, allowedContract!, feeCap,
-                control.AuthorityEpoch, control.RosterGen, control.SessionEpoch);
+                control.AuthorityEpoch, control.RosterGen, control.SessionEpoch,
+                bound ? callConstraint.AsMemory() : default);
             Write(engine, sessionStorageKey, SmartAccountRecordCodec.EncodeSession(session));
 
             Notify(engine, SmartAccountProtocol.EventSessionKeyGranted,
@@ -308,7 +319,7 @@ namespace Neo.SmartContract.Native
                 allowedContract!.ToArray(), new BigInteger(sessionExpiry), new BigInteger(feeCap));
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void RevokeSessionKey(ApplicationEngine engine, UInt160 accountId, byte[] sessionKeyHash,
             BigInteger expiryBlock, byte[] authProof)
         {
@@ -333,7 +344,7 @@ namespace Neo.SmartContract.Native
             Notify(engine, SmartAccountProtocol.EventSessionKeyRevoked, accountId.ToArray(), sessionKeyHash!);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void RevokeAllSessions(ApplicationEngine engine, UInt160 accountId, BigInteger expiryBlock, byte[] authProof)
         {
             var control = RequireManagedAccount(engine, accountId);
@@ -351,7 +362,7 @@ namespace Neo.SmartContract.Native
                 accountId.ToArray(), new BigInteger(control.SessionEpoch));
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array? GetSessionKey(IReadOnlyStore snapshot, UInt160 accountId, byte[] sessionKeyHash)
         {
             SmartAccountProtocol.RequireNonZeroAccountId(accountId);
@@ -365,12 +376,13 @@ namespace Neo.SmartContract.Native
                 (BigInteger)session.ScopeMode,
                 new BigInteger(session.MaxFeePerTx),
                 new BigInteger(session.SessionEpoch),
+                session.CallConstraint.ToArray(),
             ]);
         }
 
         // ==================================================================== Native Non-Reentrant Social Recovery (0x5A / 0x5B)
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void SetGuardians(ApplicationEngine engine, UInt160 accountId, BigInteger expiryBlock,
             BigInteger thresholdM, Array guardians, byte[] authProof)
         {
@@ -412,7 +424,7 @@ namespace Neo.SmartContract.Native
                 accountId.ToArray(), (BigInteger)m, new BigInteger(control.GuardianGen), (BigInteger)guardianList.Length);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private byte[] InitiateRecovery(ApplicationEngine engine, UInt160 accountId, BigInteger newSchemeId,
             byte[] newKeyHash, BigInteger expiryBlock, byte[] guardianProof)
         {
@@ -479,7 +491,7 @@ namespace Neo.SmartContract.Native
             return rid;
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void CancelRecovery(ApplicationEngine engine, UInt160 accountId, byte[] rid, byte[] authProof)
         {
             var control = RequireManagedAccount(engine, accountId);
@@ -497,7 +509,7 @@ namespace Neo.SmartContract.Native
             Notify(engine, SmartAccountProtocol.EventRecoveryCancelled, accountId.ToArray(), rid);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void FinalizeRecovery(ApplicationEngine engine, UInt160 accountId)
         {
             var control = RequireManagedAccount(engine, accountId);
@@ -534,7 +546,7 @@ namespace Neo.SmartContract.Native
                 control.CustodyKeyHash, new BigInteger(control.AuthorityEpoch));
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array? GetRecovery(IReadOnlyStore snapshot, UInt160 accountId)
         {
             SmartAccountProtocol.RequireNonZeroAccountId(accountId);

@@ -1,4 +1,17 @@
-# Separate publications for two Neo N3 protocols
+# Neo N3 technical publications for Iara
+
+The two editions cover one network schedule. A configured `HF_Iara` height H
+deploys the registry and 27 SmartAccount methods, including four for fee plans.
+When H is the first deployment, opening or installing a plan requires H + 1.
+That plan can first pay for an eligible action at H + 2. Label all earlier
+private-chain trials and their counts as historical evidence.
+
+Use the six Active schemes on the signature comparison slide. Keep the
+complete size and fee table in the paper, including reserved encodings. Show
+Falcon-padded-1024 as the wallet preference and distinguish SQIsign's 270-byte
+secret from a recoverable seed. Preserve ML-DSA-65 for the worked example and
+the optional `neo-sa-origin/v1` identity. Unchanged verification scripts and
+signed transaction digests must reproduce their checked-in vectors.
 
 ## Account terminology and illustrations
 
@@ -12,12 +25,14 @@ Explain direct payment, fee sponsorship, address changes and registration separa
 
 Each protocol has its own bilingual paper, deck, speaker script, layout and acceptance checks. Either can be regenerated without touching the other's files.
 
+The [joint publication archive](../Neo-SmartAccount-PQ-Sources.zip) preserves a separate edition. When republishing it, include the two application and targeted migration receipts alongside the earlier opening trial. Keep all ten slide sources, the PDF generators and the cited local evidence in the archive. The source manifest covers every entry except itself. The release manifest covers the twelve joint outputs under `docs/`. Check the archive with `python -B -m unittest scripts.publications.test_publication_archive` and rebuild in an empty folder following the enclosed README. Check the rendered slides and speaker notes because exporting PowerPoint can change document metadata.
+
 | Build selector | Output prefix in docs | Design owner and scope |
 | --- | --- | --- |
 | `smartaccount` | `Neo-SmartAccount-` | The SmartAccount specification and the proxy script, account and client interoperability NEPs. Stable account identity, the 60 B proxy, authorization, lifecycle, native ABI, wallet integration and the scope of the account proofs. |
 | `pq` | `Neo-Post-Quantum-` | The signature registry, derivation, encrypted key, NEP-6 wallet and hardware signer NEPs. Scheme descriptors, the common 60 B verification script, DsaTx, witness size, signing devices and service activation. |
 
-The common profile fingerprint identifies a shared parameter file. The two publication tasks have separate entry points and activation criteria. Keep evidence attributed to its originating task. Never count account model proofs as proofs of a signature algorithm. The post-quantum edition can be built using the shared profile and vectors and its own specifications without the SmartAccount ABI or Coq model.
+The common profile fingerprint identifies a shared parameter file. The two publication tasks have separate build commands. Keep evidence attributed to its originating task. Never count account model proofs as proofs of a signature algorithm. The post-quantum edition can be built using the shared profile and vectors and its own specifications without the SmartAccount ABI or Coq model.
 
 Both editions derive the same 60-byte VerificationScript and the 101-byte DsaTx preimage. The signature edition covers the registry and wallet formats. The SmartAccount edition specifies the account lifecycle and authority transitions.
 

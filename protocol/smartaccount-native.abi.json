@@ -1,7 +1,7 @@
 {
   "name": "SmartAccount",
   "abiVersion": 1,
-  "profileParameterDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "profileParameterDigest": "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e",
   "methods": [
     {
       "name": "applyThreshold",
@@ -14,7 +14,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "bootstrapAccount",
@@ -27,7 +27,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "cancelRecovery",
@@ -48,7 +48,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "cancelThreshold",
@@ -69,7 +69,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "finalizeRecovery",
@@ -82,7 +82,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getAccount",
@@ -95,7 +95,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getAccountAddress",
@@ -108,7 +108,20 @@
       "returntype": "Hash160",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
+    },
+    {
+      "name": "getFeePlan",
+      "returntype": "Array",
+      "parameters": [
+        {
+          "name": "sponsorId",
+          "type": "Hash160"
+        }
+      ],
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getKey",
@@ -121,7 +134,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getProtocolInfo",
@@ -129,7 +142,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getRecovery",
@@ -142,7 +155,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getSchemeInfo",
@@ -155,7 +168,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getSessionKey",
@@ -172,7 +185,7 @@
       "returntype": "Array",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "getTxSessionKey",
@@ -185,7 +198,7 @@
       "returntype": "ByteArray",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "grantSessionKey",
@@ -215,6 +228,10 @@
           "type": "Integer"
         },
         {
+          "name": "callConstraint",
+          "type": "ByteArray"
+        },
+        {
           "name": "expiryBlock",
           "type": "Integer"
         },
@@ -226,7 +243,28 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
+    },
+    {
+      "name": "hasUsedFeePlan",
+      "returntype": "Boolean",
+      "parameters": [
+        {
+          "name": "sponsorId",
+          "type": "Hash160"
+        },
+        {
+          "name": "planId",
+          "type": "ByteArray"
+        },
+        {
+          "name": "accountId",
+          "type": "Hash160"
+        }
+      ],
+      "safe": true,
+      "callFlags": "ReadStates",
+      "activeIn": "HF_Iara"
     },
     {
       "name": "initiateRecovery",
@@ -255,7 +293,7 @@
       "returntype": "ByteArray",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "proposeThreshold",
@@ -284,7 +322,7 @@
       "returntype": "ByteArray",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "registerKey",
@@ -301,7 +339,7 @@
       "returntype": "ByteArray",
       "safe": false,
       "callFlags": "States | AllowNotify",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "revokeAllSessions",
@@ -322,7 +360,24 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
+    },
+    {
+      "name": "revokeFeePlan",
+      "returntype": "Void",
+      "parameters": [
+        {
+          "name": "sponsorId",
+          "type": "Hash160"
+        },
+        {
+          "name": "expectedId",
+          "type": "ByteArray"
+        }
+      ],
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_Iara"
     },
     {
       "name": "revokeSessionKey",
@@ -347,7 +402,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "rotateCustody",
@@ -380,7 +435,28 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
+    },
+    {
+      "name": "setFeePlan",
+      "returntype": "ByteArray",
+      "parameters": [
+        {
+          "name": "sponsorId",
+          "type": "Hash160"
+        },
+        {
+          "name": "expectedId",
+          "type": "ByteArray"
+        },
+        {
+          "name": "terms",
+          "type": "ByteArray"
+        }
+      ],
+      "safe": false,
+      "callFlags": "All",
+      "activeIn": "HF_Iara"
     },
     {
       "name": "setGuardians",
@@ -409,7 +485,7 @@
       "returntype": "Void",
       "safe": false,
       "callFlags": "All",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "verify",
@@ -426,7 +502,7 @@
       "returntype": "Boolean",
       "safe": true,
       "callFlags": "ReadOnly",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     },
     {
       "name": "verifyMessage",
@@ -451,7 +527,7 @@
       "returntype": "Boolean",
       "safe": true,
       "callFlags": "ReadStates",
-      "activeIn": "HF_PostQuantum"
+      "activeIn": "HF_Iara"
     }
   ],
   "events": [

@@ -21,7 +21,7 @@ A signing scheme can require a 32-byte seed or a much larger expanded private ke
 
 Related drafts pending NEP numbering: [Post-Quantum Signature Algorithms for Neo N3](https://github.com/neo-project/proposals/issues/246), [Post-Quantum Wallet Key Derivation](https://github.com/neo-project/proposals/issues/258).
 
-The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`. A shared fingerprint does not couple the activation heights.
+The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`. The network activates the registry, account service and fee plans together at `HF_Iara`.
 
 An unbound key record MAY be stored offline with an empty `addressHint`. Bound records MUST include the original [SmartAccount](https://github.com/neo-project/proposals/issues/247) identifier. The related [client draft](https://github.com/neo-project/proposals/issues/249) describes account recovery after rotation.
 
@@ -35,6 +35,8 @@ An unbound key record MAY be stored offline with an empty `addressHint`. Bound r
 ### 2. Key material
 
 The [key derivation draft](https://github.com/neo-project/proposals/issues/258) specifies recovery from a mnemonic and per-scheme backup requirements. A seed payload is always 32 bytes. Scheme 06 requires an expanded key or an external reference to one. A scheme 07 expanded key uses `sk` mode, with 48 or 64 bytes. The availability of a format does not authorize a reserved scheme on a network.
+
+A SQIsign-I (`08`) wallet MUST protect the entire 270-byte provider secret using `sk` or a `ref` to the encrypted record. Reject seed mode. For Falcon-padded-1024 (`09`), use a 32-byte `xi` seed, a 2,305-byte expanded key or a reference to the expanded record. An implementation unable to validate an expanded key MUST reject signing and preserve the record without modification.
 
 ### 3. Container boundaries
 
@@ -50,7 +52,7 @@ A `neo-pq-keystore` v1 document is a UTF-8 JSON object with exact top-level fiel
 |---|---|---|
 | `magic` | string | Exact `"neo-pq-keystore"` |
 | `version` | integer | Exact `1`; reject unknown versions |
-| `schemeId` | integer | Active/supported scheme in `{1, 2, 3, 4, 6, 7}` or `0x08..0xFF`; `0` and `5` rejected |
+| `schemeId` | integer | Active/supported scheme in `{1, 2, 3, 4, 6, 7, 8, 9}` or a known future scheme in `0x0A..0xFF`; `0` and `5` rejected |
 | `kdf` | object or null | `{"alg":"argon2id","params":{"m":...,"t":...,"p":...},"salt":<16 B base64url>}`; `null` iff watch-only |
 | `cipher` | object or null | `{"alg":"AES-256-GCM","nonce":<12 B base64url>}`; `null` iff watch-only |
 | `payload` | object or null | `{"mode":"seed"\|"sk"\|"ref", ...}`; `null` iff watch-only |
@@ -71,8 +73,8 @@ Readers MUST pass UTF-8 bytes of `NFKC(password)` to Argon2id, MUST accept recor
 
 #### 4.3 Payload Modes & Canonical AES-256-GCM AAD
 
-- **`seed`:** `payload.data` encrypts exactly 32 bytes of `xi`.
-- **`sk`:** `payload.data` encrypts full expanded secret key (mandatory for `06`; `{48, 64}` B accepted for `07`; MUST support at least `348,704` B plaintext for future UOV).
+- **`seed`:** `payload.data` encrypts exactly 32 bytes of `xi` for a seed-enabled scheme. Scheme `08` MUST reject this mode.
+- **`sk`:** `payload.data` encrypts full expanded secret key (mandatory for `06`; `{48, 64}` B accepted for `07`; MUST support at least `348,704` B plaintext for UOV).
 - **`ref`:** `payload.uri` + `payload.sha256` (lowercase hex SHA-256 over the exact RFC 8785 JCS UTF-8 bytes of the referenced inner `sk`-mode `neo-pq-keystore` v1 record whose `schemeId`, `addressHint`, `kdf`, `cipher`, and `meta.{publicKey, keyHash, accountId}` bindings MUST match verbatim—including never reusing copied `(salt, nonce)` bytes across independent records; any mismatch fails closed).
 
 Encryption uses AES-256-GCM with unique random 12-byte nonces (never reused under the same derived key) and canonical AAD:
@@ -152,7 +154,7 @@ Shared KDF inputs: `password = "correct horse battery staple"`, `salt = 00010203
 
 ### TC-2. Rejection cases
 
-1. Reject PQ key/seed imports or exports inside NEP-2 `6P` strings (`profileDigest`: `66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`).
+1. Reject PQ key/seed imports or exports inside NEP-2 `6P` strings (`profileDigest`: `7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`).
 2. Reject AAD tampering (mutating `addressHint`, `schemeId`, `params`, or ciphertext), KDF floors below `(m=19456, t=2, p=1)`, or compression markers before decryption.
 
 ## Implementations

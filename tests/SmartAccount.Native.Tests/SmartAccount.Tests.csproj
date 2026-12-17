@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <Compile Include="$(NeoTestsRoot)/**/*.cs"
-             Exclude="$(NeoTestsRoot)/obj/**;$(NeoTestsRoot)/bin/**;$(NeoTestsRoot)/SmartContract/Native/UT_SmartAccount*.cs;$(NeoTestsRoot)/SmartContract/Native/SmartAccountTestSupport.cs;$(NeoTestsRoot)/SmartContract/Native/UT_AccountRekey.cs;$(NeoTestsRoot)/SmartContract/Native/UT_CryptoLib_PostQuantum.cs;$(NeoTestsRoot)/SmartContract/ApplicationEngine/UT_ApplicationEngine_NativeRawCall.cs;$(NeoTestsRoot)/SmartContract/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Wallets/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Ledger/UT_Blockchain_Bootstrap.cs;$(NeoTestsRoot)/Wallets/UT_KeyPairSchemes.cs" />
+             Exclude="$(NeoTestsRoot)/UT_ProtocolSettings.cs;$(NeoTestsRoot)/obj/**;$(NeoTestsRoot)/bin/**;$(NeoTestsRoot)/SmartContract/Native/UT_SmartAccount*.cs;$(NeoTestsRoot)/SmartContract/Native/SmartAccountTestSupport.cs;$(NeoTestsRoot)/SmartContract/Native/UT_AccountRekey.cs;$(NeoTestsRoot)/SmartContract/Native/UT_CryptoLib_PostQuantum.cs;$(NeoTestsRoot)/SmartContract/ApplicationEngine/UT_ApplicationEngine_NativeRawCall.cs;$(NeoTestsRoot)/SmartContract/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Wallets/UT_Helper.SmartAccount.cs;$(NeoTestsRoot)/Ledger/UT_Blockchain_Bootstrap.cs;$(NeoTestsRoot)/Wallets/UT_KeyPairSchemes.cs" />
     <Compile Include="*.cs" />
     <Compile Include="$(NeoTestsRoot)/../AssemblyInfo.cs" Visible="false" />
   </ItemGroup>
@@ -37,6 +37,7 @@
     <None Include="../../protocol/smartaccount-native.abi.json" Link="smartaccount-native.abi.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/native-smartaccount.manifest.json" Link="native-smartaccount.manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/session-slot-refinement.json" Link="session-slot-refinement.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/bound-call-corpus.json" Link="bound-call-corpus.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

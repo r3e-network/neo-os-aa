@@ -80,7 +80,7 @@ export async function openNativeWorkspace(t, rpc, wrap = (send) => send, { hoste
         ['RPC endpoint', endpoint],
         ['Expected network magic', trust.magic],
         ['Expected genesis hash', trust.genesis],
-        ['Expected SmartAccount activation height (H_SA)', trust.activation],
+        ['Expected Iara activation height (HF_Iara)', trust.activation],
       ]) {
         await page.getByLabel(label, { exact: true }).fill(value);
       }

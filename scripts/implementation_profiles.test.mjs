@@ -36,7 +36,7 @@ test('the native candidate tracks the Witness-First specification and closed ABI
   assert.equal(native.recordSchemaVersion, 1);
   assert.equal(
     native.profileDigest,
-    '66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6',
+    '7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e',
   );
   assert.equal(native.protocolParameters, 'protocol/profile.json');
   assert.equal(native.normativeSpec, 'protocol/NEO_SmartAccount_Protocol.md');
@@ -45,13 +45,13 @@ test('the native candidate tracks the Witness-First specification and closed ABI
   const parameters = JSON.parse(fs.readFileSync(path.join(repoRoot, native.protocolParameters), 'utf8'));
   assert.equal(parameters.protocolVersion, 1);
   assert.equal(parameters.recordSchemaVersion, 1);
-  assert.equal(parameters.preferredPqcSchemeId, 4);
+  assert.equal(parameters.preferredPqcSchemeId, 9);
   assert.equal(native.targetGeneration.preferredPqcSchemeId, parameters.preferredPqcSchemeId);
 
   const abi = JSON.parse(fs.readFileSync(path.join(repoRoot, 'protocol/smartaccount-native.abi.json'), 'utf8'));
   assert.equal(abi.name, 'SmartAccount');
   assert.equal(abi.abiVersion, 1);
-  assert.equal(abi.methods.length, 23);
+  assert.equal(abi.methods.length, 27);
   assert.equal(abi.events.length, 13);
   assert.equal(abi.profileParameterDigest, native.profileDigest);
 });

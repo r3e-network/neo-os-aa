@@ -29,7 +29,7 @@ namespace Neo.UnitTests.SmartContract.Native
         internal static ProtocolSettings SaSettings => TestProtocolSettings.Default with
         {
             Hardforks = TestProtocolSettings.Default.Hardforks
-                .SetItem(Hardfork.HF_PostQuantum, 0)
+                .SetItem(Hardfork.HF_Iara, 0)
         };
 
         internal static DataCache CreateSnapshot(ProtocolSettings settings = null)
@@ -145,6 +145,12 @@ namespace Neo.UnitTests.SmartContract.Native
                 byte[] priv = Enumerable.Repeat(seedFill, 32).ToArray();
                 var kp = new KeyPair(priv, schemeId);
                 return new TestSignerKey(schemeId, kp.PublicKeyBytes, digest => kp.Sign(digest));
+            }
+
+            internal static TestSignerKey CreateSqiSignI()
+            {
+                var (publicKey, secretKey) = SqiSignI.GenerateKeyPair();
+                return new TestSignerKey(SignatureScheme.SqiSignI, publicKey, digest => SqiSignI.Sign(digest, secretKey));
             }
 
             internal static TestSignerKey CreateCustomForTesting(byte schemeId, byte[] publicKey, Func<byte[], byte[]> signDigest)

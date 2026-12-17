@@ -153,7 +153,7 @@ class RepositoryGateTest(unittest.TestCase):
         report = budget.evaluate(ROOT / "contracts/native/SmartAccount", budget.BUDGET)
         self.assertEqual(report["status"], "PASS", report.get("error"))
         self.assertGreaterEqual(report["headroom"], 0)
-        self.assertEqual(budget.BUDGET, 4373)
+        self.assertEqual(budget.BUDGET, 4700)
         self.assertNotIn("NativeContract.cs", report["files"])
 
 

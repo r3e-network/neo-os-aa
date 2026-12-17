@@ -35,7 +35,7 @@ Neo N3 SmartAccount 采用**以见证为核心**（Witness-First）的原生架�
 
 ## 算法选择与费用代付
 
-算法选择与授权策略相互独立。`HF_PostQuantum` 首发 Active 算法为 `01`（secp256r1）、`02`（secp256k1）与 `04`（ML-DSA-65）；`03`（UOV-Is-pkc）、`05`（FN-DSA-512）、`06`（Falcon-padded-512）与 `07`（SLH-DSA-SHA2-128s）在首发均为 **Reserved**（状态 `0`）。当首选抗量子算法不可用时应中止，绝不静默降级。交易由原生 `Signers[0]` 支付 GAS，代付人无法授权支配账户资产。
+`HF_Iara` 启用 `01`、`02`（ECDSA）、`03`（UOV-Is-pkc）、`04`（ML-DSA-65）、`08`（SQIsign-I p324_3）和 `09`（Falcon-padded-1024）。`05`、`06`、`07` 保留。 新建账户优先推荐 Falcon-padded-1024。先核对网络状态、签名器和备份能力。保留 ML-DSA-65 选项，禁止静默切换算法。Iara 指南 (`docs/engineering/IARA.md`)比较了 UOV 登记成本和 SQIsign 验签时间。 费用由 Signers[0] 支付。赞助方不能因此支配用户资产。
 
 **转账失败时谁付费？** v1 的第一签名人必须有足够的 GAS 支付系统费和网络费。有人代付时，新地址可以零 GAS 开户。代付人需要逐笔签名，已入块的交易即使执行失败也要付费。重试前先检查交易回执和开户状态。
 

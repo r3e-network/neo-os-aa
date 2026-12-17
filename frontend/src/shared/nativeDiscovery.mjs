@@ -14,6 +14,7 @@ import {
   SCHEMES,
   THRESHOLD_ROSTER_MAX,
   bytes,
+  SESSION_SCOPE_BOUND_CALL,
   checkPqQuorumCompleteness,
   compareBytes,
   createSchemeRegistry,
@@ -312,8 +313,8 @@ export async function discoverAccount(rpc, trust, options = {}) {
       die('getProtocolInfo activationHeight does not match trusted activationHeight');
     }
 
-    if (!Array.isArray(rawSchemeStatuses) || rawSchemeStatuses.length < 7 || rawSchemeStatuses.length > 255) {
-      die('schemeStatuses must be an array of 7..255 [schemeId, status] entries');
+    if (!Array.isArray(rawSchemeStatuses) || rawSchemeStatuses.length < Object.keys(SCHEMES).length || rawSchemeStatuses.length > 255) {
+      die('schemeStatuses must be an array of 9..255 [schemeId, status] entries');
     }
     const statuses = Object.create(null);
     let prevSid = 0;
@@ -328,7 +329,7 @@ export async function discoverAccount(rpc, trust, options = {}) {
       if (sidNum === 5 && statusNum !== 0) die('scheme 05 (FN-DSA-512-reserved) must remain status 0');
       statuses[sidNum] = statusNum;
     }
-    for (let baseId = 1; baseId <= 7; baseId++) {
+    for (const baseId of Object.keys(SCHEMES)) {
       if (statuses[baseId] === undefined) die(`schemeStatuses missing baseline scheme ${baseId}`);
     }
 
@@ -640,7 +641,7 @@ export async function discoverAccount(rpc, trust, options = {}) {
       const inferredFamily = id <= 2 ? 'ECDSA' : (trustedDescriptor?.family ?? 'Unknown');
       const inferredIsPq = trustedDescriptor?.isPostQuantum === true;
       schemeRegistry = createSchemeRegistry([
-        ...Object.values(schemeRegistry).filter((entry) => entry.id > 7),
+        ...Object.values(schemeRegistry).filter((entry) => !SCHEMES[entry.id]),
         {
           id,
           name,
@@ -702,7 +703,8 @@ export async function discoverAccount(rpc, trust, options = {}) {
       rawScopeMode,
       rawMaxFeePerTx,
       rawSessionEpoch,
-    ] = expectArray(row, 7, 'getSessionKey');
+      rawCallConstraint,
+    ] = expectArray(row, 8, 'getSessionKey');
     const allowedContract = hash160(rawAllowedContract, 'allowedContract');
     const localProxy = await deriveLocalProxyAddress(accountId);
     if (compareBytes(allowedContract, coreBytes) === 0 || (localProxy && compareBytes(allowedContract, localProxy) === 0)) {
@@ -713,10 +715,20 @@ export async function discoverAccount(rpc, trust, options = {}) {
       allowedContract,
       epoch: uint(rawEpoch, undefined, 'session.epoch', 1n),
       rosterGen: uint(rawRosterGen, undefined, 'session.rosterGen'),
-      scopeMode: Number(uint(rawScopeMode, 2n, 'session.scopeMode', 1n)),
+      scopeMode: Number(uint(rawScopeMode, 3n, 'session.scopeMode', 1n)),
       maxFeePerTx: uint(rawMaxFeePerTx, (1n << 63n) - 1n, 'session.maxFeePerTx', 1n),
       sessionEpoch: uint(rawSessionEpoch, undefined, 'session.sessionEpoch'),
+      // Non-empty only for scope mode 3 (BoundCall): the one call this session may make, at most 99 bytes.
+      callConstraint: sessionCallConstraint(rawCallConstraint, Number(uint(rawScopeMode, 3n, 'session.scopeMode', 1n))),
     };
+  };
+
+  const sessionCallConstraint = (value, scopeMode) => {
+    if (!(value instanceof Uint8Array) || value.length > 99) die('getSessionKey callConstraint must be a ByteArray of at most 99 bytes');
+    if ((scopeMode === SESSION_SCOPE_BOUND_CALL) !== (value.length > 0)) {
+      die('getSessionKey callConstraint must be present exactly for scope mode 3');
+    }
+    return value;
   };
 
   const getTxSessionKey = async (accountId) => {
@@ -1092,7 +1104,7 @@ export async function verifySpareDeviceRebinding(
     }
     outer: for (const scanSid of scanSchemes) {
       const scanId = u8(scanSid, 'schemesToScan[]');
-      if (scanId === 0 || scanId === 5 || scanId === 6) continue;
+      if (scanId === 0 || scanId === 5 || scanId === 6 || scanId === 8) continue;
       for (let acct = 0; acct < acctBound; acct++) {
         for (let idx = 0; idx < idxBound; idx++) {
           const derived = await deriveCandidate(scanId, acct, idx);

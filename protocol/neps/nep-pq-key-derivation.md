@@ -20,7 +20,7 @@ Two implementations restoring the same mnemonic need the same byte order, domain
 
 Related drafts pending NEP numbering: [Post-Quantum Signature Algorithms for Neo N3](https://github.com/neo-project/proposals/issues/246).
 
-The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`. A shared fingerprint does not couple the activation heights.
+The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`. The network activates the registry, account service and fee plans together at `HF_Iara`.
 
 ### 1. Scheme selection
 
@@ -33,17 +33,19 @@ Use the signature registry and the configured network status. Algorithms marked 
 | `01` | `secp256r1-SHA256-prehashed` | BIP32/SLIP-10 | Classic ecosystem / NEP-2 | 32 |
 | `02` | `secp256k1-SHA256-prehashed` | BIP32/SLIP-10 | Classic ecosystem / NEP-2 | 32 |
 | `03` | `UOV-Is-pkc-OV16-160-64` | `neo-pq-seed/v1` | `seed` (32 B; or `ref` if `sk` cached) | 348,704 (32 B seed / 16 B salt) |
-| `04` | `ML-DSA-65-pure` (FIPS 204) | `neo-pq-seed/v1` | `seed` (32 B, default PQC) | 4,032 |
+| `04` | `ML-DSA-65-pure` (FIPS 204) | `neo-pq-seed/v1` | `seed` (32 B) | 4,032 |
 | `05` | `FN-DSA-512-reserved` | Prohibited | Prohibited | — |
 | `06` | `Falcon-padded-512` | `neo-pq-seed/v1` | **Mandatory `sk`** (`ref` allowed); MUST NOT rebuild from seed | 1,281 |
 | `07` | `SLH-DSA-SHA2-128s-pure` (FIPS 205) | `neo-pq-seed/v1` | `seed` (32 B) or `sk` (48/64 B) | 48 / 64 |
+| `08` | `SQIsign-I-p324-3` | Provider-generated | Protected `sk` or `ref`, never `seed` | 270 |
+| `09` | `Falcon-padded-1024` | `neo-pq-seed/v1` | `seed` (32 B, preferred), `sk` or `ref` | 2,305 |
 
 ### 3. Mnemonic Layer & Flat Derivation (`neo-pq-seed/v1`)
 
 #### 3.1 Mnemonic and `rootSeed`
 
 1. **BIP39 English wordlist:** Wallets MUST use the canonical 2,048-word BIP39 English wordlist pinned by SHA-256 `2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda`, MUST verify the checksum strictly, and MUST NOT substitute alternative wordlists silently.
-2. **Entropy floor:** Valid mnemonic lengths are `12`, `15`, `18`, `21`, and `24` words; newly created wallets MUST default to `24` words (256 bits). When ML-DSA-65 (`04`, NIST level 3) is active, wallets SHOULD advise `>= 18` words and MUST display an un-preselected explicit warning for `< 18` words.
+2. **Entropy floor:** Valid mnemonic lengths are `12`, `15`, `18`, `21`, and `24` words; newly created wallets MUST default to `24` words (256 bits). When ML-DSA-65 (`04`, NIST level 3) is active, wallets SHOULD advise `>= 18` words and MUST display an un-preselected explicit warning for `< 18` words. For `09`, wallets SHOULD use 24 words and warn before accepting a shorter mnemonic. A 32-byte derived value cannot add missing entropy to the mnemonic.
 3. **`rootSeed` computation:** Identical to BIP39 with NFKD normalization:
    ```text
    rootSeed = PBKDF2-HMAC-SHA512(password = NFKD(mnemonic), salt = "mnemonic" + NFKD(passphrase), iterations = 2048, dkLen = 64)
@@ -52,7 +54,7 @@ Use the signature registry and the configured network status. Algorithms marked 
 
 #### 3.2 Flat Domain-Separated `SHAKE256` Derivation (`neo-pq-seed/v1`)
 
-For PQ schemes `{03, 04, 06, 07}`, derive the 32-byte seed `xi`:
+For PQ schemes `{03, 04, 06, 07, 09}`, derive the 32-byte seed `xi`:
 
 ```text
 xi(schemeId, account, index) =
@@ -66,18 +68,20 @@ Preimage layout MUST be exact **88 bytes**:
 |---:|---:|---|---|
 | `0` | `1` | `labelLen` | `0x0E` (14); any other length rejected |
 | `1` | `14` | `label` | Exact ASCII `"neo-pq-seed/v1"` |
-| `15` | `1` | `schemeId` | Registered PQ scheme (`0x03`, `0x04`, `0x06`, `0x07`, or future PQ scheme `0x08..0xFF`); `01`/`02`/`05`/zero rejected |
+| `15` | `1` | `schemeId` | Registered PQ scheme (`0x03`, `0x04`, `0x06`, `0x07`, `0x09` or a future seed-enabled PQ scheme in `0x0A..0xFF`); `01`/`02`/`05`/`08`/zero rejected |
 | `16` | `4` | `account` | `U32BE` |
 | `20` | `4` | `index` | `U32BE` |
 | `24` | `64` | `rootSeed` | 64-byte BIP39 output |
 
 - **Deterministic keygen binding:** Scheme `04` MUST pass `xi` directly as the 32-byte seed to FIPS 204 `ML-DSA.KeyGen_internal` (pure mode, empty context `""`). Scheme `03` passes `xi` to UOV-Is-pkc `pkc` keygen. Scheme `07` (`SLH-DSA-SHA2-128s-pure`) expands `xi` deterministically into the 48-byte FIPS 205 `(SK.seed[16] || SK.prf[16] || PK.seed[16])` input via `SHAKE256(U8(17) || UTF8("neo-pq-slh128s/v1") || xi(32 B), 48 bytes)`. Ad-hoc intermediate hashes between `xi` and standardized keygen are forbidden.
-- **No PQ `xpub` derivation:** Wallets MUST NOT expose child public-key (`xpub`) derivation for schemes `03`–`07`. Any BIP32-like path label MAY act strictly as a display alias over `(schemeId, account, index)`.
-- **Backup mode enforcement:** Rebuilding `03`, `04`, or `07` from `xi` MUST cross-check derived `pk` against stored address / `keyHash` / live `getAccount` (`nep-smartaccount-client-interop`). Wallets MUST refuse seed-only rebuilds for Falcon (`06`) during account recovery and restore `06` strictly from `sk`/`ref` records.
+- **Falcon-padded-1024.** For `09`, expand `xi` using `SHAKE256(U8(20) || UTF8("neo-pq-falcon1024/v1") || xi, 48 bytes)`. Use these 48 bytes as the randomness input to [Falcon-1024 key generation](https://github.com/PQClean/PQClean/blob/1eacfdafc15ddc5d5759d0b85b4cef26627df181/crypto_sign/falcon-padded-1024/clean/pqclean.c). The key includes the leading `0A` byte. Fresh signing randomness MUST be independent of the derivation stream. A wallet offering seed restoration MUST verify the reconstructed public key against the saved commitment.
+- **SQIsign-I.** The `08` signing key is generated by its provider. It has no `xi` mapping. Retain an authenticated encrypted 270-byte secret or an authenticated reference to one. Reject seed-only restore.
+- **No PQ `xpub` derivation:** Wallets MUST NOT expose child public-key (`xpub`) derivation for schemes `03`–`09`. Any BIP32-like path label MAY act strictly as a display alias over `(schemeId, account, index)`.
+- **Backup mode enforcement:** Rebuilding `03`, `04`, `07` or `09` from `xi` MUST cross-check derived `pk` against stored address / `keyHash` / live `getAccount` (`nep-smartaccount-client-interop`). Wallets MUST refuse seed-only rebuilds for Falcon (`06`) during account recovery and restore `06` strictly from `sk`/`ref` records.
 
 ### 4. Optional SmartAccount origin coordinates
 
-The `neo-sa-origin/v1` wallet profile uses the existing `neo-pq-seed/v1` function with `schemeId = 04`, the unsigned account number and `index = 0xffffffff`. Derive the ML-DSA-65 public key using section 3.2. The profile fixes this child for initial registration only. It MUST NOT be selected as the daily signing child. Other wallets retain their existing coordinate semantics. Daily ML-DSA-65 indices under this profile start at zero. Keys derived from one mnemonic share its backup and loss risks.
+The `neo-sa-origin/v1` wallet profile uses the existing `neo-pq-seed/v1` function with `schemeId = 04`, the unsigned account number and `index = 0xffffffff`. Derive the ML-DSA-65 public key using section 3.2. The profile fixes this child for initial registration only. It MUST NOT be selected as the daily signing child. Other wallets retain their existing coordinate semantics. Daily ML-DSA-65 indices under this profile start at zero. Keys derived from one mnemonic share its backup and loss risks. The origin remains pinned to scheme `04` even when a wallet recommends scheme `09` for daily signing.
 
 For the English mnemonic consisting of 23 occurrences of `zoo` followed by `vote`, an empty passphrase and account zero, the SHA-256 digest of `0x04` followed by the origin public key is `6193e53011a1f0b911316ce808012fe29941de846c2bb7e8c4b5984d08a00b81`. Existing identities can be located offline using the historical public-key derivation even when new registrations are disabled. This does not permit signing with an unavailable scheme. See [client interoperability](https://github.com/neo-project/proposals/issues/249) for activation and authority checks.
 
@@ -125,8 +129,14 @@ Derived 32-byte `xi(schemeId, account, index)` outputs:
 | `07` | `0` | `1` | `934fa2505521251b2a97c7e0453adc53d34ee91f18caed7e8c9df4806ead75f0` |
 | `07` | `1` | `0` | `1e50ea0823bb016da5d5132c91df39a6e41618616dae93adf6514ba43ae48187` |
 | `07` | `1` | `1` | `1da7a9de600f753641c7901a9659ac9e6a1ad695700cf3ad38e9e8cfbb4a8486` |
+| `09` | `0` | `0` | `e2c543e60bdeb45e57db19e053fc485527e42f4d8e546016d8fcb4eee235daf7` |
+| `09` | `0` | `1` | `8b8255c31dceeabd88aaca67f320ddbe380f40a5c9041bc181ffd2ba38768b1c` |
+| `09` | `1` | `0` | `82605513094b5c3af9a11e536f10f89227eb0fec684902107dd683ed33bfe6df` |
+| `09` | `1` | `1` | `b6954e784f7e557171cb8cc8a4321be15b5f304696ec49a3007ffbe178121729` |
 
 Scheme `04` (`ML-DSA.KeyGen_internal`) from `xi(04, 0, 0)` produces a 1,952-byte public key with prefix `55a7128b697017918bdfc2430d8e5e292138abf0ea62c75f58938cafee5ae3d5`, `SHA256(pk) = 5ae25477e0a9fcae12f3785c58298a26678961d7ca3cc5f5e9633b90c51e3c61`, `keyHash = 67b8303b3b2d6d36a3a7a7d3ab39c4e35e575b1432d841a4990fb9f84f773fc7`, and single-key SmartAccount Base58Check address `NVZMmbUbGAkf3MKEmWF7VroMPtNdCE2VLQ`. Scheme `07` (`SLH-DSA-SHA2-128s-pure`) from `xi(07, 0, 0)` via `neo-pq-slh128s/v1` produces 32-byte public key `7952912b20e28324a404e7b198652dad6ed020dc88c065e8191a3aa40131a7bd`.
+
+For `xi(09, 0, 0)` the 48-byte expansion is `2cb3536c1955d44b0d780d3a67f59d2fada02314173d0120aaa3dc7df09771afcaa963ee74a2bc6898450b029ce4f441`. The 1,793-byte Falcon-padded-1024 public key has `SHA256(pk) = b0af4a859b9f6c6497340cf0c05cb669670f9867fa4a3f1f291eed3a7bc13511`.
 
 ### TC-2. Unsupported inputs and backup modes
 

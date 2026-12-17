@@ -91,6 +91,8 @@ namespace Neo.Wallets
                 throw new ArgumentException(CryptoLib.ErrorSchemeInvalid, nameof(schemeId));
             if (publicKey.Length != pkLen)
                 throw new ArgumentException(CryptoLib.ErrorKeySizeMismatch, nameof(publicKey));
+            if (!CryptoLib.ValidatePublicKeyFormat(info, publicKey))
+                throw new ArgumentException(SmartAccountProtocol.ErrorKeyFormatInvalid, nameof(publicKey));
             bool legacyR1 = schemeId == SignatureScheme.Secp256r1Sha256;
             byte[] script = legacyR1
                 ? Contract.CreateSignatureRedeemScript(ECPoint.DecodePoint(publicKey, ECCurve.Secp256r1))
@@ -114,7 +116,7 @@ namespace Neo.Wallets
         /// <param name="wallet">User wallet.</param>
         /// <param name="maxExecutionCost">The maximum cost that can be spent when a contract is executed.</param>
         /// <returns>The network fee of the transaction.</returns>
-        public static long CalculateNetworkFee(this Transaction tx, DataCache snapshot, ProtocolSettings settings, Wallet? wallet = null, long maxExecutionCost = ApplicationEngine.TestModeGas)
+        public static long CalculateNetworkFee(this Transaction tx, DataCache snapshot, ProtocolSettings settings, Wallet? wallet = null, long maxExecutionCost = MaxVerificationGas)
         {
             Func<UInt160, byte[]?>? accountScript = wallet != null ? (scriptHash) => wallet.GetAccount(scriptHash)?.Contract?.Script : null;
             return CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, maxExecutionCost);
@@ -131,11 +133,11 @@ namespace Neo.Wallets
         /// <param name="maxExecutionCost">The maximum cost that can be spent when a contract is executed.</param>
         /// <returns>The network fee of the transaction.</returns>
         public static long CalculateNetworkFee(this Transaction tx, DataCache snapshot, ProtocolSettings settings,
-            Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = ApplicationEngine.TestModeGas) =>
+            Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = MaxVerificationGas) =>
             CalculateNetworkFeeCore(tx, snapshot, settings, accountScript, maxExecutionCost);
 
         internal static long CalculateNetworkFeeCore(Transaction tx, DataCache snapshot, ProtocolSettings settings,
-            Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = ApplicationEngine.TestModeGas)
+            Func<UInt160, byte[]?>? accountScript, long maxExecutionCost = MaxVerificationGas)
         {
             var hashes = tx.GetScriptHashesForVerifying(snapshot);
             if (tx.Witnesses is { Length: > 0 } && tx.Witnesses.Length != hashes.Length)
@@ -410,15 +412,11 @@ namespace Neo.Wallets
             networkFee += size * feePerByte + attributeFee;
             long computedFee = (long)networkFee;
             if (minSessionFeeCap is { } maxCap && !SmartAccount.WithinSessionFeeCap(tx.SystemFee, computedFee, maxCap))
-#if SMARTACCOUNT_PAYMASTER
             {
                 if (SmartAccount.IsFeeWitness(tx))
                     throw new ArgumentException("The transaction fees exceed the SmartAccount fee plan limit.", nameof(tx));
-#endif
                 throw new ArgumentException("The transaction fees exceed the SmartAccount session MaxFeePerTx cap.", nameof(tx));
-#if SMARTACCOUNT_PAYMASTER
             }
-#endif
             return computedFee;
         }
     }

@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <_SqiSignPython>python3</_SqiSignPython>
+    <_SqiSignPython Condition="$([MSBuild]::IsOSPlatform('Windows'))">python</_SqiSignPython>
+    <_SqiSignDirectory>$(MSBuildThisFileDirectory)sqisign/</_SqiSignDirectory>
+    <_SqiSignName Condition="$([MSBuild]::IsOSPlatform('Windows'))">neo_sqisign_i.dll</_SqiSignName>
+    <_SqiSignName Condition="$([MSBuild]::IsOSPlatform('Linux'))">libneo_sqisign_i.so</_SqiSignName>
+    <_SqiSignName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libneo_sqisign_i.dylib</_SqiSignName>
+  </PropertyGroup>
+
+  <!-- Use the same output directory for the library, upstream license and notice.
+       Project references and publish both carry all three alongside Neo.dll. -->
+  <Target Name="PrepareSqiSign">
+    <Error Condition="'$(_SqiSignName)' == ''" Text="Unsupported host for the SQIsign reference build." />
+    <PropertyGroup>
+      <_SqiSignOut>$(IntermediateOutputPath)sqisign/</_SqiSignOut>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SqiSignArtifacts Include="$(_SqiSignOut)$(_SqiSignName);$(_SqiSignOut)SQIsign.LICENSE;$(_SqiSignOut)SQIsign.NOTICE" />
+      <Content Include="@(_SqiSignArtifacts)" CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" Visible="false" />
+      <FileWrites Include="@(_SqiSignArtifacts)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildSqiSign" BeforeTargets="AssignTargetPaths" DependsOnTargets="PrepareSqiSign"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(_SqiSignDirectory)build.py;$(_SqiSignDirectory)validate.c;$(MSBuildThisFileFullPath);$(SQISIGN_ARCHIVE)"
+          Outputs="@(_SqiSignArtifacts)">
+    <Exec Command="&quot;$(_SqiSignPython)&quot; &quot;$(_SqiSignDirectory)build.py&quot; &quot;$(_SqiSignOut)$(_SqiSignName)&quot;" />
+  </Target>
+</Project>

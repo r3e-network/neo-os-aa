@@ -2,6 +2,8 @@
 
 [中文](INDEX.zh-CN.md) · [Normative protocol spec](../protocol/NEO_SmartAccount_Protocol.md) · [Parameters](../protocol/profile.json) · [Native ABI](../protocol/smartaccount-native.abi.json)
 
+[Iara activation and deployment](engineering/IARA.md) · [Falcon-padded-1024 for new daily keys](engineering/FALCON1024.md) · [SQIsign validation and backup](engineering/SQISIGN.md)
+
 Protocol/ABI **1** · Record schema **1** · Signing domains **4** (`DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`) · Built-in M-of-N threshold changes (Policy delay and window, each `40,320` blocks at 15 s or `201,600` at 3 s). `protocol/NEO_SmartAccount_Protocol.md` is the canonical normative specification.
 
 ## Start by role
@@ -15,13 +17,37 @@ Protocol/ABI **1** · Record schema **1** · Signing domains **4** (`DsaTx`, `Ds
 | Cryptography and pricing reviewer | [Post-quantum design](SA-POST-QUANTUM.md) | [抗量子设计](SA-POST-QUANTUM.zh-CN.md) |
 | Rollout planner or reviewer of open decisions | [Post-quantum roadmap](SA-PQ-ROADMAP.md) | [抗量子路线图](SA-PQ-ROADMAP.zh-CN.md) |
 
-## SmartAccount and post-quantum signatures in one account
+## Neo N3 Accounts in the Post-Quantum Era
 
-The [Chinese whitepaper](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) (19 pages), [editable presentation](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) (20 slides) and [speaker notes](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md) trace four transactions at one address. They connect the 60-byte verification script to key registration, fee sponsorship, rotation, quorum policy and recovery.
+[Watch the technical film in Mandarin · 05:12](video/Neo-N3-Inside-zh-CN.mp4) · [Chapter guide](video/README.md) · [Production files](video/Neo-N3-Inside-zh-CN.sources.zip)
+
+[Watch the animated short in Mandarin · 02:00](video/Neo-N3-Story-zh-CN.mp4) · [Blender scenes and production files](video/Neo-N3-Story-zh-CN.sources.zip)
+
+[Watch the documentary in Mandarin · 05:25](video/Neo-N3-Accounts-zh-CN.mp4) · [Chapters, subtitles and experiment records](video/README.md)
+
+The [bilingual catalog](README.md) links to the 24 written publications, presentations and speaker scripts. The [joint publication source archive](Neo-SmartAccount-PQ-Sources.zip) rebuilds only the 12 files in this section and includes the plan rules, receipts from separate four-validator trials and the candidate block checks.
+
+### For operations, support and finance
+
+See page 5 for an existing account claiming a benefit and page 6 for a sponsored opening. Slide 8 explains why one address can still qualify after another reaches its limit. Use the guide to investigate a missing payment, reconcile fees and review launch claims.
+
+| Edition | Operations guide | Training presentation | Speaker notes |
+| --- | --- | --- | --- |
+| English | [PDF · 9 pages](Neo-SmartAccount-PQ-Operations-en-US.pdf) | [PPTX · 11 slides](Neo-SmartAccount-PQ-Operations-en-US.pptx) | [Script](Neo-SmartAccount-PQ-Operations-en-US.script.md) |
+| 简体中文 | [PDF · 9 页](Neo-SmartAccount-PQ-Operations-zh-CN.pdf) | [PPTX · 11 页](Neo-SmartAccount-PQ-Operations-zh-CN.pptx) | [讲稿](Neo-SmartAccount-PQ-Operations-zh-CN.script.md) |
+
+### For wallet and protocol teams
+
+| Edition | Technical whitepaper | Editable presentation | Speaker notes |
+| --- | --- | --- | --- |
+| English | [PDF · 22 pages](Neo-SmartAccount-PQ-Whitepaper-en-US.pdf) | [PPTX · 22 slides](Neo-SmartAccount-PQ-Protocol-Design-en-US.pptx) | [Script](Neo-SmartAccount-PQ-Protocol-Design-en-US.script.md) |
+| 简体中文 | [PDF · 22 页](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) | [PPTX · 22 页](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) | [讲稿](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md) |
+
+Lin moves her last 1 GAS, pays from her new address, rotates keys and sets up shared control and recovery. Whitepaper pages 8–10 and slides 8–12 compare sponsored application calls with opening and migration on separate local chains. The transaction samples show why the 60-byte verification script stays the same across signature schemes.
 
 ## Whitepapers and presentations by protocol
 
-SmartAccount covers account identity, thresholds, delegated sessions and recovery. The post-quantum signature protocol covers the scheme registry, registered keys and signing devices for post-quantum accounts. Each has its own activation conditions.
+SmartAccount covers account identity, thresholds, delegated sessions and recovery. The post-quantum signature protocol covers the scheme registry, registered keys and signing devices for post-quantum accounts. Both activate alongside Paymaster at the same Iara height.
 
 | Protocol | English | 中文 |
 | --- | --- | --- |
@@ -36,7 +62,7 @@ Build separately with `python scripts/build_materials.py --protocol smartaccount
 
 - [Consistency audit in Chinese](SA-CONSISTENCY-AUDIT.zh-CN.md) records the cross-checks and the boundaries of this release snapshot.
 - [Stable account identity](engineering/SMARTACCOUNT-STABLE-ADDRESS.zh-CN.md) covers registration, rotation and mnemonic discovery (Chinese).
-- [Verification and gates](engineering/VERIFICATION-AND-GATES.md) records the publication baseline of 1,605 C# tests, 70 JS SDK unit tests, 345 frontend unit tests, loopback RPC checks and Playwright suites. The [formal verification report](SA-FORMAL-VERIFICATION.zh-CN.md) distinguishes 102 protocol proofs, 11 compiled arithmetic proofs, 65 core model mutation checks, 117 SDK size checks, 2 complete script comparisons and 6 session encoding examples. The [release ledger](SA-NATIVE-OPEN-BOUNDARIES.json) lists 8 open gates.
+- [Verification and gates](engineering/VERIFICATION-AND-GATES.md) records the publication baseline of 1,724 C# tests, 74 JS SDK unit tests, 345 frontend unit tests, loopback RPC checks and Playwright suites. The [formal verification report](SA-FORMAL-VERIFICATION.zh-CN.md) distinguishes 103 protocol proofs, 11 compiled arithmetic proofs, 65 core model mutation checks, 117 SDK size checks, 2 complete script comparisons and 6 session encoding examples. The [release ledger](SA-NATIVE-OPEN-BOUNDARIES.json) lists 8 open gates. The same report records the BoundCall research model (`scopeMode = 3`) with 42 closed proofs and 12 rejected mutations, checked alongside 5 native fuzz tests and a 283-case differential corpus.
 - The [implementation review](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md) records the later 1,609-test integration run, the core source inputs and the outstanding build mismatch in CI.
 - [Nine draft NEPs](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
 

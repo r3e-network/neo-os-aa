@@ -271,6 +271,70 @@ test('normative golden vectors match sdk/js byte-for-byte', () => {
     )),
     sessDomain.digestHex,
   );
+  // Scope mode 3 (BoundCall) appends the call constraint to the same payload preimage.
+  const bound = vectors.signingDomains.DsaAdminGrantSessionBoundCall;
+  const boundConstraint = sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_AMOUNT_CAP, method: 'spend', maxAmount: 1_000_000_000 });
+  assert.equal(hex(boundConstraint), bound.callConstraintHex);
+  assert.equal(boundConstraint.length, 15);
+  assert.equal(
+    hex(sdk.grantSessionPayloadHash(
+      sessKeyHash, bound.scopeMode, allowedWire, bound.validUntilBlock,
+      BigInt(bound.maxFeePerTxDatoshi), 1_234_567, BigInt(bound.sessionEpoch), boundConstraint,
+    )),
+    bound.payloadHashHex,
+  );
+  assert.equal(
+    hex(sdk.grantSessionDigest(
+      magic, accountId, 1n, 0n, sessKeyHash, bound.scopeMode, allowedWire, bound.validUntilBlock,
+      BigInt(bound.maxFeePerTxDatoshi), 1_234_567, BigInt(bound.sessionEpoch), boundConstraint,
+    )),
+    bound.digestHex,
+  );
+  // The constraint is mandatory for scope mode 3 and forbidden for the other two modes.
+  assert.throws(
+    () => sdk.grantSessionKeyScript(accountId, sessKeyHash, sdk.SESSION_SCOPE_BOUND_CALL, allowedWire, 2000, 5000000n, 1000),
+    /callConstraint is required/,
+  );
+  assert.throws(
+    () => sdk.grantSessionKeyScript(accountId, sessKeyHash, sdk.SESSION_SCOPE_DIRECT_CONTRACT, allowedWire, 2000, 5000000n, 1000,
+      new Uint8Array(), new Uint8Array(), { callConstraint: { kind: sdk.CALL_KIND_FIXED_DATA, method: 'spend' } }),
+    /MUST be empty/,
+  );
+  assert.throws(() => sdk.encodeCallConstraint({ kind: 4, method: 'spend' }), /must be 1, 2 or 3/);
+  assert.throws(() => sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_AMOUNT_CAP, method: 'spend', maxAmount: 0 }), /maxAmount/);
+  assert.throws(() => sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_TRANSFER_CAP, maxAmount: 1n, recipient: sdk.toDisplayHash160(new Uint8Array(20)) }), /recipient cannot be zero/);
+  assert.equal(hex(sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_FIXED_DATA, method: 'claim' })), '0105636c61696d00');
+  assert.equal(hex(sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_FIXED_DATA, method: 'claim', data: Uint8Array.of(7, 1) })), '0105636c61696d020701');
+  const recipientWire = new Uint8Array(20).fill(0x11);
+  assert.equal(hex(sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_TRANSFER_CAP, maxAmount: 1n, recipient: sdk.toDisplayHash160(recipientWire) })),
+    '03087472616e736665720000000000000001' + '11'.repeat(20));
+  // The transaction template: arguments in reverse call order, minimal pushes, PUSH15 (CallFlags.All).
+  const boundProxy = sdk.proxyAddress(accountId);
+  const call = sdk.buildSessionCallScript(boundProxy, allowedWire, boundConstraint, { amount: 5n });
+  assert.equal(hex(call), hex(Uint8Array.from([
+    ...sdk.pushInt(5n), ...sdk.pushBytes(boundProxy), 0x12, 0xc0, 0x1f,
+    ...sdk.pushBytes(Uint8Array.of(0x73, 0x70, 0x65, 0x6e, 0x64)), ...sdk.pushBytes(allowedWire), 0x41, ...Uint8Array.of(0x62, 0x7d, 0x5b, 0x52), 0x39,
+  ])));
+  assert.equal(call.byteLength, 61);
+  assert.throws(() => sdk.buildSessionCallScript(boundProxy, allowedWire, boundConstraint, { amount: 1_000_000_001n }), /exceeds/);
+  assert.throws(() => sdk.buildSessionCallScript(boundProxy, allowedWire, boundConstraint, { amount: 0 }), /positive/);
+  const transferCap = sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_TRANSFER_CAP, maxAmount: 1n, recipient: sdk.toDisplayHash160(recipientWire) });
+  const transfer = sdk.buildSessionCallScript(boundProxy, allowedWire, transferCap, { amount: 1n });
+  // transfer(proxy, recipient, amount): amount, recipient, proxy, PACK, PUSH3, PUSH15.
+  assert.equal(hex(transfer.subarray(45, 49)), '13c01f0c');
+  // A token whose transfer takes a data argument receives null, pushed first.
+  const nativeTransfer = sdk.buildSessionCallScript(boundProxy, allowedWire, transferCap, { amount: 1n, transferArguments: 4 });
+  assert.equal(hex(nativeTransfer.subarray(0, 2)), '1011');
+  assert.equal(hex(nativeTransfer.subarray(46, 50)), '14c01f0c');
+  assert.throws(() => sdk.buildSessionCallScript(boundProxy, allowedWire, transferCap, { amount: 1n, transferArguments: 5 }), /3 or 4/);
+  const fixed = sdk.buildSessionCallScript(boundProxy, allowedWire,
+    sdk.encodeCallConstraint({ kind: sdk.CALL_KIND_FIXED_DATA, method: 'claim', data: Uint8Array.of(7, 1) }));
+  assert.equal(hex(fixed.subarray(0, 4)), '0c020701');
+  // A bound session keeps the mode 1 signer scope.
+  const boundSigner = sdk.buildSessionSigner(sdk.toDisplayHash160(boundProxy), sdk.SESSION_SCOPE_BOUND_CALL, sdk.toDisplayHash160(allowedWire));
+  assert.equal(boundSigner.scopes, 'CustomContracts');
+  assert.equal(sdk.validateSessionSignerScope(boundSigner, sdk.SESSION_SCOPE_BOUND_CALL, sdk.toDisplayHash160(allowedWire)), true);
+  assert.throws(() => sdk.validateSessionSignerScope(boundSigner, 4, sdk.toDisplayHash160(allowedWire)), /invalid session scopeMode/);
   assert.equal(
     hex(sdk.revokeSessionPayloadHash(sessKeyHash, 1_234_567)),
     vectors.signingDomains.DsaAdminRevokeSession.payloadHashHex,
@@ -356,9 +420,9 @@ test('sizing distinguishes unsupported descriptors from an over-limit path', () 
     payment: { invocationBytes: 3313, verificationBytes: 60, witnessBytes: 3377 },
     registrationBytes: 1990,
   });
-  for (const id of [0, 5, 8, -1, 256]) assert.throws(() => sdk.measureSingleKeyWitnesses(id));
-  const size = signatureBytes => sdk.measureSingleKeyWitnesses(8, { schemes: sdk.createSchemeRegistry([
-    { id: 8, name: 'boundary', keyBytes: 1, signatureBytes },
+  for (const id of [0, 5, 10, -1, 256]) assert.throws(() => sdk.measureSingleKeyWitnesses(id));
+  const size = signatureBytes => sdk.measureSingleKeyWitnesses(10, { schemes: sdk.createSchemeRegistry([
+    { id: 10, name: 'boundary', keyBytes: 1, signatureBytes },
   ]) });
   const max = sdk.WITNESS_INVOCATION_MAX_BYTES;
   assert.equal(size(max - 8).opening.invocationBytes, max);
@@ -464,7 +528,7 @@ test('real ECDSA, ML-DSA-65 (FIPS 204), and SLH-DSA-SHA2-128s (FIPS 205) signatu
 test('assertManifest accepts the compiled native SmartAccount manifest and rejects tampering', () => {
   sdk.assertManifest(manifestFixture);
   assert.equal(manifestFixture.extra.smartAccount.abiVersion, 1);
-  assert.equal(manifestFixture.abi.methods.length, 23);
+  assert.equal(manifestFixture.abi.methods.length, 27);
   assert.equal(manifestFixture.abi.events.length, 13);
 
   const tampered = structuredClone(manifestFixture);
@@ -569,6 +633,7 @@ test('discoverAccount verifies network identity, 9-element getProtocolInfo, 10-e
             I(sdk.SESSION_SCOPE_CALLED_BY_GUARD),
             I(100000000),
             I(1),
+            B(new Uint8Array()),
           )],
         };
       case 'getTxSessionKey':
@@ -766,13 +831,13 @@ test('REQ-SA-GATE-001 Drill 3: spare-device seed re-derives ML-DSA-65 custody ke
 });
 
 test('checkRosterExpressibility enforces exact proxy gas ceilings', () => {
-  assert.equal(sdk.estimateProxyWitnessFee(262144n, 300000n), 9830922n);
+  assert.equal(sdk.estimateProxyWitnessFee(1048576n, 300000n), 33423882n);
 
-  // Roster expressibility at default F=300,000 vs elevated F=354,000
+  // Roster expressibility at default F=300,000 vs elevated F=7,042,490
   const ml10 = sdk.checkRosterExpressibility(10, Array(10).fill(4), 300000n);
   assert.equal(ml10.expressible, true);
   assert.equal(ml10.maxInvocationBytes, 33096);
-  assert.equal(ml10.maxGasDatoshi, 80609802n);
+  assert.equal(ml10.maxGasDatoshi, 316539402n);
 
   const slh8 = sdk.checkRosterExpressibility(8, Array(10).fill(7), 300000n);
   assert.equal(slh8.expressible, true);
@@ -783,8 +848,9 @@ test('checkRosterExpressibility enforces exact proxy gas ceilings', () => {
   assert.equal(slh9.expressible, false);
   assert.match(slh9.reason, /67072/);
 
-  const slh8Elevated = sdk.checkRosterExpressibility(8, Array(10).fill(7), 354000n);
+  const slh8Elevated = sdk.checkRosterExpressibility(8, Array(10).fill(7), 7042490n);
   assert.equal(slh8Elevated.expressible, false);
+  assert.equal(slh8Elevated.maxGasDatoshi, 3000000301n);
   assert.match(slh8Elevated.reason, /MaxVerificationGas/);
 
   // Session builders reject SmartAccount core hash and self proxyAddress
@@ -1581,7 +1647,7 @@ test('scheme 0x01..0xFF agility: PUSHINT8/PUSHINT16, custom registry, keystore, 
   assert.equal(decKs18.schemeId, 18);
   assert.deepEqual(decKs18.secretBytes, xi18);
 
-  // Dynamic getProtocolInfo with 8 schemes + on-demand getSchemeInfo(18) discovery
+  // Dynamic getProtocolInfo with 10 schemes + on-demand getSchemeInfo(18) discovery
   const networkMagic = 860833102;
   const genesisHash = '0x' + '11'.repeat(32);
   const genWire = fromHex('11'.repeat(32)).reverse();
@@ -1931,7 +1997,7 @@ test('Step 4 security & parity hardenings: Witness-First authProof=[], keystore 
   assert.equal(sdk.verifySignature(4, imgHash, badMlSig, mlPair.publicKey), false);
 });
 
-test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=300001, Retiring hw, fail-closed >7, guardianGen=3/epoch=7 KATs, 0x11 bounded restore', async () => {
+test('Audit closure: 3s Policy timelock scaling, multi-witness 3G cap, F=300001, Retiring hw, fail-closed >9, guardianGen=3/epoch=7 KATs, 0x11 bounded restore', async () => {
   const { sha256 } = require('@noble/hashes/sha2.js');
   // 1. Policy-calibrated timelock scaling (3s -> 201,600, 15s -> 40,320, 30s -> 40,320 floor)
   assert.equal(sdk.BASELINE_MILLISECONDS_PER_BLOCK, 15000);
@@ -1939,17 +2005,17 @@ test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=30000
   assert.equal(sdk.effectiveTimelockBlocks(sdk.THRESHOLD_DELAY_BLOCKS, 15000), 40320);
   assert.equal(sdk.effectiveTimelockBlocks(sdk.THRESHOLD_DELAY_BLOCKS, 30000), 40320);
 
-  // 2. F=300001 exact fee (7,864,564) and multi-witness 150,000,000 datoshi shared budget
+  // 2. F=300000 exact fee (33,423,882) and multi-witness 3,000,000,000 datoshi shared budget
   const okTxBudget = sdk.estimateTransactionVerificationFee([
-    { kind: 'proxy', sigCpuUnits: 262144n },
-    { kind: 'proxy', sigCpuUnits: 10n * 262144n },
+    { kind: 'proxy', sigCpuUnits: 1048576n },
+    { kind: 'proxy', sigCpuUnits: 10n * 1048576n },
   ], { execFeeFactor: 300000n });
   assert.equal(okTxBudget.witnessCount, 2);
-  assert.equal(okTxBudget.totalDatoshi, 9830922n + 80609802n);
+  assert.equal(okTxBudget.totalDatoshi, 33423882n + 316539402n);
   assert.equal(okTxBudget.withinBudget, true);
   const overTxBudget = sdk.estimateTransactionVerificationFee([
-    { kind: 'proxy', sigCpuUnits: 10n * 262144n },
-    { kind: 'proxy', sigCpuUnits: 10n * 262144n },
+    { kind: 'proxy', sigCpuUnits: 10n * 8388608n },
+    { kind: 'proxy', sigCpuUnits: 10n * 8388608n },
   ], { execFeeFactor: 300000n });
   assert.equal(overTxBudget.withinBudget, false);
 
@@ -2010,7 +2076,7 @@ test('Audit closure: 3s Policy timelock scaling, multi-witness 150M cap, F=30000
   assert.equal(hybridStatus.nonPqSessionCount, 1);
   assert.match(hybridStatus.sessionWarning, /1 active session key/);
 
-  // 6. Fail-closed dynamic >7 scheme discovery, cleared getRecovery guardianGen, and 0x11 bounded scan restore
+  // 6. Fail-closed dynamic >9 scheme discovery, cleared getRecovery guardianGen, and 0x11 bounded scan restore
   const pk18 = new Uint8Array(64).fill(0x9a);
   const kh18 = sha256(Buffer.concat([Buffer.from([18]), pk18]));
   const mlSeed = new Uint8Array(32).fill(0x42);

@@ -108,8 +108,7 @@ test('an included fault requires an explicit expectation and four matching obser
   assert.throws(() => checkAgreement(rows, validators, 'BREAK'));
 });
 
-test('replay signed sponsored controls including a charged fault and a same-account retry', () => {
-  const report = require('../../docs/engineering/NEO-EXPRESS-SPONSORSHIP.json');
+function replaySponsorship(report) {
   const { observations, validators, networkMagic, fees, preflight } = report;
   const fee = BigInt(fees.networkFee) + BigInt(fees.systemFee);
   assert.equal(report.consensusNodes, 4);
@@ -136,6 +135,11 @@ test('replay signed sponsored controls including a charged fault and a same-acco
     payer -= fee;
     assert.deepEqual(row.balances.map(BigInt), [payer, source, credit]);
   }
+}
+
+test('replay signed sponsored controls including a charged fault and a same-account retry', () => {
+  replaySponsorship(require('../../docs/engineering/NEO-EXPRESS-SPONSORSHIP.json'));
+  replaySponsorship(require('../../docs/engineering/iara/public/NEO-EXPRESS-SPONSORSHIP.json'));
 });
 
 test('three signatures do not substitute for four node observations', () => {
@@ -195,3 +199,33 @@ test('ML-DSA-65 rotation preserves one payer script across three four-validator 
     ['rotatedPayment', 4, next, 4, next, 2, '200000000'],
   ]);
 });
+
+for (const folder of ['iara', 'iara/public']) {
+  test(folder + ' links the original payer and both public digests to the observed block history', () => {
+    const history = require('../../docs/engineering/' + folder + '/NEO-EXPRESS-VALIDATORS.json');
+    const rotation = require('../../docs/engineering/' + folder + '/NEO-EXPRESS-PQ-ROTATION.json');
+    const single = require('../../docs/engineering/' + folder + '/NEO-EXPRESS-VERIFICATION.json');
+    assert.equal(single.neoAssemblySha256, rotation.neoAssemblySha256);
+    assert.equal(history.neoAssemblySha256, rotation.neoAssemblySha256);
+    assert.equal(history.payments.genesisHash, rotation.genesisHash);
+    assert.equal(history.payments.networkMagic, rotation.networkMagic);
+    assert.deepEqual(history.validators, rotation.validators);
+    replayArchive(history, history.payments, [history.payments, ...history.thresholds], 13);
+    replayArchive(rotation, rotation, [rotation], 3);
+    const sdk = require('../../sdk/js/src');
+    for (const report of [rotation, single.pqRotation]) {
+      const { initialPublicDigest: first, rotatedPublicDigest: next } = report;
+      assert.notEqual(first, next);
+      const id = sdk.accountIdFromKeyHash(sdk.fromHex(first, 32));
+      assert.equal(sdk.toDisplayHash160(id), report.accountId);
+      assert.equal(sdk.toHex(sdk.proxyScript(id)), report.verificationScript);
+      assert.equal(sdk.toNeoAddress(sdk.proxyAddress(id)), report.proxy);
+      assert.deepEqual(report.results.map(r => [r.stage, r.signingScheme, r.signingPublicDigest, r.custodyScheme,
+        r.custodyPublicDigest, r.epoch, r.recipientBalance]), [
+        ['openingPayment', 4, first, 4, first, 1, '100000000'],
+        ['rotation', 4, first, 4, next, 2, '100000000'],
+        ['rotatedPayment', 4, next, 4, next, 2, '200000000'],
+      ]);
+    }
+  });
+}

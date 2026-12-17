@@ -113,12 +113,16 @@ class Publication(unittest.TestCase):
                                          CLIENT.replace(r"\|", "|"), re.M), expected)
 
     def test_activation_and_scheme_tables(self):
-        for draft in (ACCOUNT, WITNESS, DRAFTS["nep-smartaccount-verification-script"]):
+        for draft in DRAFTS.values():
             with self.subTest(draft=draft.splitlines()[2]):
-                self.assertIn("`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`", draft)
+                self.assertIn("`HF_Iara`", draft)
+                self.assertNotRegex(draft, r"HF_(PostQuantum|Paymaster)|SmartAccount(ActivationHeight|Enabled)|H_SA|H_fee")
+        self.assertEqual(PROFILE["preferredPqcSchemeId"], 9)
+        self.assertEqual([s["id"] for s in PROFILE["scheme"] if s["launchStatus"] == "Active"],
+                         [1, 2, 3, 4, 8, 9])
         for draft in (ACCOUNT, WITNESS, SPEC):
             header = next(line for line in draft.splitlines() if line.startswith("| ID |"))
-            self.assertIn("`HF_PostQuantum`", header)
+            self.assertIn("`HF_Iara`", header)
             for row in PROFILE["scheme"]:
                 line = next(line for line in draft.splitlines() if line.startswith(f"| `{row['id']:02}` |"))
                 status = re.split(r"(?<!\\)\|", line)[-2]
@@ -126,6 +130,32 @@ class Publication(unittest.TestCase):
                 if row["keyBytes"] is not None and draft != ACCOUNT:
                     self.assertIn(f"| {row['keyBytes']:,} / {row['signatureBytes']:,} | "
                                   f"{row['verificationCpuUnits']:,} |", line)
+
+    def test_sponsorship_activation_and_creation_event(self):
+        draft = DRAFTS["nep-smartaccount-paymaster"]
+        for term in ("H + 1", "H + 2", "AccountCreated(accountId, newProxy, schemeId, keyHash)"):
+            self.assertIn(term, draft)
+        opening = next(line for line in draft.splitlines() if line.startswith("| 1 | New proxy"))
+        self.assertEqual(re.findall(r"`(\d\d)`", opening), ["03", "04", "08", "09"])
+        self.assertIn("`tag = 0x05`", ACCOUNT)
+        self.assertIn("`0x05`", DRAFTS["nep-smartaccount-verification-script"])
+
+    def test_falcon_seed_vectors_and_sqisign_backup(self):
+        derivation = DRAFTS["nep-pq-key-derivation"]
+        root = hashlib.pbkdf2_hmac("sha512", b"zoo " * 23 + b"vote", b"mnemonic", 2048)
+        for a in range(2):
+            for i in range(2):
+                path = a.to_bytes(4, "big") + i.to_bytes(4, "big")
+                seed = hashlib.shake_256(b"\x0eneo-pq-seed/v1\x09" + path + root).digest(32)
+                self.assertIn(f"| `09` | `{a}` | `{i}` | `{seed.hex()}` |", derivation)
+                if a == i == 0:
+                    expanded = hashlib.shake_256(b"\x14neo-pq-falcon1024/v1" + seed).hexdigest(48)
+                    self.assertIn(expanded, derivation)
+        for name in ("pq-key-derivation", "pq-keystore", "pq-wallet"):
+            draft = DRAFTS["nep-" + name]
+            self.assertIn("SQIsign", draft)
+            self.assertIn("270", draft)
+            self.assertIn("Falcon-padded-1024", draft)
 
     def test_discovery_and_rotation(self):
         fields = ("networkMagic, genesisHash, core20, profileDigest, activationHeight, "
@@ -162,7 +192,7 @@ class Publication(unittest.TestCase):
                                ("SmartAccount invocation", PROFILE["witnessInvocationMaxBytes"]),
                                ("Serialized transaction", PROFILE["transactionMaxBytes"])):
             self.assertIn(f"| {field} | {ceiling:,} B |", limits)
-        for term in ("committed parent", "MaxVerificationGas", "150,000,000 datoshi",
+        for term in ("committed parent", "MaxVerificationGas", "3,000,000,000 datoshi",
                      "NetworkFee - size * FeePerByte - attributeFees", "min(remaining, MaxVerificationGas)"):
             self.assertIn(term, limits)
 
@@ -177,7 +207,7 @@ class Publication(unittest.TestCase):
         for scheme in VECTORS["schemeMetrics"]:
             if scheme["keyBytes"] is None:
                 continue
-            m = scheme["maxThresholdM_under67kAnd150M"]
+            m = scheme["maxThresholdM"]
             signatures = m * scheme["signatureBytes"]
             recurring = 3 + signatures
             opening = 5 + n * (1 + scheme["keyBytes"]) + signatures
@@ -463,7 +493,7 @@ class Publication(unittest.TestCase):
         transport = DRAFTS["nep-pq-hardware-signer"].split("#### 3.2", 1)[0]
         rows = [re.findall(r"\x60([\d,]+)\x60", line)[-5:] for line in transport.splitlines()
                 if line.startswith("| `") and line.count("|") == 7]
-        self.assertEqual(len(rows), 4)
+        self.assertEqual(len(rows), 8)
         for row in rows:
             size, *counts = [int(value.replace(",", "")) for value in row]
             self.assertEqual(counts, [(size + cap - 1) // cap for cap in (48, 239, 228, 224)])

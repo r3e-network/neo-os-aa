@@ -12,9 +12,13 @@ The test runs the native account inspector against a disposable IPv4 loopback JS
 
 ## Four-validator verification
 
-For the separately activated Paymaster, follow the [four-validator instructions](PAYMASTER.md).
-They cover a live plan, a delayed fork and a control without the fork setting.
-The commands below exercise the base profile.
+The [Iara records](../../docs/engineering/IARA-EXPRESS.zh-CN.md) and [public-source rerun](../../docs/engineering/IARA-EXPRESS-PUBLIC.zh-CN.md) label a public signing-key commitment as `SHA256(U8(schemeId) || publicKey)`. Each digest is 32 bytes in lowercase hexadecimal. `initialPublicDigest` and `rotatedPublicDigest` identify the two public keys. `signingPublicDigest` identifies the key used for this transaction, and `custodyPublicDigest` identifies the key registered after execution. During a rotation the old key signs and the new key becomes current. The next payment must use the new key at the original address.
+
+These labels apply to the rotation reports under `docs/engineering/iara/` and to new runs. Older archives retain their original field names. The RPC state field `custodyKeyHash`, transaction bytes, signing digest and consensus rules stay the same. The runner records comparisons made during execution. Offline checks verify block signatures and transaction IDs, while the transaction witness itself is checked by the live validators.
+
+For Paymaster on Iara, follow the [four-validator instructions](PAYMASTER.md).
+They cover a live plan, activation at genesis, a delayed Iara fork and a sponsor without a plan.
+All networks use the same production node and dBFT build.
 
 On four-node networks the runner waits for a common block at height 1 before
 funding. A responsive RPC endpoint at genesis does not establish that the
@@ -36,11 +40,11 @@ if ($LASTEXITCODE) { throw 'Neo Express integration failed.' }
 Run `node --test tests/localchain/neo-express-sponsorship.integration.cjs` using the
 integration prerequisites below. The test starts a private four-validator network.
 It opens a funded ML-DSA-65 sponsor and gives a separate N3 source 2 GAS. New users
-start at zero. Each validator must reject the draft fee witness for opening alone
+start at zero. With no plan installed each validator must reject the fee witness for opening alone
 and opening with a transfer. The test checks the mempool, ledger, user record, key
-and balances before submitting the same transaction hash with an authorized v1 payer.
+and balances before submitting the same transaction hash with an explicitly signed payer.
 
-For the v1 controls, the sponsor signs each transaction. Opening without a transfer
+For the ordinary payment controls, the sponsor signs each transaction. Opening without a transfer
 and migration of 1 GAS must halt. Requesting 2 GAS with just 1 GAS left must fault
 after inclusion, charge both fees and leave the user unregistered. A fresh signature
 for the same user and a corrected amount must succeed. Only this explicit control
@@ -48,7 +52,7 @@ may expect FAULT. Other scenarios continue to require HALT. Each observer checks
 the signed header, transaction bytes, execution and balances. The runner writes
 public evidence to `out/neo-express-sponsorship.json`. Never use a funded wallet
 or public RPC for this test. The [active test](neo-express-paymaster.active.cjs)
-builds a matching consensus plugin and opts in on a different private network.
+installs a matching plan on a different private network.
 
 The four validators also run the two GAS transfers against the same starting
 balances with `invokescript`. Independently each returns true. In either order
@@ -60,7 +64,7 @@ can be checked with `node --test tests/localchain/validator-agreement.test.cjs`.
 ### Delayed activation
 
 Run `node --test tests/localchain/neo-express-activation.integration.cjs` to check
-an explicitly scheduled `HF_PostQuantum` on four validators. The host accepts
+an explicitly scheduled `HF_Iara` on four validators. The host accepts
 `startExpress(4, { activationHeight })` with a UInt32 height. The default is still
 zero. Before deployment, all nodes must reject the same signed ML-DSA-65 opening
 and preserve the pre-funded balance. The candidate at the fork height still lacks
@@ -69,6 +73,23 @@ deployed service. The test checks the block sequence, version, actual transactio
 bytes and final registration independently on every validator. It fails if it
 misses a required height. A startup failure retains its original error even if
 shutting down the other validators also fails.
+
+### SQIsign and UOV account signatures
+
+Run `node --test tests/localchain/neo-express-signers.integration.cjs` on Windows.
+The test builds a disposable .NET signer against the production node. It creates
+one fresh key in memory, writes only public bytes and signatures to a local
+pipe, signs at most two 32-byte transaction digests and clears the secret before
+exit. The four validators check the signed opening, stored key and subsequent
+1 GAS payment under the same 60-byte proxy. Only the opening carries the key.
+
+For SQIsign-I the network uses the default policy. At that price the 66,614
+billable bytes of a new UOV key alone cost 66.614 GAS. A separate negative
+control submits a signed 70 GAS opening to the default 20 GAS dBFT policy
+and checks rejection without a debit or registration. A disposable network
+with `policy.StorageFeeFactor = 10000` tests UOV execution under that same
+20 GAS block limit. This changes the storage price for the whole test chain.
+It does not establish UOV registration under default economics.
 
 ### Governance and threshold controls
 
@@ -158,9 +179,9 @@ Run `node --test tests/localchain/neo-express-threshold-cost.integration.cjs` wi
 
 Run `node --test tests/localchain/neo-express.integration.cjs` from the repository root on Windows with Neo Express 3.10.1, .NET 10, Node 22.12 or later, the SDK test dependencies and a Release build of `tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj`. This integration check uses a new one-validator Neo Express chain, the Neo Express host, DBFT and RPC plugins, and the repository's native overlay in a private runtime directory. The standard distribution does not contain this proposed native contract. The integration check never targets an existing chain or modifies the installed tool.
 
-The build also needs PowerShell 7.3+, Git and two source histories. Set `NEO_EXPRESS_SOURCE` to a local neo-project/neo-express checkout containing `3373db93ddc7c3e7abb52cdec73fad89103f4208` and `183f2a4d95655c041423b56f3a6cba0f53cb5dfe`. Set `NEO_NODE_SOURCE` to a neo-project/neo-node checkout containing `7313f8087724e1de4caa88edd2ada58c1fe54abc`. By default these folders are `../../neo-express` and `../../neo-node` relative to the repository root. Install Neo.Express 3.10.1 as a global .NET tool. The runner uses `git archive` and a temporary build to recompile the 3.10.1 host, toolkit and RPC client against the overlay. It applies only the upstream toolkit storage and VM interface changes from `183f2a4d`. The DBFT and RPC server plugins come from the installed tool.
+The build also needs PowerShell 7.3+, Git and two source histories. Set `NEO_EXPRESS_SOURCE` to a local neo-project/neo-express checkout containing `3373db93ddc7c3e7abb52cdec73fad89103f4208` and `183f2a4d95655c041423b56f3a6cba0f53cb5dfe`. Set `NEO_NODE_SOURCE` to a neo-project/neo-node checkout containing `7313f8087724e1de4caa88edd2ada58c1fe54abc`. By default these folders are `../../neo-express` and `../../neo-node` relative to the repository root. Install Neo.Express 3.10.1 as a global .NET tool. The runner uses `git archive` and a temporary build to recompile the 3.10.1 host, toolkit and RPC client against the overlay. It applies only the upstream toolkit storage and VM interface changes from `183f2a4d`. The host always rebuilds the dBFT plugin with the sponsorship patch and keeps the installed RPC server. It copies the production UOV and [SQIsign](../../docs/engineering/SQISIGN.md) libraries and records their hashes.
 
-Activate `HF_PostQuantum` at genesis, pin the network, genesis hash, native ABI and profile, then fund a new test proxy from the private chain's genesis account. Use three distinct funded proxies and recipients on that chain. Each run uses fresh keys and signs with the live network magic, block height and custody state. Check inclusion, application logs, the current public key, proxy, counters, matching GAS transfer events and balances. The first payment uses ML-DSA-65, the rotation carries a new P-256 acceptance signature, and the second payment uses the same business script under P-256. This switch is an interoperability check only. No public assets or production wallet files are involved.
+Activate `HF_Iara` at genesis, pin the network, genesis hash, native ABI and profile, then fund a new test proxy from the private chain's genesis account. Use three distinct funded proxies and recipients on that chain. Each run uses fresh keys and signs with the live network magic, block height and custody state. Check inclusion, application logs, the current public key, proxy, counters, matching GAS transfer events and balances. The first payment uses ML-DSA-65, the rotation carries a new P-256 acceptance signature, and the second payment uses the same business script under P-256. This switch is an interoperability check only. No public assets or production wallet files are involved.
 
 For each transaction, size its exact invocation for `calculatenetworkfee`, put the quote into the transaction before signing, and check the final signed bytes against a second quote. Compare three workflows. The control uses the original 3 GAS opening budget and 0.25 GAS per later transaction. The second run keeps the same four transactions. The third includes payment in the opening script with `ASSERT` and keeps rotation and the second payment separate. A combined transaction must produce both opening and payment events. The standalone payment path remains covered.
 

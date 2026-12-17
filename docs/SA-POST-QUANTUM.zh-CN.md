@@ -4,11 +4,11 @@
 
 ## 算法与用户选择
 
-SmartAccount 在可扩展的 `0x01..0xFF`（`1..255`）O(1) `CryptoLib` 描述符注册表架构内优先分配 `01`–`07` 跨密码学家族编号空间，支持声明式 `Retiring` 硬分叉生命周期与`getProtocolInfo()` 中可扩展的 `schemeStatuses` 列表，使未来新抗量子算法无需重写协议即可接入：
-- **`HF_PostQuantum`首发 Active：** `01`（`secp256r1`，ECDSA，33 B / 64 B / 32,768 CPU）、`02`（`secp256k1`，ECDSA，33 B / 64 B / 32,768 CPU）、`04`（`ML-DSA-65-pure` FIPS 204，格密码，1,952 B / 3,309 B / 262,144 CPU）。
-- **首发 Reserved（状态 `0`）：** `03`（`UOV-Is-pkc`，多变量，66,576 B / 96 B / 524,288 CPU）、`05`（`FN-DSA-512-reserved`）、`06`（`Falcon-padded-512`，格密码，897 B / 666 B / 524,288 CPU）、`07`（`SLH-DSA-SHA2-128s-pure` FIPS 205，纯 SHA-256 哈希，32 B / 7,856 B / 524,288 CPU）。
+`HF_Iara` 启用 `01`、`02`（ECDSA）、`03`（UOV-Is-pkc）、`04`（ML-DSA-65）、`08`（SQIsign-I p324_3）和 `09`（Falcon-padded-1024）。`05`、`06`、`07` 保留。
+新建账户优先推荐 Falcon-padded-1024。先核对网络状态、签名器和备份能力。保留 ML-DSA-65 选项，禁止静默切换算法。[Iara 指南](engineering/IARA.md)比较了 UOV 登记成本和 SQIsign 验签时间。
 
-编号 `05` 永久保留。`03`、`06` 和 `07` 首发不可登记或验签，须在完成[开放门槛台账](SA-NATIVE-OPEN-BOUNDARIES.json)四项审查后随硬分叉启用；当首选 PQ 方案不可用时严禁静默降级。
+
+编号 `05` 永久保留。`06` 和 `07` 首发不可登记或验签，须在完成[开放门槛台账](SA-NATIVE-OPEN-BOUNDARIES.json)四项审查后随硬分叉启用；当首选 PQ 方案不可用时严禁静默降级。
 
 ## Neo N3 后量子签名与账户架构
 
@@ -19,9 +19,9 @@ SmartAccount 在可扩展的 `0x01..0xFF`（`1..255`）O(1) `CryptoLib` 描述�
 
 按目标高度先判断算法是否已引入。引入前单查返回 Null，列表省略该编号。可见编号依次经历预留（0）、启用（1）、过渡（2）与完全停用（0）。过渡期可继续验证既有授权，已有成员可留任，已登记但未入选的钥匙不能补位。完全停用后保留编号供历史查询。主授权、恢复、委托、待生效变更和验证人签名须分别评估。
 
-`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
+注册表、SmartAccount 和 Paymaster 统一配置 `HF_Iara` 高度 H。省略时沿用历史规则，显式 0 表示创世部署。内存池按下一候选块高度准入，重放按原块高度判断。账户见证要求已提交的父状态包含服务。若在 H 首次部署，通常从 H + 1 才能开户。
 
-若在 H_SA 才首次部署，父状态尚无服务。当块合格见证已经可以使用扩展上限，首次开户通常要等到 H_SA + 1 才能通过验证。创世已部署时按实际父状态判断。
+已具备权限的赞助人最早可以在 H + 1 创建费用计划，在 H + 2 使用该计划。
 
 ## 费用与体积实测
 
@@ -39,9 +39,11 @@ ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,
 | `03` | 32 B 种子，或指向已缓存展开私钥的外部引用。 |
 | `06` | 使用 `sk` 保存展开私钥，或使用 `ref` 引用该加密记录。仅有种子无法恢复。 |
 | `07` | 32 B 种子，或使用 `sk` 保存 48 B 或 64 B 展开私钥。 |
+| `08` | 270 B 展开私钥或其安全引用。不能从 32 B 种子重建。 |
+| `09` | 32 B 种子，使用 `neo-pq-falcon1024/v1` 派生密钥。 |
 
-上述四种方案只有 `04` 在首发配置启用。`05` 永久保留。未来算法须单独规定恢复格式。密钥容器使用 Argon2id 和 AES-256-GCM，后量子种子不得写入 NEP-2。设备能力和固件签名见[硬件签名器草案](../protocol/neps/nep-pq-hardware-signer.md)。
+`05` 永久保留。未来算法须单独规定恢复格式。密钥容器使用 Argon2id 和 AES-256-GCM，后量子种子不得写入 NEP-2。设备能力和固件签名见[硬件签名器草案](../protocol/neps/nep-pq-hardware-signer.md)。
 
 ## 实际验证覆盖
 
-实现使用 Bouncy Castle `MLDsaSigner` 和 `SlhDsaSigner`。首发启用 ML-DSA-65，SLH-DSA-SHA2-128s 仍为 Reserved。实现验证库不改变链上算法状态。
+UOV 调用独立 Rust 库，SQIsign-I 调用固定版本的参考实现，Falcon 和 ML-DSA 使用 Bouncy Castle。原生启动时验证已知向量或签名回环，并拒绝篡改签名。

@@ -8,9 +8,9 @@ python3 formal/verify.py --model-only
 ```
 
 `--model-only` checks three Coq models and a generated example module for protocol version 1, record
-schema 1 and the reviewed `66d442ce…` profile. It checks the profile hash,
-the ML-DSA-65 widths, the roster limit and the invocation budget. It audits
-all 102 proofs and 6 session examples for closure under the global context and checks that the 65
+schema 1 and the reviewed `7c9cab47…` profile. It checks the profile hash,
+the four active post-quantum key and signature widths, the roster limit and the invocation budget. It audits
+all 103 proofs and 6 session examples for closure under the global context and checks that the 65
 core model mutations typecheck but cannot complete the proofs.
 
 The default command (`python3 formal/verify.py` without `--model-only`) remains **fail-closed** (`FORMAL-NEOVM-COMPILER-REFINEMENT` OPEN) because an abstract Coq model does not establish NeoVM/C# refinement correspondence.
@@ -47,23 +47,54 @@ The model uses exact natural numbers. It assumes valid transaction encodings, wi
 and fee amounts. It does not implement NeoVM, verify token balances, simulate consensus
 or prove the C# implementation. These theorems are separate from the v1 counts.
 
+## BoundCall invocation scripts (scope mode 3)
+
+Scope mode 3 stores one call constraint after the 58 B session record and requires the
+transaction script to be exactly that one call. [The model](research/BoundCall.v) proves that the
+matcher accepts one encoding per call. Bytes are `list N` with every element below 256. It is a
+research model and is excluded from the v1 proof counts.
+
+Run `python3 -B -m unittest formal.test_bound_call_research` with Coq 8.18 and Node.js on PATH
+(`NODE=node.exe` to use Windows Node from WSL). The test compiles the model in a temporary
+directory, checks that each of the 42 theorems is closed under the global context, re-checks the
+compiled module with `coqchk`, runs `formal/bound-call.test.mjs` and checks that
+`tests/fixtures/bound-call-corpus.json` is current. It then applies 12 mutations. Each one drops a
+single normative condition; the mutated model must still typecheck with every proof admitted, and
+at least one proof must fail.
+
+| Proof | What it establishes |
+| --- | --- |
+| `read_int_encodes`, `push_int_decodes` | An accepted integer push is the shortest push of the value it read, and the shortest push reads back to the same value |
+| `read_data_sound`, `read_data_push` | An accepted data push is the minimal `PUSHDATA` of the expected bytes and respects the field maximum |
+| `parse_constraint_canonical` | One constraint has exactly one accepted encoding, because the terms consume the record exactly |
+| `take_data_sound`, `take_amount_sound`, `take_count_sound`, `take_target_sound` | Every field the matcher reads is the encoded value, with the amount inside the cap and the target tail fixed |
+| `recognize_sound` | An accepted script is exactly the template of the call it read: nothing before the first argument, nothing between the fields, no padding and no other opcode |
+
+The model does not prove that the C# matcher, the NeoVM instruction set or the deployed contract
+manifest agree with it, and it does not state the zero-target rejection as a theorem.
+[The native fuzz suite](../tests/SmartAccount.Native.Tests/UT_SmartAccount_BoundCallFuzz.cs)
+compares the contract with an independent forward model over randomized and mutated scripts, with
+`SA_FUZZ_SEED` and `SA_FUZZ_ITERATIONS` selecting the run. [The corpus](bound-call-corpus.mjs)
+records 283 deterministic cases that the shared JavaScript builder, the native matcher and an
+independent recognizer must agree on.
+
 ## Activation of the 60-byte proxy
 
 The core model checks one transaction entry point for a recognized
-`proxyScript(accountId)`. The scheme registry starts at `HF_PostQuantum`.
-With SmartAccount enabled, the account service defaults to that height or
-uses an explicit `H_SA` at or after it. A missing fork, a disabled service
-or an earlier explicit height yields no usable entry point.
+`proxyScript(accountId)`. One optional HF_Iara height controls the
+registry, proxy and fee program. A missing height disables entry. The model
+requires a committed service at the immediate parent, at or after the fork.
+Thus a fresh deployment at H permits the first opening or plan installation
+at H + 1. A committed plan written then is first usable at H + 2. Genesis is
+the explicit height zero. This timing proof assumes the parent state really
+contains the service and that the plan was installed by an authorized call.
+It does not establish cryptographic correctness or model VM persistence.
 
-The model takes the candidate block height and an optional height of the
-committed state containing the service. That state must be the immediate
-parent. For positive `H_SA`, the proofs check `H_SA−1`, `H_SA` and
-`H_SA+1`. First deployment during OnPersist at `H_SA` leaves the parent
-without the service. The next block can use it once deployment commits.
-With deployment at genesis and activation at zero, block 1 can use the
-genesis state. The proofs assume proxy recognition and the reported
-deployment state. The joint model checks canonical bytes independently. Block persistence
-and the VM implementation of script execution remain outside the model.
+For 03, 04, 08 and 09 the byte proof checks minimal pushes for each opening
+and subsequent payment against the reviewed profile. The fee oracle also
+checks that a sponsored opening uses an active post-quantum ID and that the
+creation receipt reports that same ID. A smaller payload does not imply the
+transaction fits the block system fee.
 
 The byte model fixes the prefix, the 20-byte nonzero ID at offset 2 and
 the 38-byte call at offset 22. Recognition and reconstruction preserve
@@ -106,7 +137,7 @@ target, eligibility and generation checks during a return to one key.
 
 `coq/SmartAccountPostQuantum.v` imports the core model. It checks arbitrary
 finite sequences of successful control transitions, exact-size signer masks,
-the policy clock, signing preimage lengths and ML-DSA-65 witness sizes.
+the policy clock, signing preimage lengths and the four active post-quantum witness sizes.
 The roster proofs generalize over a Boolean classification function. Their
 effective-PQ instance counts only active PQ entries. Structural selection
 of M positions is separate from the ability of those positions to sign.

@@ -22,6 +22,50 @@ public class UT_SmartAccount_SessionPolicy
     public TestContext TestContext { get; set; }
 
     [TestMethod]
+    public void FalconAndContractFeeQuoteIsIndependentOfSignerOrder()
+    {
+        var settings = SaSettings;
+        var snapshot = CreateSnapshot(settings);
+        var owner = new Neo.Wallets.KeyPair(new byte[32], SignatureScheme.FalconPadded1024);
+        var accountId = SmartAccountProtocol.GetAccountIdFromKeyHash(owner.KeyHash);
+        var control = new AccountControlRecord(owner.SchemeId, owner.KeyHash, SmartAccountProtocol.ModeSingleKey, 1, 0, 0, 0);
+        snapshot.Add(StorageKey.Create(NativeContract.SmartAccount.Id, SmartAccountProtocol.PrefixAccountControl, accountId),
+            new StorageItem(SmartAccountRecordCodec.EncodeControl(control)));
+
+        var manifest = TestUtils.CreateManifest("verify", ContractParameterType.Boolean,
+            ContractParameterType.Boolean, ContractParameterType.Integer, ContractParameterType.Hash160,
+            ContractParameterType.Hash256, ContractParameterType.PublicKey, ContractParameterType.Array);
+        var contract = TestUtils.GetContract([(byte)OpCode.INITSLOT, 0, 6, (byte)OpCode.PUSHT, (byte)OpCode.RET], manifest);
+        snapshot.AddContract(contract.Hash, contract);
+        using var args = new ScriptBuilder();
+        args.Emit(OpCode.NEWARRAY0).EmitPush(TestSignerKey.CreateEcdsa(0x42).PublicKey).EmitPush(owner.KeyHash)
+            .EmitPush(contract.Hash.ToArray()).EmitPush(System.Numerics.BigInteger.One << 200).EmitPush(true);
+        var deployed = new Witness { VerificationScript = Array.Empty<byte>(), InvocationScript = args.ToArray() };
+        var proxy = new Witness { VerificationScript = owner.VerificationScript,
+            InvocationScript = PushMinimal(BuildSingleProofBlob(new byte[Falcon1024.SignatureSize])) };
+
+        long Quote(bool proxyFirst)
+        {
+            var actor = new Signer { Account = owner.ScriptHash, Scopes = WitnessScope.CalledByEntry };
+            var payer = new Signer { Account = contract.Hash, Scopes = WitnessScope.None };
+            var tx = new Transaction
+            {
+                Signers = proxyFirst ? [actor, payer] : [payer, actor],
+                Script = new byte[] { (byte)OpCode.PUSH1 }, Attributes = [], Witnesses = [], ValidUntilBlock = 150
+            };
+            long draft = Neo.Wallets.Helper.CalculateNetworkFee(tx, snapshot, settings,
+                hash => hash == owner.ScriptHash ? owner.VerificationScript : null);
+            tx.Witnesses = [proxyFirst ? proxy : deployed];
+            Assert.ThrowsExactly<ArgumentException>(() => Neo.Wallets.Helper.CalculateNetworkFee(tx, snapshot, settings));
+            tx.Witnesses = proxyFirst ? [proxy, deployed] : [deployed, proxy];
+            Assert.AreEqual(draft, Neo.Wallets.Helper.CalculateNetworkFee(tx, snapshot, settings));
+            return draft;
+        }
+
+        Assert.AreEqual(Quote(false), Quote(true));
+    }
+
+    [TestMethod]
     public void DeployedSponsorAndPqOwnerQuoteMatchesTheirSizedWitnesses()
     {
         var settings = SaSettings;
@@ -49,7 +93,7 @@ public class UT_SmartAccount_SessionPolicy
         ];
         long sized = Neo.Wallets.Helper.CalculateNetworkFee(tx, snapshot, settings);
         Assert.AreEqual(draft, sized);
-        Assert.IsGreaterThan(9_830_922L, sized);
+        Assert.IsGreaterThan(33_423_882L, sized);
     }
 
     [TestMethod]
@@ -160,14 +204,14 @@ public class UT_SmartAccount_SessionPolicy
             var row = query.ResultStack.Pop();
             if (row.IsNull) return false;
             var fields = (VM.Types.Array)row;
-            Assert.HasCount(7, fields);
+            Assert.HasCount(8, fields);
             Assert.AreEqual(150, (int)fields[0].GetInteger());
             Assert.AreEqual(9, (int)fields[6].GetInteger());
             return true;
         }
 
         long fee = Price(149);
-        Assert.AreEqual(9_830_922L, fee);
+        Assert.AreEqual(33_423_882L, fee);
         Assert.AreEqual(fee, Price(150));
         Assert.AreEqual(-1L, Price(151));
         Assert.IsTrue(Visible(151));

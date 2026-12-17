@@ -35,7 +35,7 @@ For a single-key account the first transaction registers the scheme and public k
 
 ## Algorithm choice and fee sponsorship
 
-Choose the signing algorithm and authorization policy separately. Launch Active schemes at `HF_PostQuantum` are `01` (`secp256r1`), `02` (`secp256k1`), and `04` (`ML-DSA-65`); schemes `03` (`UOV-Is-pkc`), `05` (`FN-DSA-512`), `06` (`Falcon-padded-512`), and `07` (`SLH-DSA-SHA2-128s`) start **Reserved** (`status = 0`). Never silently downgrade when an Active PQ scheme is unavailable. Independent fee payers (`Signers[0]` in Neo N3 `Transaction`) pay GAS natively without holding spending authority over the account.
+At `HF_Iara` the registry activates `01` and `02` (ECDSA), `03` (UOV-Is-pkc), `04` (ML-DSA-65), `08` (SQIsign-I p324_3) and `09` (Falcon-padded-1024). IDs `05`, `06` and `07` remain reserved. Recommend Falcon-padded-1024 for new accounts when supported. Verify the network status, signer and backup before opening. Keep ML-DSA-65 available. Never silently downgrade when a signer lacks the selected algorithm. The Iara guide (`docs/engineering/IARA.md`) compares UOV registration costs and SQIsign verification time. Signers[0] pays GAS without acquiring control of the user’s assets.
 
 **Who pays if the transfer fails?** In v1 the first signer needs enough GAS for the system fee and network fee. When someone else pays, your new address can start with zero GAS. The payer signs each transaction. If an included transfer faults, the payer still pays. Check the receipt and account state before retrying.
 

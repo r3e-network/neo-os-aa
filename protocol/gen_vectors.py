@@ -15,7 +15,7 @@ VECTORS_PATH = ROOT / "vectors.json"
 
 STORAGE_PRICE_DATOSHI = 100_000
 EXAMPLE_EXEC_FACTOR_PICO = 300_000
-MAX_VERIFICATION_GAS_DATOSHI = 150_000_000
+MAX_VERIFICATION_GAS_DATOSHI = 3_000_000_000
 HUYAO_PROXY_OPCODE_FEMTO = 17_381
 BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -253,6 +253,34 @@ def main():
     assert len(dsaadmin_grant_session_pre) == 105
     dsaadmin_grant_session_digest = sha256(dsaadmin_grant_session_pre)
 
+    # Scope mode 3 (BoundCall) appends the call constraint to the 77-byte payload preimage.
+    # Constraint kind 0x02 (AmountCap): U8(kind) || U8(methodLength) || "spend" || BE64(maxAmount).
+    bound_scope_mode = 3
+    bound_call_constraint = b"\x02\x05spend" + struct.pack(">Q", 1_000_000_000)
+    assert len(bound_call_constraint) == 15
+    bound_grant_payload_hash = sha256(
+        session_key_hash
+        + bytes([bound_scope_mode])
+        + allowed_contract_wire
+        + struct.pack("<I", session_valid_until)
+        + struct.pack("<Q", session_max_fee_per_tx)
+        + struct.pack("<I", expiry_block)
+        + struct.pack(">Q", session_epoch)
+        + bound_call_constraint
+    )
+    bound_grant_pre = (
+        b"NeoSA/Admin"
+        + bytes([0x01])
+        + struct.pack("<I", magic_mainnet)
+        + core20_wire
+        + account_id_wire
+        + struct.pack(">QQ", epoch, roster_gen)
+        + bytes([0x04])
+        + bound_grant_payload_hash
+    )
+    assert len(bound_grant_pre) == 105
+    bound_grant_digest = sha256(bound_grant_pre)
+
     revoke_session_payload_hash = sha256(session_key_hash + struct.pack("<I", expiry_block))
     dsaadmin_revoke_session_pre = (
         b"NeoSA/Admin"
@@ -395,7 +423,7 @@ def main():
         sa_single_cpu = 32768 + profile["baseCpuUnits"] + cpu
         sa_single_gas = ((sa_single_cpu * 1000 + HUYAO_PROXY_OPCODE_FEMTO) * EXAMPLE_EXEC_FACTOR_PICO + 9_999_999) // 10_000_000
         # Max M in M-of-N bitmask proof (0x02 || LE16(mask) || M * rawSig)
-        # under 67,072 B InvocationScript AND 1.5 GAS MaxVerificationGas
+        # under 67,072 B InvocationScript AND 30 GAS MaxVerificationGas (3,000,000,000 datoshi)
         # Exact NeoVM Huyao+Faun proxy fee: System.Contract.Call (32768) + BaseCpuUnits (32768) + m*cpu + 17381 femto opcodes
         max_m_by_bytes = 0
         max_m_by_gas = 0
@@ -428,7 +456,7 @@ def main():
             "smartAccountSingleProofBytes": sa_single_proof,
             "smartAccountSingleInvocationBytes": sa_single_inv,
             "smartAccountSingleGasAtF300k": sa_single_gas,
-            "maxThresholdM_under67kAnd150M": max_m,
+            "maxThresholdM": max_m,
             "maxThresholdProofBytes": max_m_proof,
             "maxThresholdInvocationBytes": max_m_inv,
             "maxThresholdGasAtF300k": max_m_gas,
@@ -513,6 +541,20 @@ def main():
                 "payloadHashHex": grant_session_payload_hash.hex(),
                 "digestHex": dsaadmin_grant_session_digest.hex(),
             },
+            "DsaAdminGrantSessionBoundCall": {
+                "preimageBytes": len(bound_grant_pre),
+                "payloadPreimageBytes": 77 + len(bound_call_constraint),
+                "sessionKeyHashHex": session_key_hash.hex(),
+                "scopeMode": bound_scope_mode,
+                "allowedContractWireHex": allowed_contract_wire.hex(),
+                "allowedContractDisplayHex": allowed_contract_display,
+                "validUntilBlock": session_valid_until,
+                "maxFeePerTxDatoshi": session_max_fee_per_tx,
+                "sessionEpoch": session_epoch,
+                "callConstraintHex": bound_call_constraint.hex(),
+                "payloadHashHex": bound_grant_payload_hash.hex(),
+                "digestHex": bound_grant_digest.hex(),
+            },
             "DsaAdminRevokeSession": {
                 "preimageBytes": len(dsaadmin_revoke_session_pre),
                 "sessionKeyHashHex": session_key_hash.hex(),
@@ -566,7 +608,7 @@ def main():
                 f"openingInv={m['smartAccountOpeningInvocationBytes']:5d} B | "
                 f"dbRow={m['dbKeyRowBytes']:5d} B ({m['storageFeeGasAt100k']} GAS) | "
                 f"saSingleInv={m['smartAccountSingleInvocationBytes']:4d} B | "
-                f"maxM={m['maxThresholdM_under67kAnd150M']:2d}-of-10 "
+                f"maxM={m['maxThresholdM']:2d}-of-10 "
                 f"(inv={m['maxThresholdInvocationBytes']} B, gas={m['maxThresholdGasAtF300k']:,})"
             )
 

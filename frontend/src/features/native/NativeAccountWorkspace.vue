@@ -41,7 +41,7 @@
         <div class="grid gap-3">
           <button type="submit" class="btn-primary" :disabled="!!pending">{{ pending === 'verify' ? t('nativeInspector.checkingEndpoint') : t('nativeInspector.verifyEndpoint') }}</button>
           <span class="text-center break-words text-sm text-slate-600" role="status" data-testid="native-network-state">
-            {{ network ? `${t('nativeInspector.checksPassedPrefix')} ${network.magic} · H_SA ${network.activation} · ${t('nativeInspector.checkedAtBlock')} ${network.height}` : t('nativeInspector.noVerifiedEndpoint') }}
+            {{ network ? `${t('nativeInspector.checksPassedPrefix')} ${network.magic} · HF_Iara ${network.activation} · ${t('nativeInspector.checkedAtBlock')} ${network.height}` : t('nativeInspector.noVerifiedEndpoint') }}
           </span>
         </div>
         <div v-if="network" class="border-t border-slate-200 pt-3 text-xs text-slate-600">
@@ -94,6 +94,9 @@
           <dd v-if="scheme.registrationBytes !== null" class="price">
             {{ scheme.registrationBytes.toLocaleString(locale) }} B · <strong>{{ scheme.registerKeyFeeGas }} GAS</strong>
           </dd>
+          <dd v-if="scheme.id === 3 && scheme.registrationBytes !== null" class="col-span-full">
+            <UovRegistrationNotice />
+          </dd>
         </div>
       </dl>
     </details>
@@ -117,10 +120,24 @@
         </span>
       </div>
 
+      <!-- An unregistered lookup explains who would pay. The read-only inspector
+           cannot quote a plan, establish eligibility or switch the fee payer.
+           Keep ordinary fees on included faults separate from Paymaster rules. -->
       <p v-if="view.account.exists" class="text-sm text-slate-600">{{ quorumSummary(view) }}</p>
-      <p v-else class="text-sm text-amber-900">
-        {{ t('nativeInspector.unregisteredWarning') }}
-      </p>
+      <div v-else data-testid="opening-fees" class="space-y-3 text-sm leading-6 text-slate-700">
+        <p class="text-amber-900">{{ t('nativeInspector.unregisteredWarning') }}</p>
+        <dl class="grid gap-3 md:grid-cols-2 md:gap-6">
+          <div>
+            <dt class="font-semibold text-slate-950">{{ t('nativeInspector.openingFeesTitle') }}</dt>
+            <dd>{{ t('nativeInspector.openingFees') }}</dd>
+          </div>
+          <div>
+            <dt class="font-semibold text-slate-950">{{ t('nativeInspector.paymasterTitle') }}</dt>
+            <dd>{{ t('nativeInspector.paymasterFees') }}</dd>
+          </div>
+        </dl>
+        <p>{{ t('nativeInspector.openingRetry') }}</p>
+      </div>
 
       <dl v-if="view.account.exists" data-testid="signing-roles"
         class="grid gap-4 rounded-xl bg-emerald-50 p-4 text-sm sm:grid-cols-2 sm:gap-6">
@@ -302,6 +319,7 @@
 </template>
 
 <script setup>
+import UovRegistrationNotice from './UovRegistrationNotice.vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from '@/i18n';
 import { createNativeAccountInspector, InspectorInputError, isLoopbackHost, previewAccountIdentity } from './nativeWorkspace.js';

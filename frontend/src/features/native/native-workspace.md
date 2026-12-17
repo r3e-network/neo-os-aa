@@ -2,9 +2,18 @@
 
 `/native` is a read-only inspector for SmartAccount Witness-First accounts.
 Enter a trusted RPC URL along with the expected network magic, genesis hash, and
-SmartAccount activation height (`H_SA`). Loopback HTTP RPC is only allowed when
+Iara activation height (`HF_Iara`). Loopback HTTP RPC is only allowed when
 the app itself is served from loopback; hosted deployments accept HTTPS endpoints
 permitted by Content Security Policy and CORS.
+
+## UOV registration budget
+
+The scheme list shows the key-row price calculated from verified network data.
+For a new UOV key, the session planner and witness comparison also show the
+policy example. At 100,000 datoshi/B, one 66,614 B record costs 66.614 GAS.
+A 20 GAS block system fee limit prevents that first registration, including
+sponsored openings. The example is conditional. Confirm the actual limit
+before signing. The session planner omits this warning for a registered key.
 
 ## Local identity preview
 
@@ -17,10 +26,17 @@ A completed lookup replaces the preview with the snapshot. Derive the proxy once
 ## Network lookup
 
 Endpoint verification checks `getversion`, `getblockhash(0)`, `getblockcount`,
-the native SmartAccount manifest (23 methods, 13 events, `abiVersion = 1`,
-`profileParameterDigest = 66d442ce...`), and the 9-element `getProtocolInfo()`
-tuple (7 to 255 scheme statuses starting with `01..07`, height-bound
+the native SmartAccount manifest (27 methods, 13 events, `abiVersion = 1`,
+`profileParameterDigest = 7c9cab47...`), and the 9-element `getProtocolInfo()`
+tuple (9 to 255 scheme statuses starting with `01..09`, height-bound
 `storagePrice`, and `baseCpuUnits = 32768`).
+
+The local comparison starts with Falcon-padded-1024, the preferred daily
+scheme. It also shows the two ECDSA schemes, UOV, ML-DSA-65 and SQIsign.
+The inspector uses the connected node's current status for every fee quote.
+Iara includes Paymaster. The explanation for an unopened account distinguishes
+ordinary payment from a qualifying plan, which must already be committed.
+The inspector does not confirm eligibility or sign a transaction.
 
 Account lookup derives the 60-byte `proxyScript(accountId)` via `shared/nativeSmartAccount.mjs`,
 asserts that `getAccountAddress(accountId)` matches it, exposes the `0x`-prefixed

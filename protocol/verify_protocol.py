@@ -111,7 +111,7 @@ def main():
     jcs_hw = hand_jcs(profile).encode("utf-8")
     check(jcs_ref == jcs_hw, "RFC 8785 mismatch vs hand-written JCS")
     digest = sha256(b"NeoSmartAccount/Profile" + jcs_ref).hex()
-    check(len(jcs_ref) == 1627 and vectors["profileJcsBytes"] == 1627, f"JCS len {len(jcs_ref)}")
+    check(len(jcs_ref) == 1917 and vectors["profileJcsBytes"] == 1917, f"JCS len {len(jcs_ref)}")
     check(abi["profileParameterDigest"] == digest, "ABI digest mismatch")
     check(vectors["profileDigest"] == digest, "Vectors digest mismatch")
     check(vectors["profileSha256"] == sha256(PROFILE_PATH.read_bytes()).hex(), "Vectors profileSha256 mismatch")
@@ -199,6 +199,24 @@ def main():
     check(grant_ph.hex() == gs["payloadHashHex"], "DsaAdminGrantSession payloadHash mismatch")
     check(admin_digest(1, 0, 0x04, grant_ph).hex() == gs["digestHex"], "DsaAdminGrantSession digest mismatch")
 
+    # Scope mode 3 appends the call constraint to the mode-independent 77-byte preimage.
+    gb = sd["DsaAdminGrantSessionBoundCall"]
+    bound_constraint = bytes.fromhex(gb["callConstraintHex"])
+    check(gb["scopeMode"] == 3 and gb["callConstraintHex"] == "02057370656e64" + struct.pack(">Q", 1_000_000_000).hex(),
+          "DsaAdminGrantSessionBoundCall constraint mismatch")
+    bound_ph = sha256(
+        sess_kh
+        + bytes([gb["scopeMode"]])
+        + allowed_wire
+        + struct.pack("<I", gb["validUntilBlock"])
+        + struct.pack("<Q", gb["maxFeePerTxDatoshi"])
+        + struct.pack("<I", expiry_block)
+        + struct.pack(">Q", gb["sessionEpoch"])
+        + bound_constraint
+    )
+    check(bound_ph.hex() == gb["payloadHashHex"], "DsaAdminGrantSessionBoundCall payloadHash mismatch")
+    check(admin_digest(1, 0, 0x04, bound_ph).hex() == gb["digestHex"], "DsaAdminGrantSessionBoundCall digest mismatch")
+
     rev_ph = sha256(bytes.fromhex(sd["DsaAdminRevokeSession"]["sessionKeyHashHex"]) + struct.pack("<I", expiry_block))
     check(rev_ph.hex() == sd["DsaAdminRevokeSession"]["payloadHashHex"], "DsaAdminRevokeSession payloadHash mismatch")
     check(admin_digest(1, 0, 0x05, rev_ph).hex() == sd["DsaAdminRevokeSession"]["digestHex"], "DsaAdminRevokeSession digest mismatch")
@@ -258,12 +276,12 @@ def main():
         for m_try in range(1, 11):
             t_inv = len(push_bytes(bytes(3 + m_try * sig_b)))
             t_gas = (((32768 + profile["baseCpuUnits"] + m_try * cpu) * 1000 + 17381) * 300_000 + 9_999_999) // 10_000_000
-            if t_inv <= profile["witnessInvocationMaxBytes"] and t_gas <= 150_000_000:
+            if t_inv <= profile["witnessInvocationMaxBytes"] and t_gas <= 3_000_000_000:
                 exp_max_m = m_try
         exp_max_proof = 3 + exp_max_m * sig_b if exp_max_m else None
         exp_max_inv = len(push_bytes(bytes(exp_max_proof))) if exp_max_proof else None
         exp_max_gas = (((32768 + profile["baseCpuUnits"] + exp_max_m * cpu) * 1000 + 17381) * 300_000 + 9_999_999) // 10_000_000 if exp_max_m else None
-        check(row["maxThresholdM_under67kAnd150M"] == exp_max_m, f"scheme {s['id']} maxThresholdM mismatch")
+        check(row["maxThresholdM"] == exp_max_m, f"scheme {s['id']} maxThresholdM mismatch")
         check(row["maxThresholdProofBytes"] == exp_max_proof, f"scheme {s['id']} maxThresholdProofBytes mismatch")
         check(row["maxThresholdInvocationBytes"] == exp_max_inv, f"scheme {s['id']} maxThresholdInvocationBytes mismatch")
         check(row["maxThresholdGasAtF300k"] == exp_max_gas, f"scheme {s['id']} maxThresholdGasAtF300k mismatch")
@@ -321,8 +339,8 @@ def main():
         check(fw_kat["firmwareImageSha256Hex"] in hw_txt, "nep-pq-hardware-signer.md missing firmware image SHA-256")
         check(fw_kat["deterministicRndZeroSigSha256Hex"] in hw_txt, "nep-pq-hardware-signer.md missing deterministic firmware sig SHA-256")
 
-    # 5. ABI 23 methods / 13 events parity with spec
-    check(len(abi["methods"]) == 23, f"Expected 23 ABI methods, got {len(abi['methods'])}")
+    # 5. ABI 27 methods / 13 events parity with spec
+    check(len(abi["methods"]) == 27, f"Expected 27 ABI methods, got {len(abi['methods'])}")
     check(len(abi["events"]) == 13, f"Expected 13 ABI events, got {len(abi['events'])}")
     for m in abi["methods"]:
         check(f"`{m['name']}(" in spec_text, f"Spec missing ABI method {m['name']}")
@@ -427,7 +445,7 @@ def main():
         for e in errors:
             print("  -", e)
         sys.exit(1)
-    print(f"PASS: SmartAccount Witness-First verification clean (digest={digest[:16]}..., 23 methods, 13 events, {len(ids)} REQs, {len(nep_files)} NEPs)")
+    print(f"PASS: SmartAccount Witness-First verification clean (digest={digest[:16]}..., 27 methods, 13 events, {len(ids)} REQs, {len(nep_files)} NEPs)")
 
 
 if __name__ == "__main__":

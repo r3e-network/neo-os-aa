@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 SPEC = "protocol/NEO_SmartAccount_Protocol.md"
 PROFILE = "protocol/profile.json"
-PROFILE_DIGEST = "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6"
+PROFILE_DIGEST = "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e"
 MODEL = "coq/SmartAccountWitnessFirst.v"
 JOINT = "coq/SmartAccountPostQuantum.v"
 SESSION = "coq/SmartAccountSessionWire.v"
@@ -251,33 +251,32 @@ MUTATIONS = {
         "    | Some _, None, None => false",
     ),
     "proxy-ignores-disabled": (
-        "  match h_pq, enabled with",
-        "  match h_pq, true with",
+        "  match iara, deployed_parent with",
+        "  match iara, deployed_parent with\n  | None, Some _ => true",
     ),
-    "proxy-drops-pq-floor": (
-        "      if layer0_pq_active pq h then Some h else None",
-        "      Some h",
+    "proxy-drops-fork-floor": (
+        "  | Some h, Some p => N.leb h p && N.eqb (N.succ p) candidate",
+        "  | Some h, Some p => N.eqb (N.succ p) candidate",
     ),
-    "proxy-ignores-later-height": (
-        "      let h := match explicit with Some sa => sa | None => pq end in",
-        "      let h := pq in",
+    "proxy-excludes-first-parent": (
+        "  | Some h, Some p => N.leb h p && N.eqb (N.succ p) candidate",
+        "  | Some h, Some p => N.ltb h p && N.eqb (N.succ p) candidate",
     ),
-    "proxy-defaults-to-genesis": (
-        "      let h := match explicit with Some sa => sa | None => pq end in",
-        "      let h := match explicit with Some sa => sa | None => 0%N end in",
+    "plan-same-block-use": (
+        "N.ltb h installed && N.ltb installed candidate",
+        "N.ltb h installed && N.leb installed candidate",
     ),
-    "proxy-excludes-activation-height": (
-        "  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate",
-        "  | Some p, Some h => N.ltb h candidate && N.eqb (N.succ p) candidate",
+    "plan-installed-before-service": (
+        "N.ltb h installed && N.ltb installed candidate",
+        "N.leb h installed && N.ltb installed candidate",
     ),
     "proxy-allows-missing-parent": (
-        "  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with",
-        "  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with\n"
-        "  | None, Some h => N.leb h candidate",
+        "  match iara, deployed_parent with",
+        "  match iara, deployed_parent with\n  | Some _, None => true",
     ),
     "proxy-accepts-unrelated-state": (
-        "  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate",
-        "  | Some p, Some h => N.leb h candidate",
+        "  | Some h, Some p => N.leb h p && N.eqb (N.succ p) candidate",
+        "  | Some h, Some p => N.leb h p",
     ),
     "threshold-genesis-allows-retiring-member": (
         "     valid_roster_dims init_m init_members &&\n     all_members_active then",
@@ -347,13 +346,15 @@ def profile_digest(raw):
 
 
 def check_witness_constants(source, profile):
-    scheme = next(row for row in profile["scheme"] if row["id"] == 4)
     expected = {
-        "ML65_PK": scheme["keyBytes"],
-        "ML65_SIG": scheme["signatureBytes"],
         "INVOCATION_LIMIT": profile["witnessInvocationMaxBytes"],
         "ROSTER_LIMIT": profile["thresholdRosterMax"],
     }
+    for sid, name in ((3, "UOV"), (4, "ML65"), (8, "SQI"), (9, "FALCON1024")):
+        row = next(row for row in profile["scheme"] if row["id"] == sid)
+        require(row["launchStatus"] == "Active", f"Expected active Iara scheme {sid}")
+        expected[name + "_PK"] = row["keyBytes"]
+        expected[name + "_SIG"] = row["signatureBytes"]
     code = strip_coq_comments(source)
     for name, value in expected.items():
         matches = re.findall(rf"^Definition\s+{name}\s*:\s*N\s*:=\s*(\d+)%N\.", code, re.M)

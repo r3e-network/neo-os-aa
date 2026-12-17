@@ -257,8 +257,9 @@ namespace Neo.SmartContract.Native
         internal static bool WithinSessionFeeCap(long systemFee, long networkFee, ulong cap) =>
             systemFee >= 0 && networkFee >= 0 && (ulong)systemFee + (ulong)networkFee <= cap;
 
+        // A bound session needs the current state to check the target ABI; pricing and verification both pass it.
         internal static bool AllowsSessionTransaction(Transaction tx, UInt160 proxy, SessionKeyRecord session,
-            uint height, SessionCheck check)
+            uint height, SessionCheck check, DataCache? snapshot = null)
         {
             // A callback uses an included request. A quote uses the final calculated network fee in Wallets.Helper.
             if (height > session.ValidUntilBlock ||
@@ -266,7 +267,13 @@ namespace Neo.SmartContract.Native
                 return false;
             if (check == SessionCheck.Quote ? tx.SystemFee < 0 : !WithinSessionFeeCap(tx.SystemFee, tx.NetworkFee, session.MaxFeePerTx))
                 return false;
-            return IsSessionScopeSatisfied(tx, proxy, session.ScopeMode, session.AllowedContract);
+            if (!IsSessionScopeSatisfied(tx, proxy, session.ScopeMode, session.AllowedContract))
+                return false;
+            if (session.ScopeMode != SmartAccountProtocol.SessionScopeBoundCall) return true;
+            // The exact call is read from the transaction itself. A callback runs the Oracle script, so it never matches.
+            return check != SessionCheck.OracleCallback && snapshot is not null
+                && TryReadCallConstraint(snapshot, session.AllowedContract, session.CallConstraint, out var constraint)
+                && MatchesCallConstraint(tx, proxy, session.AllowedContract, in constraint);
         }
 
         private bool ValidateAndVerifyLoadedSession(ApplicationEngine engine, Transaction authTx, UInt160 accountId, UInt160 proxy,
@@ -275,7 +282,7 @@ namespace Neo.SmartContract.Native
         {
             sessionKeyHash = default;
             uint height = CurrentHeight(engine);
-            if (!AllowsSessionTransaction(authTx, proxy, session, height, check))
+            if (!AllowsSessionTransaction(authTx, proxy, session, height, check, engine.SnapshotCache))
                 return false;
 
             // Scope, lifetime and fee cap must be checked even on a cache hit.
@@ -305,7 +312,7 @@ namespace Neo.SmartContract.Native
                 if (signer.Account != proxy) continue;
                 return scopeMode switch
                 {
-                    SmartAccountProtocol.SessionScopeDirectContract =>
+                    SmartAccountProtocol.SessionScopeDirectContract or SmartAccountProtocol.SessionScopeBoundCall =>
                         (signer.Scopes == WitnessScope.CustomContracts
                             && signer.AllowedContracts is { Length: 1 } allowed
                             && allowed[0] == allowedContract)
@@ -432,7 +439,7 @@ namespace Neo.SmartContract.Native
             return -1;
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private byte[]? GetTxSessionKey(ApplicationEngine engine, UInt160 accountId)
         {
             RequirePostQuantum(engine);

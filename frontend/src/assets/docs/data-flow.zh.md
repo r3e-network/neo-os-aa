@@ -7,7 +7,7 @@ SmartAccount Record Schema 1 在原生 `SmartAccount` 合约 ID（`core20 = 0x39
 - `0x51 ‖ accountId20` → **67 B 定长** `AccountControlRecord`（`U8(1) ‖ U8(custodySchemeId) ‖ custodyKeyHash32 ‖ U8(mode) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch) ‖ BE64(guardianGen)`）。
 - `0x57 ‖ accountId20` → **`3 + 32*N` B** `ThresholdRosterRecord`（`U8(1) ‖ U8(thresholdM) ‖ U8(N) ‖ members[]`）。
 - `0x58 ‖ accountId20` → **`61 + 32*N` B** `PendingThresholdRecord`（`U8(1) ‖ rid ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ thresholdM ‖ N ‖ U16(0) ‖ members[]`）。
-- `0x59 ‖ accountId20 ‖ sessionKeyHash32` → 完整的 **58 B** `SessionKeyRecord`（`U8(1) ‖ U8(scopeMode) ‖ BE32(validUntilBlock) ‖ allowedContract20 ‖ BE64(maxFeePerTx) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`），或 **25 B** 吊销墓碑（`U8(0) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`）。
+- `0x59 ‖ accountId20 ‖ sessionKeyHash32` → 完整的 **58 B** `SessionKeyRecord`（`U8(1) ‖ U8(scopeMode) ‖ BE32(validUntilBlock) ‖ allowedContract20 ‖ BE64(maxFeePerTx) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`；`scopeMode = 3` 时在其后追加至多 99 B 的调用约束），或 **25 B** 吊销墓碑（`U8(0) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`）。
 - `0x5A ‖ accountId20` → **`3 + 32*N` B** 守护人名单（复用 `ThresholdRosterRecord` 编码；支持 `1 <= M <= N <= 10`）。
 - `0x5B ‖ accountId20` → **90 B 定长** `PendingRecoveryRecord`（`U8(1) ‖ rid ‖ U8(targetSchemeId) ‖ targetKeyHash32 ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(guardianGen)`）。
 - `0x60 ‖ keyHash32` → `U8(schemeId) ‖ publicKey`（全局公钥登记表，按真实 37 B 数据库键计费 `(37 + 1 + len(pk)) * StoragePrice`）。

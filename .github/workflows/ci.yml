@@ -83,9 +83,13 @@ jobs:
       - name: Verify native account browser fixtures
         working-directory: sa/frontend
         run: npm run test:native:browser
+      - name: Prepare the reviewed Iara core inputs
+        run: |
+          python3 -B contracts/native/core-compat/test_prepare.py --source "$GITHUB_WORKSPACE/native-core"
+          python3 -B contracts/native/core-compat/prepare.py --source "$GITHUB_WORKSPACE/native-core" --output "$RUNNER_TEMP/native-core-iara"
       - name: Verify native SmartAccount contracts, SDK, and clients
         env:
-          NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
+          NEOOS_NATIVE_CORE_SOURCE: ${{ runner.temp }}/native-core-iara
         run: ./scripts/verify_repo.sh --profile native
       - name: Report that the formal gates did not run
         if: always()

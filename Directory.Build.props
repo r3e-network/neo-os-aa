@@ -1,6 +1,5 @@
 <Project>
   <PropertyGroup>
-    <DefineConstants Condition="'$(EnablePaymaster)' == 'true'">$(DefineConstants);SMARTACCOUNT_PAYMASTER</DefineConstants>
     <CandidateCoreRoot Condition="'$(CandidateCoreRoot)' == '' and '$(NEOOS_NATIVE_CORE_SOURCE)' != ''">$(NEOOS_NATIVE_CORE_SOURCE)</CandidateCoreRoot>
     <CandidateCoreRoot Condition="'$(CandidateCoreRoot)' == ''">$(MSBuildThisFileDirectory)../neo-native-core</CandidateCoreRoot>
 

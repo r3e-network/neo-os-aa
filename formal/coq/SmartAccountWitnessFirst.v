@@ -429,7 +429,7 @@ Definition apply_threshold_full (fst : full_account_state) (p : pending_proposal
   | None => None
   end.
 
-Definition MAX_VERIFICATION_GAS_DATOSHI : N := 150000000%N.
+Definition MAX_VERIFICATION_GAS_DATOSHI : N := 3000000000%N.
 
 Fixpoint sum_witness_gas (costs : list N) : N :=
   match costs with
@@ -562,27 +562,18 @@ Definition get_recovery_view (ctrl_opt : option account_control) (g_opt : option
 Definition effective_pq_quorum_complete (m : nat) (xs : list (bool * scheme_status)) : bool :=
   effective_classic_count xs <? m.
 
-Definition layer0_pq_active (h_pq now : N) : bool :=
-  N.leb h_pq now.
-
-(* REQ-SA-ACT-001. Disabled and invalid configurations have no usable height. *)
-Definition smartaccount_activation_height (h_pq : option N) (enabled : bool)
-    (explicit : option N) : option N :=
-  match h_pq, enabled with
-  | Some pq, true =>
-      let h := match explicit with Some sa => sa | None => pq end in
-      if layer0_pq_active pq h then Some h else None
-  | _, _ => None
-  end.
-
-(* For a recognized 60-byte proxy. Some p denotes committed state at p
-   containing the service. A cached header alone supplies no such state. *)
-Definition proxy60_entry_available (h_pq : option N) (enabled : bool)
-    (explicit : option N) (candidate : N) (deployed_parent : option N) : bool :=
-  match deployed_parent, smartaccount_activation_height h_pq enabled explicit with
-  | Some p, Some h => N.leb h candidate && N.eqb (N.succ p) candidate
+(* REQ-SA-ACT-001. Iara installs the registry, account and fee service at H.
+   A committed service in the immediate parent is required for a proxy entry.
+   No plan can be installed by an account transaction in the deployment block. *)
+Definition proxy60_entry_available (iara : option N) (candidate : N)
+    (deployed_parent : option N) : bool :=
+  match iara, deployed_parent with
+  | Some h, Some p => N.leb h p && N.eqb (N.succ p) candidate
   | _, _ => false
   end.
+
+Definition iara_plan_usable (h installed candidate : N) : bool :=
+  N.ltb h installed && N.ltb installed candidate.
 
 Record scheme_key_pair := SchemeKey {
   sk_scheme : nat;
@@ -1467,78 +1458,52 @@ Qed.
 Print Assumptions get_recovery_exposes_guardian_gen_when_cleared.
 
 Theorem proxy60_entry_iff :
-  forall h_pq enabled explicit candidate parent,
-    proxy60_entry_available h_pq enabled explicit candidate parent = true <->
-    exists pq p, h_pq = Some pq /\ enabled = true /\ parent = Some p /\
-      (pq <= (match explicit with Some sa => sa | None => pq end) <= candidate)%N /\
-      N.succ p = candidate.
+  forall iara candidate parent,
+    proxy60_entry_available iara candidate parent = true <->
+    exists h p, iara = Some h /\ parent = Some p /\ (h <= p)%N /\ N.succ p = candidate.
 Proof.
-  intros [pq|] [] explicit candidate [p|];
-    cbn [proxy60_entry_available smartaccount_activation_height];
-    try (split; [discriminate | intros (? & ? & ? & ? & ? & _); discriminate]).
-  unfold layer0_pq_active.
-  set (h := match explicit with Some sa => sa | None => pq end).
-  split.
-  - destruct (N.leb pq h) eqn:E; [|discriminate].
-    rewrite andb_true_iff, N.leb_le, N.eqb_eq. apply N.leb_le in E.
-    intros [Hnow Hparent]. exists pq, p. repeat split; assumption.
-  - intros (q & r & Hq & _ & Hr & [Hfloor Hnow] & Hparent).
-    injection Hq as <-. injection Hr as <-. fold h in Hfloor, Hnow.
-    apply N.leb_le in Hfloor. rewrite Hfloor, andb_true_iff, N.leb_le, N.eqb_eq.
-    split; assumption.
+  intros [h|] candidate [p|]; cbn [proxy60_entry_available];
+    try (split; [discriminate | intros (? & ? & ? & ? & _); discriminate]).
+  rewrite andb_true_iff, N.leb_le, N.eqb_eq. split.
+  - intros [A B]. exists h, p. auto.
+  - intros (x & y & X & Y & A & B). inversion X. inversion Y. subst. auto.
 Qed.
 Print Assumptions proxy60_entry_iff.
 
 Theorem smartaccount_activation_unavailable :
-  forall fork enabled explicit pq sa,
-    smartaccount_activation_height None enabled explicit = None /\
-    smartaccount_activation_height fork false explicit = None /\
-    ((sa < pq)%N -> smartaccount_activation_height (Some pq) true (Some sa) = None).
-Proof.
-  intros [fork|] enabled explicit pq sa; repeat split;
-    intro H; apply N.leb_gt in H; unfold smartaccount_activation_height, layer0_pq_active;
-    rewrite H; reflexivity.
-Qed.
+  forall candidate parent iara,
+    proxy60_entry_available None candidate parent = false /\
+    proxy60_entry_available iara candidate None = false.
+Proof. intros candidate parent [h|]; split; reflexivity. Qed.
 Print Assumptions smartaccount_activation_unavailable.
 
-Theorem proxy60_late_activation :
-  forall pq sa candidate parent, (pq <= candidate < sa)%N ->
-    layer0_pq_active pq candidate = true /\
-    proxy60_entry_available (Some pq) true (Some sa) candidate parent = false.
+Theorem iara_first_plan_use :
+  forall h installed candidate,
+    (iara_plan_usable h installed candidate = true -> (h + 2 <= candidate)%N) /\
+    iara_plan_usable h (N.succ h) (N.succ (N.succ h)) = true.
 Proof.
-  intros pq sa candidate parent [Hpq Hsa]. split.
-  - apply N.leb_le. exact Hpq.
-  - destruct parent as [p|]; [|reflexivity].
-    cbn [proxy60_entry_available smartaccount_activation_height]. unfold layer0_pq_active.
-    rewrite (proj2 (N.leb_le pq sa) ltac:(lia)), (proj2 (N.leb_gt sa candidate) Hsa).
-    reflexivity.
+  intros. unfold iara_plan_usable. rewrite !andb_true_iff, !N.ltb_lt. lia.
 Qed.
-Print Assumptions proxy60_late_activation.
+Print Assumptions iara_first_plan_use.
 
 Theorem proxy60_activation_boundaries :
-  forall pq explicit h parent,
-    smartaccount_activation_height (Some pq) true explicit = Some h ->
-    (0 < h)%N ->
-    proxy60_entry_available (Some pq) true explicit (N.pred h) parent = false /\
-    proxy60_entry_available (Some pq) true explicit h None = false /\
-    proxy60_entry_available (Some pq) true explicit h (Some (N.pred h)) = true /\
-    proxy60_entry_available (Some pq) true explicit (N.succ h) (Some h) = true.
+  forall h parent,
+    proxy60_entry_available (Some h) (N.pred h) parent = false /\
+    proxy60_entry_available (Some h) h parent = false /\
+    proxy60_entry_available (Some h) (N.succ h) (Some h) = true.
 Proof.
-  intros pq explicit h parent Hactive Hpos.
-  unfold proxy60_entry_available. rewrite Hactive.
-  destruct parent; cbn -[N.leb N.eqb N.succ N.pred];
-    repeat split; try rewrite (proj2 (N.leb_gt h (N.pred h)) ltac:(lia));
-    try reflexivity; rewrite andb_true_iff, N.leb_le, N.eqb_eq; lia.
+  intros h [p|]; cbn [proxy60_entry_available];
+    rewrite N.leb_refl, N.eqb_refl; repeat split;
+    rewrite andb_false_iff, N.leb_gt, N.eqb_neq; lia.
 Qed.
 Print Assumptions proxy60_activation_boundaries.
 
 Theorem proxy60_genesis_deployment :
   forall parent,
-    proxy60_entry_available (Some 0%N) true None 1%N parent = true <->
-    parent = Some 0%N.
+    proxy60_entry_available (Some 0%N) 1%N parent = true <-> parent = Some 0%N.
 Proof.
   intro parent. split.
-  - rewrite proxy60_entry_iff. intros (pq & p & _ & _ & Hparent & _ & Hnext).
+  - rewrite proxy60_entry_iff. intros (h & p & _ & Hparent & _ & Hnext).
     replace p with 0%N in Hparent by lia. exact Hparent.
   - intros ->. reflexivity.
 Qed.

@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
@@ -146,6 +145,7 @@ public sealed partial class SmartAccount
     private (AccountControlRecord Owner, Transaction Tx) RequireFeeManager(ApplicationEngine engine,
         UInt160 sponsorId, byte[] expectedId, byte[]? terms)
     {
+        RequireFeeService(engine);
         AccountControlRecord owner = RequireManagedAccount(engine, sponsorId);
         uint height = CurrentHeight(engine);
         if (engine.ScriptContainer is not Transaction { Version: 0, Attributes.Length: 0 } tx)
@@ -166,7 +166,7 @@ public sealed partial class SmartAccount
         return (owner, tx);
     }
 
-    [ContractMethod(Hardfork.HF_Paymaster, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+    [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
     private byte[] SetFeePlan(ApplicationEngine engine, UInt160 sponsorId, byte[] expectedId, byte[] terms)
     {
         var (budget, count) = ValidateFeeTerms(terms);
@@ -180,27 +180,32 @@ public sealed partial class SmartAccount
         return id;
     }
 
-    [ContractMethod(Hardfork.HF_Paymaster, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+    [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
     private void RevokeFeePlan(ApplicationEngine engine, UInt160 sponsorId, byte[] expectedId)
     {
         RequireFeeManager(engine, sponsorId, expectedId, null);
         Delete(engine, FeePlanKey(sponsorId));
     }
 
-    [ContractMethod(Hardfork.HF_Paymaster, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+    private static void RequireFeeService(ApplicationEngine engine) =>
+        Require(FeeServiceReady(engine.ProtocolSettings, engine.SnapshotCache, CurrentHeight(engine)),
+            SmartAccountProtocol.ErrorProtocolVersion);
+
+    [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
     private static Array GetFeePlan(ApplicationEngine engine, UInt160 sponsorId)
     {
+        RequireFeeService(engine);
         var plan = ReadFeePlan(engine.SnapshotCache, sponsorId, CurrentHeight(engine));
         return plan is null ? new Array() : new Array([plan.Id, plan.Terms, (BigInteger)plan.Epoch,
             (BigInteger)plan.RosterGen, (BigInteger)plan.RemainingFee, (BigInteger)plan.RemainingCount]);
     }
 
-    [ContractMethod(Hardfork.HF_Paymaster, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+    [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
     private static bool HasUsedFeePlan(ApplicationEngine engine, UInt160 sponsorId, byte[] planId, UInt160 accountId)
     {
+        RequireFeeService(engine);
         SmartAccountProtocol.RequireNonZeroAccountId(accountId);
         return ReadFeePlan(engine.SnapshotCache, sponsorId, CurrentHeight(engine)) is { } plan
             && plan.Id.AsSpan().SequenceEqual(planId) && IsFeePlanUsed(engine.SnapshotCache, sponsorId, planId, accountId);
     }
 }
-#endif

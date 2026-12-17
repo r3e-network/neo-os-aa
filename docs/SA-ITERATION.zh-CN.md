@@ -6,6 +6,8 @@
 
 [合约入口](../contracts/native/SmartAccount/SmartAccount.cs)、[见证](../contracts/native/SmartAccount/SmartAccount.Witness.cs)和[治理](../contracts/native/SmartAccount/SmartAccount.Governance.cs)组成同一合约。三个文件合计从 1,916 行减至 1,701 行。按 `python scripts/native_source_budget.py` 的口径，原生专属目录从 3,830 行减至 3,611 行，排除共享的 `NativeContract.cs`。以上为该次精简的记录。12 月 13 日[复核实现](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md)时共用门限目标检查和名单写入逻辑，三文件从 1,698 行减至 1,683 行，同口径专属目录从 3,505 行减至 3,492 行。第二轮合并签名域公共字段的编码与开户状态读取，并复用已解析的算法描述。三文件现为 1,677 行，专属目录为 3,470 行。行数变化不能直接推算交易费或吞吐量。
 
+12 月 17 日加入约束调用会话（`scopeMode = 3`）的调用脚本匹配器，以及 Falcon-1024 与 SQIsign-I 两个后量子验证器之后，同口径专属目录为 4,630 行。这三处都是新增功能而非精简对象，`scripts/native_source_budget.py` 的门限相应由 4,373 上调至 4,700，剩余 70 行余量。
+
 - 交易签名摘要调用点从 12 处收敛到 1 处，管理摘要从 8 处收敛到 1 处。各动作仍独立生成载荷，守护人签名继续使用自己的域。
 - 交易验证和运行时复核共用五种证明的分派。运行时复核仍检查当前账户状态。显式管理签名、消息验证和交易验证保留各自的计费要求。
 - 11 个已有账户的管理入口共用调用阶段、启用高度、账户 ID 和控制记录检查。开户写入与查询保留独立条件。门限与恢复共用时间窗口算法，四个时间参数继续独立传入。

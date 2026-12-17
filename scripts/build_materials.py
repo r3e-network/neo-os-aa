@@ -5,11 +5,8 @@ bilingual presentation decks (.pptx + .script.md) and A4 technical whitepapers (
 
 Reads protocol data, the release evidence ledger, Coq declarations and native source.
 The check compares published contents with the reviewed bilingual templates.
-The account edition keeps v1 sponsorship in the transaction chapter. A separate
-Paymaster chapter shows a sponsored application call and account opening.
-A failed action invalidates the candidate before fees or quota can commit.
-The extension has no assigned NEP number and does not change the v1 ABI or profile.
-Appendix D lists the extension digest separately from the implemented v1 methods.
+The Iara release includes both ordinary payer signatures and standing fee plans.
+Appendix A includes all four plan methods. Appendix D records the NEP hashes.
 
 Usage:
     python scripts/build_materials.py          # build both protocols in English and Chinese
@@ -471,8 +468,8 @@ def technical_detail(truth, slide, zh):
             details = [["Opening", "FD 92 14 ‖ InvocationScript[5266] ‖ 3C ‖ VerificationScript[60]"],
                        ["Payment", "FD F1 0C ‖ InvocationScript[3313] ‖ 3C ‖ VerificationScript[60]"]]
         elif topic == (6, "flow"):
-            details = [["R", "min(NetworkFee − Size × FeePerByte − attributeFees, 150,000,000)"],
-                       ["04 + 04", "R ≥ 19,661,844 datoshi   (F = 300,000)"]]
+            details = [["R", "min(NetworkFee − Size × FeePerByte − attributeFees, 3,000,000,000)"],
+                       ["04 + 04", "R ≥ 66,847,764 datoshi   (F = 300,000)"]]
         elif topic == (11, "table"):
             details = [["introduced", "Null  →  0  " + ("或直接进入 1" if zh else "or directly to 1")],
                        ["activation", "1   Active"],
@@ -530,7 +527,8 @@ def technical_detail(truth, slide, zh):
                    ["epoch / gen", "2 / 1     expiryBlock = 1234567"],
                    ["rid", exit_row["ridHex"]]]
     elif topic == (8, "flow"):
-        details = [["Direct", "ScriptHash = allowedContract"], ["Guard", "CallingScriptHash = allowedContract"]]
+        details = [["Direct", "ScriptHash = allowedContract"], ["Guard", "CallingScriptHash = allowedContract"],
+                   ["Bound", "script = the one constrained call, every push minimal"]]
     elif topic == (9, "flow"):
         details = [["Mode 1", "Threshold  →  finalizeRecovery  →  SingleKey"],
                    ["Mode 0", "SingleKey  →  finalizeRecovery  →  SingleKey"],
@@ -691,7 +689,8 @@ def build_whitepaper_sections(truth, lang):
         layout = [["Prefix", "Record", "Value"], ["0x11", "Address index", "20 B"], ["0x51", "Control", "67 B"],
                   ["0x57", "Roster", "3 + 32N B"], ["0x58", "Proposal", "61 + 32N B · U16(0)"],
                   ["0x59", "Session", "58 B / 25 B"], ["0x5A", "Guardians", "3 + 32N B"],
-                  ["0x5B", "Recovery", "90 B"], ["0x60", "Key", "1 B + publicKey"]]
+                  ["0x5B", "Recovery", "90 B"], ["0x5C", "Fee plan", "60 B + terms"],
+                  ["0x5D", "Fee usage", "32 B / 36 B"], ["0x60", "Key", "1 B + publicKey"]]
         sections[-1]["body"] += exhibit(layout, True)
         reqs = account_requirements(truth)
         for start in range(0, len(reqs), 22):
@@ -700,10 +699,10 @@ def build_whitepaper_sections(truth, lang):
         rows = [["ID", "Owner", "Status", "Scope"]] + [[r[k] for k in ("id", "owner", "status", "scope")]
                     for r in truth["boundaries"]["boundaries"]]
         appendix("附录 D　项目共用台账" if zh else "Appendix D   Shared project register", exhibit(rows, True),
-                 "<p>" + ("末两项由后量子协议单独验收。Paymaster 扩展需另设 H_fee，且父区块状态中须已有扩展和计划，才能代付。"
-                          "以下四个提案方法独立于 v1 的 23 个方法。" if zh else
-                          "The last two items belong to the separate PQ review. Sponsorship requires H_fee and a parent state "
-                          "with the extension and plan in place. The draft adds four methods beyond the 23 in v1.") +
+                 "<p>" + ("HF_Iara 同时启用账户和代付。27 个原生方法中有 4 个管理或查询计划。"
+                          "代付交易要求父区块状态中已有生效计划。" if zh else
+                          "HF_Iara activates all 27 account methods, including the four fee methods below. "
+                          "A sponsored action requires an eligible plan in the committed parent state.") +
                  "</p><p>setFeePlan · revokeFeePlan · getFeePlan · hasUsedFeePlan</p>")
         sections[-1]["body"] += exhibit([["NEP", "SHA-256"]] + [[n["file"], n["sha256"]] for n in truth["neps"]
                                                             if n["file"].startswith("nep-smartaccount")], True)
@@ -757,7 +756,7 @@ def render_whitepaper_html(truth, lang: str, page_map: dict[str, int] | None) ->
         caption = "SmartAccount.verify   ·   DsaTx preimage  101 B   ·   VerificationScript  60 B"
         summary = [
             ("验证入口" if zh else "Verification", "SmartAccount.verify"),
-            ("首发后量子算法" if zh else "Launch PQ scheme", "04 · ML-DSA-65"),
+            ("建议新账户使用" if zh else "Preferred signer", "09 · Falcon-padded-1024"),
             ("验证脚本" if zh else "Verification script", "60 B"),
             ("签名摘要" if zh else "Signing digest", "DsaTx · 32 B"),
             ("调用脚本上限" if zh else "Invocation ceiling", f"{p['witnessInvocationMaxBytes']:,} B"),
@@ -1074,9 +1073,10 @@ def outputs(truth):
 
 def check_scope(truth, path, text, errors):
     pq = truth.get("protocol") == "pq"
-    required = (("DsaTx", "SmartAccount.verify", "HF_PostQuantum", "ML-DSA-65") if pq
-                else ("rotateCustody", "grantSessionKey", "initiateRecovery"))
-    excluded = ("CheckSigGeneric", "nativeUnifiedVerifScriptHex", "Dnative", "PostQuantumWitnessHeight")
+    required = (("DsaTx", "SmartAccount.verify", "HF_Iara", "ML-DSA-65", "SQIsign", "Falcon-padded-1024") if pq
+                else ("rotateCustody", "grantSessionKey", "initiateRecovery", "HF_Iara", "Paymaster"))
+    excluded = ("CheckSigGeneric", "nativeUnifiedVerifScriptHex", "Dnative", "PostQuantumWitnessHeight",
+                "HF_PostQuantum", "HF_Paymaster", "SmartAccountEnabled", "SmartAccountActivationHeight", "H_fee")
     for term in required:
         if term not in compact(text):
             errors.append(f"{path.name}: missing protocol topic {term}")

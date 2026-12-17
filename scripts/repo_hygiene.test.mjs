@@ -327,6 +327,11 @@ function isDirectory(relative) {
 // repository must be covered by an npm entry, and the root .NET solution by the
 // nuget entry.
 function packageJsonDirectories(root) {
+  // A release checkout excludes ignored scratch projects but still includes tracked manifests.
+  if (inWorkTree) {
+    return git(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*/package.json"])
+      .split("\0").filter(Boolean).map(file => path.posix.dirname(file)).sort();
+  }
   const found = [];
   const visit = (relative) => {
     for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true })) {

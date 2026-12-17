@@ -2,7 +2,7 @@
 
 [English](README.md) · [规范草案](NEO_SmartAccount_Protocol.md) · [参数表](profile.json) · [原生 ABI](smartaccount-native.abi.json) · [NEP 提交件](neps/README.md)
 
-**协议 / ABI `1` · 记录 Schema `1` · 默认 PQC `ML-DSA-65 (0x04)` · 跨家族纯哈希候补 `SLH-DSA-SHA2-128s (0x07)`**
+**协议与 ABI `1` · 记录格式 `1` · 激活分叉 `HF_Iara` · 新日常密钥首选 `Falcon-padded-1024 (0x09)`**
 
 ## 账户身份与日常密钥
 
@@ -12,38 +12,32 @@
 
 [钱包与恢复](../docs/SA-WALLET-EXPERIENCE.zh-CN.md) · [九份 NEP 评审索引](https://github.com/neo-project/proposals/issues/245)
 
-### 换钥前的确认
+## 开户后见证如何变小
 
-ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,953 B 正好是一把公钥和一个算法号。两者都包含脚本长度前缀。存储、执行和交易字节费应分别估算。
+开户时，`01` 证明提交算法号、公钥和签名。交易执行时由 `bootstrapAccount` 登记算法号和公钥。后续单签证明只需 `00 || signature`，节点从链上授权记录读取密钥。下表包含调用脚本、60 B 验证脚本和两个长度前缀。存储与执行另行计费。
 
-## 为什么 Witness-First 真正扎根于 Neo N3
+| Iara 启用的后量子签名 | 开户见证 | 后续付款见证 | 选择时需要考虑 |
+|---|---:|---:|---|
+| `09` Falcon-padded-1024 | 3,142 B | 1,348 B | 新日常密钥首选。签名设备须支持这个变体。 |
+| `04` ML-DSA-65 | 5,330 B | 3,377 B | 原密钥可继续使用。每笔少传 1,953 B。 |
+| `03` UOV-Is-pkc | 66,745 B | 161 B | 按 100,000 datoshi/B 计算，66,614 B 的公钥记录需 66.614 GAS。若单块系统费上限为 20 GAS，首次登记无法入块。 |
+| `08` SQIsign-I-p324-3 | 352 B | 265 B | 验证成本较高。需备份 270 B 私钥或受保护的引用。 |
 
-早期的原型方案仍套着一层 ERC-4337 外壳（13 字段 `UserOperation`、`executeUserOp`、`validateUserOp`、链上 `0x56` nonce 表、单目标限制和 9 个签名域）。以太坊需要这层外壳是因为 EOA 验证阶段不能跑代码且没有原生手续费代付。
+算法号与证明标签各自编码。`01` 和 `02` 两个 ECDSA 算法也在 Iara 启用，`05`、`06`、`07` 仍为预留。设备缺少所选算法时，钱包应停止操作并提示用户，禁止自动替换算法。
 
-而 Neo N3 **在共识层原生具备**：
-1. **`Signers[0]`（`tx.Sender`）原生支付 GAS** —— 天然赞助代付，无需 `EntryPoint`。
-2. **`Signers[i].Scopes`（`WitnessScope`）** —— `None`、`CalledByEntry`、`CustomContracts`、`CustomGroups`、`WitnessRules` 原生隔离权限。
-3. **`TriggerType.Verification` + `Contract.verify()`** —— 见证验证本就是一级可编程授权。
-4. **`Transaction.Nonce` + `ValidUntilBlock` + dBFT 单块终局** —— 无账户级顺序 nonce 依赖防重放，免除链上 nonce 存储费用。
+## Neo N3 中的验证与付费
 
-由于协议尚在设计与验证阶段、没有任何已上线包袱，SmartAccount 彻底移除 ERC-4337 外壳，收敛为极简、强大、直根于 Neo N3 本身的两层 **Witness-First** 架构：
+1. 钱包构造原生 `Transaction v0`。`Transaction.Nonce`、`ValidUntilBlock` 与 dBFT 终局性提供交易级防重放。四个签名域分别是 `DsaTx`、`DsaAdmin`、`DsaGuardian` 和 `DsaMsg`。
+2. 代理脚本在 `TriggerType.Verification` 调用 `SmartAccount.verify(accountId, proof)`。账户可用单钥、门限或受限会话授权。合约执行期间，`Signers[i].Scopes` 继续限制见证可用范围。
+3. `Signers[0]` 支付 GAS。普通用户可自行付费，独立付款人也可逐笔签名。[Paymaster](neps/nep-smartaccount-paymaster.md) 允许赞助人预授权计划。用户仍须签名，代付只覆盖满足条件、执行成功且被区块接纳的操作。
 
-| 维度 | 旧版包裹模型（ERC-4337 风格） | SmartAccount Witness-First（Neo N3 原生架构） |
-|---|---|---|
-| 交易模型 | 13 字段 `UserOperation` + `executeUserOp` | 原生 Neo N3 `Transaction v0` + `SmartAccount.verify(accountId, proof)` |
-| 脚本能力 | 单目标单方法 | **任意 N3 脚本**（批转、DeFi 组合调用、NEO 投票、领 GAS） |
-| 防重放 | 链上 `0x56 ‖ a20 ‖ ns32` 存储表（付 GAS） | 原生 `Transaction.Nonce` + `ValidUntilBlock`（**免除链上存储费、无账户级顺序 nonce 依赖**） |
-| ML-DSA 门限上限 | **4-of-10**（被 16 KiB 序列化卡死） | **10-of-10**（33,096 B / 0.806 GAS < 1.5 GAS `MaxVerificationGas`） |
-| SLH-DSA 门限上限 | 放不下 2-of-3 | **8-of-10**（62,854 B / 1.278 GAS < 67,072 B 见证上限） |
-| 签名域 | 旧草案 | **4**（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`） |
-| Native ABI | 19 方法 / 7 事件 / 19 字段发布表 | **23 方法 / 13 事件** / 双模式 AI 会话 + `getTxSessionKey` + `revokeAllSessions` + 社交恢复 + `verifyMessage` + `getAccount` / `getProtocolInfo` |
-| 操作解码费 | 每次入口额外收 `4,096` CPU | **0** 额外解码费 |
+[部署说明](../docs/engineering/IARA.md)列出激活边界。算法注册表、SmartAccount 和 Paymaster 共用高度 H。若服务在 H 首次部署，最早可在 H + 1 开户或安装计划。新计划最早可在 H + 2 代付。验证阶段依赖已提交的父状态。
 
 ## 目录清单
 
 - [`NEO_SmartAccount_Protocol.md`](NEO_SmartAccount_Protocol.md) — 完整规范正文（含全部 `REQ-SA-*` 编号）。
-- [`profile.json`](profile.json) — 机器可读参数表（`JCS = 1,627 B`，`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`）。
-- [`smartaccount-native.abi.json`](smartaccount-native.abi.json) — 封闭的 23 方法 / 13 事件原生 ABI。
+- [`profile.json`](profile.json) — 机器可读参数表（`JCS = 1,917 B`，`profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`）。
+- [`smartaccount-native.abi.json`](smartaccount-native.abi.json) — 封闭的 27 方法 / 13 事件原生 ABI。
 - [`requirements.json`](requirements.json) — 稳定需求注册表（`16` 个域共 `55` 条需求）。
 - [`gen_vectors.py`](gen_vectors.py) 与 [`vectors.json`](vectors.json) 覆盖代理脚本、四个签名域、证明大小与钱包样例。
 - [`verify_protocol.py`](verify_protocol.py) — 独立离线校验套件（RFC 8785 指纹、NeoVM 字节码、向量复算、ABI 一致性、需求锚点与 NEP-1 合规检查）。

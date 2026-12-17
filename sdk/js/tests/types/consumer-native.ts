@@ -64,6 +64,8 @@ import sdkNative, {
   decodeHardwareFrames,
   buildClearSigningPacket,
   verifyHardwareFirmwareManifest,
+  PREFERRED_PQC_SCHEME_ID,
+  expandFalcon1024Seed,
   entropyToMnemonic,
   assessMnemonicEntropy,
   validateKeystoreHeader,
@@ -94,7 +96,7 @@ const checkRecDelay: 40320 = RECOVERY_MIN_DELAY_BLOCKS;
 const checkMaxRoster: 10 = THRESHOLD_ROSTER_MAX;
 const checkMaxGuard: 10 = GUARDIAN_ROSTER_MAX;
 const checkWitnessMax: 67072 = WITNESS_INVOCATION_MAX_BYTES;
-const checkMaxVerifGas: 150000000n = MAX_VERIFICATION_GAS_DATOSHI;
+const checkMaxVerifGas: 3000000000n = MAX_VERIFICATION_GAS_DATOSHI;
 const checkRegOverhead: 38 = REGISTER_KEY_STORAGE_OVERHEAD_BYTES;
 const checkHwMagic: 'SA' = HARDWARE_FRAME_MAGIC;
 const checkHwHeader: 16 = HARDWARE_FRAME_HEADER_BYTES;
@@ -200,6 +202,8 @@ const clearPkt: ClearSigningPacket = buildClearSigningPacket({
   rawTxHash: dummy32,
 });
 const frames = encodeHardwareFrames(dummy32, { transport: 'APDU', sessionId: 1 });
+const preferred: 9 = PREFERRED_PQC_SCHEME_ID;
+const falconSeed: Uint8Array = expandFalcon1024Seed(dummy32);
 const mnemonic24: string = entropyToMnemonic(dummy32);
 const entropyCheck = assessMnemonicEntropy(mnemonic24, 4);
 
@@ -322,6 +326,8 @@ void [
   frames,
   mnemonic24,
   entropyCheck,
+  preferred,
+  falconSeed,
   customSchemes,
   push18Bytes,
   narrowedSession,

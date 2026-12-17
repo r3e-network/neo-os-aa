@@ -3,6 +3,7 @@
 
 import {
   SCHEMES,
+  PREFERRED_PQC_SCHEME_ID,
   ORIGIN_SCHEME_ID,
   encodeTaggedPublicKey,
   bytes,
@@ -25,6 +26,7 @@ export const NEO_PQ_SEED_LABEL = 'neo-pq-seed/v1';
 const ORIGIN_INDEX = 0xffffffff;
 const MAX_ORIGIN_PAGE = 64;
 export const NEO_PQ_SLH128S_LABEL = 'neo-pq-slh128s/v1';
+export const NEO_PQ_FALCON1024_LABEL = 'neo-pq-falcon1024/v1';
 export const NEO_ADDRESS_VERSION = 0x35;
 
 export const ARGON2ID_PROFILES = Object.freeze({
@@ -40,6 +42,8 @@ export const EXPANDED_SECRET_KEY_BYTES = Object.freeze({
   4: 4032,
   6: 1281,
   7: 64,
+  8: 270,
+  9: 2305,
 });
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -153,14 +157,15 @@ function getBip39WordIndex() {
 }
 
 /**
- * Evaluates BIP-39 mnemonic entropy against post-quantum NIST security floors (`nep-pq-key-derivation` §3.1, item 2):
- * flags `< 18` words (`< 192` bits) when deriving Category 3 `ML-DSA-65` (`04`) and recommends `24` words (`256` bits).
+ * Checks the 24-word (256-bit) target for Falcon-padded-1024 and the
+ * 18-word (192-bit) threshold for ML-DSA-65. SQIsign has no mnemonic mode.
  */
-export function assessMnemonicEntropy(mnemonic, targetSchemeId = 4, options = {}) {
+export function assessMnemonicEntropy(mnemonic, targetSchemeId = PREFERRED_PQC_SCHEME_ID, options = {}) {
   requireWellFormedString(mnemonic, 'mnemonic');
   const sid = u8(targetSchemeId, 'targetSchemeId');
   const schemeRegistry = options?.schemes ?? SCHEMES;
   if (sid === 5 || !schemeRegistry[sid]) fail(`prohibited or unknown targetSchemeId ${sid}`);
+  if (sid === 8) fail('SQIsign has no standardized mnemonic derivation');
   const scheme = schemeRegistry[sid];
   const isPq = isPostQuantumScheme(sid, schemeRegistry);
   const norm = mnemonic.normalize('NFKD').trim().replace(/\s+/g, ' ');
@@ -173,7 +178,7 @@ export function assessMnemonicEntropy(mnemonic, targetSchemeId = 4, options = {}
     if (!wordMap.has(words[i])) fail(`unknown BIP39 English mnemonic word "${words[i]}" at position ${i + 1}`);
   }
   const entropyBits = (words.length * 32) / 3;
-  const requiredBits = scheme.classicalSecurityBits ?? (sid === 4 ? 192 : 128);
+  const requiredBits = scheme.classicalSecurityBits ?? (sid === 9 ? 256 : sid === 4 ? 192 : 128);
   const meetsCategoryFloor = entropyBits >= requiredBits;
   let warning = null;
   if (!meetsCategoryFloor) {
@@ -349,6 +354,11 @@ const ALLOWED_CIPHER_KEYS = new Set(['alg', 'nonce']);
 const ALLOWED_PAYLOAD_DATA_KEYS = new Set(['mode', 'data']);
 const ALLOWED_PAYLOAD_REF_KEYS = new Set(['mode', 'uri', 'sha256']);
 
+function requireSeedBackup(schemeId) {
+  if (schemeId === 6 || schemeId === 8)
+    fail(`${SCHEMES[schemeId].name} (scheme 0${schemeId}) forbids seed-mode backups. Use sk or ref mode`);
+}
+
 export function validateKeystoreHeader(record, options = {}) {
   const schemeRegistry = options?.schemes ?? SCHEMES;
   assertNoCompressionMarkers(record);
@@ -396,9 +406,7 @@ export function validateKeystoreHeader(record, options = {}) {
   if (mode !== 'seed' && mode !== 'sk' && mode !== 'ref') {
     fail(`unsupported payload.mode "${mode}"`);
   }
-  if (schemeId === 6 && mode === 'seed') {
-    fail('Falcon-padded-512 (scheme 06) forbids seed-mode persistence; use sk or ref mode');
-  }
+  if (mode === 'seed') requireSeedBackup(schemeId);
   if (mode === 'ref') {
     assertExactKeys(record.payload, ALLOWED_PAYLOAD_REF_KEYS, 'payload');
     if (typeof record.payload.uri !== 'string' || record.payload.uri.length === 0) {
@@ -694,6 +702,7 @@ export function createPqKeystoreCrypto({
     if (sid === 5 || !isPostQuantumScheme(sid, activeRegistry)) {
       fail(`neo-pq-seed/v1 supports only PQ schemes; rejected schemeId ${sid}`);
     }
+    if (sid === 8) fail('SQIsign has no standardized mnemonic derivation');
     const labelBytes = utf8.encode(NEO_PQ_SEED_LABEL);
     const preimage = concat(
       Uint8Array.of(labelBytes.length),
@@ -713,16 +722,13 @@ export function createPqKeystoreCrypto({
     }
   };
 
-  /**
-   * Deterministic 32-byte xi -> 48-byte FIPS 205 (SK.seed || SK.prf || PK.seed) expansion for SLH-DSA-SHA2-128s-pure:
-   * SHAKE256(U8(17) || "neo-pq-slh128s/v1" || xi(32 B), 48 B).
-   */
-  const expandSlhDsa128sSeed = (xi32) => {
+  // Distinct algorithm labels separate Falcon key generation from FIPS 205 seed material.
+  const expandSeed48 = (label, xi32) => {
     const xi = bytes(xi32, 32, 'xi');
-    const labelBytes = utf8.encode(NEO_PQ_SLH128S_LABEL);
+    const labelBytes = utf8.encode(label);
     const preimage = concat(Uint8Array.of(labelBytes.length), labelBytes, xi);
     try {
-      return bytes(Uint8Array.from(shake256(preimage, 48)), 48, 'slhDsaSeed48');
+      return bytes(Uint8Array.from(shake256(preimage, 48)), 48, label);
     } finally {
       preimage.fill(0);
     }
@@ -789,12 +795,12 @@ export function createPqKeystoreCrypto({
     if (!(plaintext instanceof Uint8Array)) fail('secretBytes must be Uint8Array');
     const activeRegistry = options?.schemes ?? schemeRegistry;
     if (mode === 'seed') {
-      if (schemeId === 6) fail('Falcon-padded-512 (scheme 06) forbids seed-mode backups');
+      requireSeedBackup(schemeId);
       if (plaintext.length !== 32) fail(`seed-mode secret must be 32 bytes (got ${plaintext.length})`);
       return;
     }
     if (mode === 'sk') {
-      const expected = activeRegistry[schemeId]?.secretKeyBytes ?? EXPANDED_SECRET_KEY_BYTES[schemeId];
+      const expected = EXPANDED_SECRET_KEY_BYTES[schemeId] ?? activeRegistry[schemeId]?.secretKeyBytes;
       const allowSlh48 = schemeId === 7 && plaintext.length === 48;
       if (expected !== undefined) {
         if (plaintext.length !== expected && !allowSlh48) {
@@ -1050,7 +1056,8 @@ export function createPqKeystoreCrypto({
     entropyToMnemonic,
     mnemonicToRootSeed,
     derivePqSeedXi,
-    expandSlhDsa128sSeed,
+    expandSlhDsa128sSeed: xi => expandSeed48(NEO_PQ_SLH128S_LABEL, xi),
+    expandFalcon1024Seed: xi => expandSeed48(NEO_PQ_FALCON1024_LABEL, xi),
     verifyKeystoreAddressBinding,
     validateNep6PqAccountEntry: verifyNep6PqAccountEntry,
     encryptPqKeystore,

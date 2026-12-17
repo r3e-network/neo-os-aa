@@ -28,7 +28,7 @@ test('session batch preserves single results and validates all hashes before one
   await assert.rejects(reader.inspectSessionKeys(accountId, [...hashes, 'ff'.repeat(32)]), { inputKey: 'sessionBatchTooLarge' });
   assert.equal(rpc.calls.length, 0);
   const contract = H('d2a4cff31913016155e38e474a2c06d08be276cf');
-  const row = (height, mode, generation) => A([I(height), contract, I('9007199254740993'), I(2), I(mode), I(1), I(generation)]);
+  const row = (height, mode, generation) => A([I(height), contract, I('9007199254740993'), I(2), I(mode), I(1), I(generation), B('')]);
   rpc.state.sessions.set(hashes[0], row(110, 1, 0));
   rpc.state.sessions.set(hashes[1], row(109, 2, 0));
   rpc.state.sessions.set(hashes[2], row(120, 1, 1));
@@ -178,7 +178,7 @@ test('matches network, closed native ABI and activation; inspects threshold rost
   assert.equal(verified.activation, 100);
   assert.equal(verified.height, 110);
   assert.equal(verified.storagePrice, '100000');
-  assert.equal(verified.schemeStatuses.length, 7);
+  assert.equal(verified.schemeStatuses.length, 9);
 
   const view = await reader.lookup(`0x${accountId}`);
   assert.equal(view.account.status, 'Threshold 2-of-2');
@@ -238,6 +238,7 @@ test('rejects untrusted input and rejects stale/tampered manifests, wrong genesi
     [(s) => { s.contract.manifest.extra.smartAccount.abiVersion = 0; }, /manifest/i],
     [(s) => { s.contract.manifest.abi.methods.find((m) => m.name === 'getAccount').safe = false; }, /manifest/i],
     [(s) => { s.contract.manifest.abi.events.pop(); }, /manifest/i],
+    [(s) => { s.protocol.value[6].value.pop(); }, /schemeStatuses/i],
     [(s) => { s.protocol.value[5] = I(101); }, /protocol info/i],
     [(s) => { s.protocol.value[0] = I(0); }, /protocol info/i],
   ]) {
@@ -406,7 +407,7 @@ test('use the ledger height of the data read even when the tip advances after di
   assert.equal(view.account.pendingChange.nextBlockInWindow, true);
   assert.equal(view.recovery.pendingRecovery.nextBlockInWindow, false);
   rpc.state.sessions.set(memberPqKeyHash, A([
-    I(40428), H('d2a4cff31913016155e38e474a2c06d08be276cf'), I('9007199254740993'), I(2), I(1), I(1), I(0),
+    I(40428), H('d2a4cff31913016155e38e474a2c06d08be276cf'), I('9007199254740993'), I(2), I(1), I(1), I(0), B(''),
   ]));
   const [row, empty] = await reader.inspectSessionKeys(accountId, [memberPqKeyHash, 'aa'.repeat(32)]);
   assert.equal(row.ledgerHeight, 40429);
@@ -517,16 +518,16 @@ test('new key fees follow SmartAccount activation and live registration eligibil
   await assert.rejects(reader.verify(), /not active/);
   rpc.state.height = 100;
   const initial = (await reader.verify()).schemeStatuses;
-  assert.deepEqual(initial.map(s => s.registerKeyFeeGas), ['0.071', '0.071', null, '1.99', null, null, null]);
-  assert.deepEqual(initial.map(s => s.registrationBytes), [71, 71, null, 1990, null, null, null]);
+  assert.deepEqual(initial.map(s => s.registerKeyFeeGas), ['0.071', '0.071', '66.614', '1.99', null, null, null, '0.121', '1.831']);
+  assert.deepEqual(initial.map(s => s.registrationBytes), [71, 71, 66614, 1990, null, null, null, 121, 1831]);
   rpc.state.height = 101;
   rpc.state.protocol.value[6].value[3] = A([I(4), I(2)]);
   rpc.state.protocol.value[6].value[5] = A([I(6), I(1)]);
   rpc.state.protocol.value[7] = I(200000);
   const updated = (await reader.verify()).schemeStatuses;
   assert.equal(updated[3].statusLabel, 'Retiring');
-  assert.deepEqual(updated.map(s => s.registerKeyFeeGas), ['0.142', '0.142', null, null, null, '1.87', null]);
-  assert.deepEqual(updated.map(s => s.registrationBytes), [71, 71, null, null, null, 935, null]);
+  assert.deepEqual(updated.map(s => s.registerKeyFeeGas), ['0.142', '0.142', '133.228', null, null, '1.87', null, '0.242', '3.662']);
+  assert.deepEqual(updated.map(s => s.registrationBytes), [71, 71, 66614, null, null, 935, null, 121, 1831]);
   assert.equal(initial[3].registerKeyFeeGas, '1.99');
   for (const price of [0, -1, '18446744073709551616']) {
     rpc.state.protocol.value[7] = I(price);
@@ -560,6 +561,7 @@ test('computes per-scheme registerKey fees and inspects active, expired, generat
     I(2),
     I(150000000),
     I(0),
+    B(''),
   ]));
   const active = await reader.inspectSessionKey(`0x${accountId}`, `0x${memberClassicKeyHash}`);
   assert.equal(active.exists, true);
@@ -592,6 +594,7 @@ test('computes per-scheme registerKey fees and inspects active, expired, generat
     I(1),
     I(150000000),
     I(1),
+    B(''),
   ]));
   await assert.rejects(
     reader.inspectSessionKey(accountId, memberClassicKeyHash),
@@ -630,7 +633,7 @@ test('supports generalized loopback hosts, negative native IDs, 1 MB RPC cap, >7
     globalThis.fetch = prevFetch;
   }
 
-  // Dynamic > 7 scheme (0x80 = 128) uses PUSHINT16 (018000) + getSchemeInfo hydration
+  // Dynamic > 9 scheme (0x80 = 128) uses PUSHINT16 (018000) + getSchemeInfo hydration
   const rpcExt = createNativeFixture();
   rpcExt.state.protocol.value[6].value.push(A([I(128), I(1)]));
   const pk128 = '88'.repeat(64);
@@ -668,11 +671,11 @@ test('supports generalized loopback hosts, negative native IDs, 1 MB RPC cap, >7
   assert.equal(row128.registerKeyFeeGas, '0.102');
   assert.equal(row128.registrationBytes, 102);
   const extLookup = await rExt.lookup(accountId);
-  // Fail-closed: unknown dynamically discovered scheme > 7 is NOT trusted as PQ without an explicit validated descriptor.
+  // Fail-closed: unknown dynamically discovered scheme > 9 is NOT trusted as PQ without an explicit validated descriptor.
   assert.equal(extLookup.account.custody.family, 'Unknown');
   assert.equal(extLookup.pqStatus.pqProtected, false);
 
-  // Explicit descriptor unlocks verified PQ classification for > 7 schemes, and cleared guardians still expose guardianGen.
+  // Explicit descriptor unlocks verified PQ classification for > 9 schemes, and cleared guardians still expose guardianGen.
   rpcExt.state.recovery = A([I(0), I(5), A([]), N]);
   const rExtTrusted = createNativeAccountInspector({
     ...trust,
@@ -697,6 +700,7 @@ test('supports generalized loopback hosts, negative native IDs, 1 MB RPC cap, >7
     I(1),
     I(150000000),
     I(0),
+    B(''),
   ]));
   const rSess = createNativeAccountInspector(trust, rpcSess.send);
   const sessView = await rSess.inspectSessionKey(accountId, kh07);

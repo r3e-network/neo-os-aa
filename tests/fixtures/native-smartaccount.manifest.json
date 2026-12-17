@@ -106,6 +106,18 @@
         "safe": true
       },
       {
+        "name": "getFeePlan",
+        "parameters": [
+          {
+            "name": "sponsorId",
+            "type": "Hash160"
+          }
+        ],
+        "returntype": "Array",
+        "offset": 49,
+        "safe": true
+      },
+      {
         "name": "getKey",
         "parameters": [
           {
@@ -114,14 +126,14 @@
           }
         ],
         "returntype": "Array",
-        "offset": 49,
+        "offset": 56,
         "safe": true
       },
       {
         "name": "getProtocolInfo",
         "parameters": [],
         "returntype": "Array",
-        "offset": 56,
+        "offset": 63,
         "safe": true
       },
       {
@@ -133,7 +145,7 @@
           }
         ],
         "returntype": "Array",
-        "offset": 63,
+        "offset": 70,
         "safe": true
       },
       {
@@ -145,7 +157,7 @@
           }
         ],
         "returntype": "Array",
-        "offset": 70,
+        "offset": 77,
         "safe": true
       },
       {
@@ -161,7 +173,7 @@
           }
         ],
         "returntype": "Array",
-        "offset": 77,
+        "offset": 84,
         "safe": true
       },
       {
@@ -173,7 +185,7 @@
           }
         ],
         "returntype": "ByteArray",
-        "offset": 84,
+        "offset": 91,
         "safe": true
       },
       {
@@ -204,6 +216,10 @@
             "type": "Integer"
           },
           {
+            "name": "callConstraint",
+            "type": "ByteArray"
+          },
+          {
             "name": "expiryBlock",
             "type": "Integer"
           },
@@ -213,8 +229,28 @@
           }
         ],
         "returntype": "Void",
-        "offset": 91,
+        "offset": 98,
         "safe": false
+      },
+      {
+        "name": "hasUsedFeePlan",
+        "parameters": [
+          {
+            "name": "sponsorId",
+            "type": "Hash160"
+          },
+          {
+            "name": "planId",
+            "type": "ByteArray"
+          },
+          {
+            "name": "accountId",
+            "type": "Hash160"
+          }
+        ],
+        "returntype": "Boolean",
+        "offset": 105,
+        "safe": true
       },
       {
         "name": "initiateRecovery",
@@ -241,7 +277,7 @@
           }
         ],
         "returntype": "ByteArray",
-        "offset": 98,
+        "offset": 112,
         "safe": false
       },
       {
@@ -269,7 +305,7 @@
           }
         ],
         "returntype": "ByteArray",
-        "offset": 105,
+        "offset": 119,
         "safe": false
       },
       {
@@ -285,7 +321,7 @@
           }
         ],
         "returntype": "ByteArray",
-        "offset": 112,
+        "offset": 126,
         "safe": false
       },
       {
@@ -305,7 +341,23 @@
           }
         ],
         "returntype": "Void",
-        "offset": 119,
+        "offset": 133,
+        "safe": false
+      },
+      {
+        "name": "revokeFeePlan",
+        "parameters": [
+          {
+            "name": "sponsorId",
+            "type": "Hash160"
+          },
+          {
+            "name": "expectedId",
+            "type": "ByteArray"
+          }
+        ],
+        "returntype": "Void",
+        "offset": 140,
         "safe": false
       },
       {
@@ -329,7 +381,7 @@
           }
         ],
         "returntype": "Void",
-        "offset": 126,
+        "offset": 147,
         "safe": false
       },
       {
@@ -361,7 +413,27 @@
           }
         ],
         "returntype": "Void",
-        "offset": 133,
+        "offset": 154,
+        "safe": false
+      },
+      {
+        "name": "setFeePlan",
+        "parameters": [
+          {
+            "name": "sponsorId",
+            "type": "Hash160"
+          },
+          {
+            "name": "expectedId",
+            "type": "ByteArray"
+          },
+          {
+            "name": "terms",
+            "type": "ByteArray"
+          }
+        ],
+        "returntype": "ByteArray",
+        "offset": 161,
         "safe": false
       },
       {
@@ -389,7 +461,7 @@
           }
         ],
         "returntype": "Void",
-        "offset": 140,
+        "offset": 168,
         "safe": false
       },
       {
@@ -405,7 +477,7 @@
           }
         ],
         "returntype": "Boolean",
-        "offset": 147,
+        "offset": 175,
         "safe": true
       },
       {
@@ -429,7 +501,7 @@
           }
         ],
         "returntype": "Boolean",
-        "offset": 154,
+        "offset": 182,
         "safe": true
       }
     ],
@@ -703,7 +775,7 @@
   "extra": {
     "smartAccount": {
       "abiVersion": 1,
-      "profileParameterDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6"
+      "profileParameterDigest": "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e"
     }
   }
 }

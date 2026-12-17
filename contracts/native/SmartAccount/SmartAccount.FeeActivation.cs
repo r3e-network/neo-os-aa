@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 using Neo.Persistence;
 using System;
 
@@ -8,8 +7,8 @@ public sealed partial class SmartAccount
 {
     internal static bool FeeServiceReady(ProtocolSettings settings, DataCache snapshot, uint height)
     {
-        if (!settings.Hardforks.TryGetValue(Hardfork.HF_Paymaster, out uint activation) ||
-            height < activation || !settings.IsSmartAccountEnabled(height) ||
+        if (!settings.TryGetSmartAccountActivationHeight(out uint activation) ||
+            height < activation ||
             height == 0 || Ledger.CurrentIndex(snapshot) < activation)
             return false;
         var contract = ContractManagement.GetContract(snapshot, NativeContract.SmartAccount.Hash);
@@ -19,7 +18,7 @@ public sealed partial class SmartAccount
     internal override ContractTask OnPersistAsync(ApplicationEngine engine)
     {
         var block = engine.PersistingBlock!;
-        if (!engine.ProtocolSettings.IsHardforkEnabled(Hardfork.HF_Paymaster, block.Index))
+        if (!engine.ProtocolSettings.IsHardforkEnabled(Hardfork.HF_Iara, block.Index))
             return ContractTask.CompletedTask;
         foreach (var tx in block.Transactions)
         {
@@ -32,4 +31,3 @@ public sealed partial class SmartAccount
         return ContractTask.CompletedTask;
     }
 }
-#endif

@@ -1,7 +1,7 @@
 # Neo N3 SmartAccount 逐页讲稿
 
 - Deck: `Neo-SmartAccount-Protocol-Design-zh-CN.pptx`
-- Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
+- Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`)
 - Slides: 27 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
@@ -17,14 +17,14 @@
 **依据**
 
 - protocol/NEO_SmartAccount_Protocol.md
-- profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6
+- profileDigest 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e
 
 ## Slide 2: 哪种账户换钥后还能沿用收款码
 
 传统单签沿用原有规则。新账户从后量子单签到多人授权，始终使用同一份 60 B 验证脚本。
 
 - 传统账户 · 40 B 单签脚本内嵌 P-256 公钥。换钥后地址改变。
-- 单钥开户 · 在 60 B 代理脚本下登记 ML-DSA-65。首次付款即可开户。
+- 单钥开户 · 用 60 B 代理登记签名密钥。新账户推荐 Falcon-padded-1024。
 - 同址换钥 · 在原账户上更新权限，验证脚本和收款码保持不变。
 
 传统账户若要使用 SmartAccount，需要转入新地址。已开户的用户换钥无需转账。
@@ -397,18 +397,18 @@ proposeThreshold 提交新名册。按 15 秒基线，等待期与窗口各为 4
 
 给自动化操作员授权时，钱包要分别说明目标、有效期、单笔费用和业务限额。
 
-- 授权 · grantSessionKey 记录目标合约、期限和 maxFeePerTx
+- 授权 · grantSessionKey 记录目标合约、期限、maxFeePerTx 与可选的 BoundCall 调用约束
 - 证明 · 0x03 ‖ sessionKeyHash32 ‖ rawSig
 - 费用 · NetworkFee + SystemFee ≤ maxFeePerTx
 - 期限 · 验证高度和交易的 ValidUntilBlock 均不得晚于授权截止高度
 
-限制收款人或每日累计金额，需要业务合约或独立策略守卫执行。
+限制收款人或每日累计金额，需要业务合约或独立策略守卫执行；需要固定参数、金额上限或固定收款人时，改用 BoundCall 约束会话。
 
 ### 讲解
 
 假设用户同意每笔最多支付 0.1 GAS 手续费。网络费 0.03 GAS 加执行费 0.07 GAS 恰好符合上限。这个等式没有出现转账金额，因而无法表达“每天最多转出 10 GAS”。两项限制必须分开说明。
 
-会话通过公钥哈希引用 0x59 授权。账户可用 revokeSessionKey 撤销单把密钥，或一次撤销整代会话。会话签名只能处理授权范围内的交易，不能批准账户治理，也不能用于 verifyMessage。
+会话通过公钥哈希引用 0x59 授权。账户可用 revokeSessionKey 撤销单把密钥，或一次撤销整代会话。会话签名只能处理授权范围内的交易，不能批准账户治理，也不能用于 verifyMessage。约束会话的交易脚本必须恰为那一次调用，压栈均为最短编码。
 
 **依据**
 
@@ -522,42 +522,42 @@ Retiring 期间已有密钥可按规则参与验证，新开户和新的托管�
 
 ## Slide 24: 哪些结论有形式化证据
 
-Coq 8.18.0 复核的协议模型和编译指令证明处在不同层次，适用范围也不同。
+Coq 8.18.0 对协议模型和编译指令分别检查。表中证明数量按源码统计。
 
 - 证据 · 数量 · 覆盖范围
-- 协议模型 · 54 + 38 + 10 = 102 · 主模型、联合模型、会话模型
+- 协议模型 · 54 + 39 + 10 = 103 · 主模型、联合模型、会话模型；另有 42 条约束调用研究证明
 - CIL 证明 · 11 · 选定方法的指令级性质
-- 变异检查 · 65 · 模型证明拒绝的预设偏差
-- 原生测试 · 1,605 · 本轮 Release 回归测试通过数
+- 变异检查 · 65 · 检验模型的预设偏差
+- 原生测试 · 1,724 · 当前 Release 测试通过数
 
-完整的编译器、运行时、NeoVM 和最坏资源成本仍需独立验证。
+完整的编译器、运行时、NeoVM 和最坏资源成本仍需独立验证。约束调用模型由 5 项原生随机测试和 283 例差分语料配套核对。
 
 ### 讲解
 
 协议模型给出明确假设下的状态转移结论。要把结论应用到运行节点，还需说明编译后的方法符合模型、运行时按预期解释指令，并且节点实际使用的是这份制品。现有指令对照覆盖门限位图、推送长度和策略时钟的三个方法。
 
-新证明覆盖 60 字节脚本恒定、激活条件、算法停用与退回单钥的执行窗口。2026 年 12 月 13 日的验证记录包括 1,605 项原生、345 项前端和 70 项 SDK 单元测试。本轮测试构建的三个方法通过 CIL 对照。同机四节点在高度 4 确认开户，高度 5 确认提案。时锁到期切换由原生快照验证。
+此前模型覆盖 60 字节脚本恒定、激活条件、算法停用与退回单钥的执行窗口。2026 年 12 月 17 日的验证记录包括 1,724 项原生、345 项前端和 74 项 SDK 单元测试。当时测试构建的三个方法通过 CIL 对照。同机四节点在高度 4 确认开户，高度 5 确认提案。时锁到期切换由原生快照验证。
 
 **依据**
 
 - docs/engineering/VERIFICATION-AND-GATES.md
-- protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeSessionKey, rotateCustody, setGuardians, verify, verifyMessage
+- protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getFeePlan, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, hasUsedFeePlan, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeFeePlan, revokeSessionKey, rotateCustody, setFeePlan, setGuardians, verify, verifyMessage
 - protocol/smartaccount-native.abi.json · events · KeyRegistered, AccountCreated, CustodyRotated, ThresholdProposed, ThresholdApplied, ThresholdCancelled, SessionKeyGranted, SessionKeyRevoked, AllSessionsRevoked, GuardiansUpdated, RecoveryInitiated, RecoveryFinalized, RecoveryCancelled
 
 ## Slide 25: 钱包何时可以向用户开放开户
 
 节点能够返回协议参数，只说明钱包可以开始核对网络配置。
 
-- 网络开关 · 先确认 SmartAccountEnabled 和网络标识
-- 激活高度 · H_SA = SmartAccountActivationHeight ?? HF_PostQuantum
-- 父状态 · 验证开户交易前，父区块状态中须已有账户合约
+- 网络标识 · 核对网络魔数、创世区块哈希与协议摘要
+- 激活高度 · HF_Iara 在 H 一并启用算法表、账户和代付
+- 父状态 · 最早在 H + 1 开户或建立计划，在 H + 2 使用该计划
 - 交易确认 · 核对开户事件、当前权限和实际业务结果
 
-若服务在 H_SA 首次部署，首笔开户通常从下一块开始。
+创世部署时，首笔开户和首份计划最早在第 1 块，最早在第 2 块代付。
 
 ### 讲解
 
-H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核对 getProtocolInfo 与 getSchemeInfo。服务关闭时，达到高度也无法开户。实验链在第 3 块部署，第 3 块已允许扩展见证，但父状态中还没有服务，第 4 块才通过同一笔交易的验证。创世已部署的网络单独判断。
+H 当块部署服务后，验证下一块交易时才可从父状态读到它。未设置 HF_Iara 的网络不能开户。钱包应核对 getProtocolInfo 和 getSchemeInfo，再检查计划期限、剩余预算和赞助人余额。
 
 面向长期收款的用户，钱包应在第一次生成地址时讲清代理地址的含义和登记成本。后续升级签名算法、增加门限或恢复控制权都沿用这份身份。每次操作完成后，钱包重新核对链上结果，再展示可用的下一步。
 
@@ -574,11 +574,11 @@ H_SA 不得早于 HF_PostQuantum。部署前查询可能不可用，部署后核
 - 3　用户签名 · 确认本次交易
 - 4　验证人试执行 · 核对实际调用
 
-0x05 只付手续费。应用不得转调合约或加载脚本。ML-DSA-65 开户也可获代付。
+0x05 只付费。禁止转调或加载脚本。可为 03、04、08、09 开户代付。
 
 ### 讲解
 
-Paymaster 在 v1 中未激活。赞助方可公开资助一项操作，或指定最多 64 个地址。用户用传统地址或已登记的 SmartAccount 签名。计划绑定合约部署编号、更新计数和固定参数。perUser 按签名地址计次，合约升级后须重新批准。
+Iara 的 27 个方法包含 4 个 Paymaster 接口。赞助方可公开资助一项操作或指定最多 64 个地址。用户用传统地址或现有 SmartAccount 签名。计划绑定合约编号、版本和参数。perUser 按签名地址计次。
 
 Signers[0] 的作用域为 None。65 B 见证的调用脚本为 0C 01 05。用户签名绑定 planId。示例以 0x0B 直接调用 claim。开户脚本前 105 B 包含 bootstrapAccount 和 planId。强制迁入还须转出方授权。
 
@@ -600,9 +600,9 @@ Signers[0] 的作用域为 None。65 B 见证的调用脚本为 0C 01 05。用�
 
 ### 讲解
 
-验证人在隔离快照上按顺序执行候选块。应用可调用本合约内部函数。跨合约转调和动态加载脚本会使整块试算失败。交易须以 HALT 结束。开户还要核对 AccountCreated。迁入须返回 true、通过 ASSERT 并产生匹配的 Transfer 事件。
+验证人在隔离快照上按顺序执行候选块。应用可调用本合约内部函数。跨合约转调和动态加载脚本会使整块试算失败。交易须以 HALT 结束。开户还要核对 AccountCreated 中的算法号与公钥哈希。迁入须返回 true、通过 ASSERT 并产生匹配的 Transfer 事件。
 
-四节点实测另设 18 GAS 预算，每笔 6 GAS。A 成功两次后第三笔被拒，B 仍可使用最后一笔。只开户、可选迁入和强制迁入分别建计划。普通 v1 交易已入块仍须付费，改为自付须重新征得同意。
+早期四节点实验另设 18 GAS 预算，每笔 6 GAS。A 成功两次后第三笔被拒，B 仍可使用最后一笔。只开户、可选迁入和强制迁入分别建计划。普通交易已入块仍须付费，改为自付须重新征得同意。
 
 **依据**
 

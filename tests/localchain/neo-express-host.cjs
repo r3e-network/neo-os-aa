@@ -83,13 +83,22 @@ async function waitForFirstBlock(nodes, timeout = 60_000) {
   assert.equal(new Set(hashes).size, 1, 'validators disagree at height 1');
 }
 
-async function startExpress(count = 1, { activationHeight = 0, paymasterHeight } = {}) {
-  assert.ok(count === 1 || count === 4, 'expected one or four validators');
+function expressSettings(activationHeight, storagePrice) {
   assert.ok(Number.isInteger(activationHeight) && activationHeight >= 0 && activationHeight <= 0xffffffff,
     'expected a UInt32 activation height');
-  if (paymasterHeight !== undefined)
-    assert.ok(Number.isInteger(paymasterHeight) && paymasterHeight >= activationHeight && paymasterHeight <= 0xffffffff,
-      'Paymaster requires a UInt32 height at or after SmartAccount activation');
+  const settings = { 'protocol.Hardforks.HF_Iara': String(activationHeight),
+    'chain.SecondsPerBlock': '1', 'rpc.BindAddress': '127.0.0.1' };
+  if (storagePrice !== undefined) {
+    assert.ok(Number.isInteger(storagePrice) && storagePrice > 0 && storagePrice <= 10_000_000, 'invalid storage price');
+    settings['policy.StorageFeeFactor'] = String(storagePrice);
+  }
+  return settings;
+}
+
+async function startExpress(count = 1, { activationHeight = 0, storagePrice, ...other } = {}) {
+  assert.ok(count === 1 || count === 4, 'expected one or four validators');
+  assert.equal(Object.keys(other).length, 0, 'Only activationHeight configures Iara');
+  const settings = expressSettings(activationHeight, storagePrice);
   const parent = await realpath(tmpdir());
   const dir = await mkdtemp(join(parent, 'sa-express-'));
   async function dispose() {
@@ -100,7 +109,7 @@ async function startExpress(count = 1, { activationHeight = 0, paymasterHeight }
     await rm(resolved, { recursive: true, maxRetries: 5, retryDelay: 250 });
   }
   try {
-    const host = await launch(dir, count, activationHeight, paymasterHeight);
+    const host = await launch(dir, count, settings);
     return { ...host, scratch: dir, async close() {
       try { await host.close(); } finally { await dispose(); }
     } };
@@ -110,24 +119,24 @@ async function startExpress(count = 1, { activationHeight = 0, paymasterHeight }
   }
 }
 
-async function launch(dir, count, activationHeight, paymasterHeight) {
+async function launch(dir, count, settings) {
   const runtime = join(dir, 'runtime');
   const input = join(dir, 'test.neo-express');
   const host = join(runtime, 'neoxp.dll');
   const options = { cwd: dir, windowsHide: true, timeout: 90000, maxBuffer: 4 * 1024 * 1024 };
   const command = (...args) => run('dotnet', [host, ...args], options);
   const build = ['-NoProfile', '-File', join(__dirname, 'build-neo-express.ps1'), '-Work', dir];
-  if (paymasterHeight !== undefined) build.push('-Paymaster');
   await run('pwsh', build, { ...options, timeout: 240_000 });
   const identity = {
     express: (await command('--version')).stdout.trim(),
     neoAssemblySha256: await hashFile(join(runtime, 'Neo.dll')),
     hostAssemblySha256: await hashFile(host),
+    dbftAssemblySha256: await hashFile(join(runtime, 'DBFTPlugin.dll')),
+    sqiSignSha256: await hashFile(join(runtime, 'neo_sqisign_i.dll')),
+    uovSha256: await hashFile(join(runtime, 'uov_is_pkc.dll')),
     consensusNodes: count,
   };
   const reserved = await ports(count * 2);
-  if (paymasterHeight !== undefined)
-    identity.dbftAssemblySha256 = await hashFile(join(runtime, 'DBFTPlugin.dll'));
   const nodes = [];
   const running = n => n.child.exitCode === null && n.child.signalCode === null;
   const close = async () => {
@@ -155,10 +164,7 @@ async function launch(dir, count, activationHeight, paymasterHeight) {
     config['consensus-nodes'].forEach((entry, i) => {
       Object.assign(entry, { 'rpc-port': reserved[i * 2], 'tcp-port': reserved[i * 2 + 1] });
     });
-    config.settings = { 'protocol.Hardforks.HF_PostQuantum': String(activationHeight),
-      'chain.SecondsPerBlock': '1', 'rpc.BindAddress': '127.0.0.1' };
-    if (paymasterHeight !== undefined)
-      config.settings['protocol.Hardforks.HF_Paymaster'] = String(paymasterHeight);
+    config.settings = settings;
     await writeFile(input, JSON.stringify(config));
     for (let node = 0; node < count; node++) {
       const rpc = transport(reserved[node * 2]);
@@ -211,4 +217,4 @@ async function launch(dir, count, activationHeight, paymasterHeight) {
     throw error;
   }
 }
-module.exports = { startExpress, waitForFirstBlock };
+module.exports = { startExpress, waitForFirstBlock, expressSettings };

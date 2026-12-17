@@ -124,7 +124,7 @@ test('built identity dependency boundaries and browser crypto shims remain pinne
   assert.match(config, /vm:\s*fileURLToPath\(new URL\(["']\.\/src\/shims\/vm\.js["'], import\.meta\.url\)\)/);
   assert.doesNotMatch(config, /include:\s*\[[^\]]*["']vm["']/);
   assert.match(read('src/shims/vm.js'), /runInThisContext/);
-  assert.equal(pkg().devDependencies.vite, '^6.4.4');
+  assert.equal(pkg().devDependencies.vite, '^6.4.6');
   assert.match(JSON.parse(read('package-lock.json')).packages['node_modules/vite'].version, /^6\.4\.(?:[4-9]|\d\d+)$|^[7-9]\./);
 });
 

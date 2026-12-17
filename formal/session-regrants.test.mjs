@@ -67,7 +67,7 @@ test('reject invalid grants and policies instead of costing a forbidden replacem
   for (const maxTTL of [0, 365 * day + 1, 1.5]) {
     assert.throws(() => compareRegrants(4, { ...policy, maxTTL }, [first]), RangeError);
   }
-  assert.throws(() => compareRegrants(3, policy, [first]), RangeError);
+  assert.throws(() => compareRegrants(6, policy, [first]), RangeError);
   assert.throws(() => compareRegrants(4, { ...policy, storagePrice: 0 }, [first]), /storagePrice/);
 });
 

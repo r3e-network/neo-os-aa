@@ -44,33 +44,29 @@ class NativeSmartAccountAbiTests(unittest.TestCase):
         name = "CryptoLib.PostQuantum.cs"
         guard = "#if SMARTACCOUNT_TEST_HOOKS"
         source = f"before\n{guard}\ntest-only\n#endif\nafter"
-        for enabled in (False, True):
-            self.assertEqual(abi.project_source(source, name, enabled), "before\nafter")
-            for file, text in (
-                ("SmartAccount.cs", source),
-                (name, source.replace("test-only", "#else")),
-                (name, source.replace("test-only", "#if SMARTACCOUNT_PAYMASTER\n#endif")),
-                (name, source.replace("#endif", "")),
-            ):
-                with self.assertRaisesRegex(ValueError, "conditional"):
-                    abi.project_source(text, file, enabled)
+        self.assertEqual(abi.project_source(source, name), "before\nafter")
+        for file, text in (
+            ("SmartAccount.cs", source),
+            (name, source.replace("test-only", "#else")),
+            (name, source.replace("test-only", "#if SMARTACCOUNT_PAYMASTER\n#endif")),
+            (name, source.replace("#endif", "")),
+        ):
+            with self.assertRaisesRegex(ValueError, "conditional"):
+                abi.project_source(text, file)
 
-    def test_paymaster_exports_belong_only_to_the_opt_in_build(self):
-        base, events, *_ = abi.source_abi(self.native, 32768)
-        enabled, fee_events, *_ = abi.source_abi(self.native, 32768, paymaster=True)
-        self.assertEqual(len(base), 23)
-        self.assertEqual(len(enabled), 27)
-        self.assertEqual(events, fee_events)
-        self.assertEqual({m["name"] for m in enabled if m not in base},
+    def test_iara_exports_a_single_fee_and_account_abi(self):
+        methods, events, *_ = abi.source_abi(self.native, 32768)
+        self.assertEqual(len(methods), 27)
+        self.assertEqual(len(events), 13)
+        self.assertEqual({m["activeIn"] for m in methods + events}, {"HF_Iara"})
+        self.assertEqual({m["name"] for m in methods if "FeePlan" in m["name"]},
                          {"setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan"})
 
-    def test_paymaster_declarations_are_checked_in_both_projections(self):
+    def test_fee_declarations_are_unconditional(self):
         source = self.native / "SmartAccount.FeePlans.cs"
         original = source.read_text(encoding="utf-8")
         for old, new, error in (
-            ("#if SMARTACCOUNT_PAYMASTER", "#if UNRELATED", "conditional"),
-            ("#endif", "", "conditional"),
-            ("Hardfork.HF_Paymaster", "Hardfork.HF_PostQuantum", "getFeePlan.*activeIn"),
+            ("Hardfork.HF_Iara", "Hardfork.HF_Huyao", "getFeePlan.*activeIn"),
             ("CallFlags.ReadStates", "CallFlags.ReadOnly", "getFeePlan.*callFlags"),
             ("byte[] planId, UInt160 accountId)", "UInt160 planId, UInt160 accountId)", "hasUsedFeePlan.*parameters"),
             ("static Array GetFeePlan", "static bool GetFeePlan", "getFeePlan.*returntype"),
@@ -81,8 +77,8 @@ class NativeSmartAccountAbiTests(unittest.TestCase):
                 source.write_text(original.replace(old, new), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, error):
                     self.check()
-        source.write_text(original.replace("#if SMARTACCOUNT_PAYMASTER", "").replace("#endif", ""), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "source method.*extra.*getFeePlan"):
+        source.write_text("#if SMARTACCOUNT_PAYMASTER\n" + original + "\n#endif", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "conditional"):
             self.check()
 
     def test_signature_drift_rejected_even_when_fixture_follows_source(self):
@@ -117,7 +113,7 @@ class NativeSmartAccountAbiTests(unittest.TestCase):
             "SmartAccount.cs",
             declaration,
             "private Array Other(ApplicationEngine engine) => throw new NotSupportedException();\n"
-            "        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]\n"
+            "        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]\n"
             f"        {declaration}",
         )
         with self.assertRaisesRegex(ValueError, "other"):
@@ -165,8 +161,8 @@ class NativeSmartAccountAbiTests(unittest.TestCase):
     def test_cryptolib_verify_by_key_hash_signature_and_fee_pinned(self):
         self.replace(
             "CryptoLib.PostQuantum.cs",
-            "[ContractMethod(Hardfork.HF_PostQuantum, CpuFee = 1 << 15, RequiredCallFlags = CallFlags.ReadOnly)]",
-            "[ContractMethod(Hardfork.HF_PostQuantum, CpuFee = 1 << 14, RequiredCallFlags = CallFlags.ReadOnly)]",
+            "[ContractMethod(Hardfork.HF_Iara, CpuFee = 1 << 15, RequiredCallFlags = CallFlags.ReadOnly)]",
+            "[ContractMethod(Hardfork.HF_Iara, CpuFee = 1 << 14, RequiredCallFlags = CallFlags.ReadOnly)]",
         )
         with self.assertRaisesRegex(ValueError, "VerifyByKeyHash"):
             self.check()

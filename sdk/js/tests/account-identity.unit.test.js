@@ -432,8 +432,9 @@ test('rebind infers current algorithm from live authority or tagged key, never f
   assert.equal(record.derivation.layer, 'BIP32/SLIP-10');
   assert.equal(record.memberDerivations[0].layer, 'BIP32/SLIP-10');
   assert.throws(() => sdk.createPostRotationBackupRecord({ ...backup, schemeId: 4 }), /layer/);
+  assert.throws(() => sdk.createPostRotationBackupRecord({ ...backup, schemeId: 8 }), /SQIsign/);
   await assert.rejects(rebind({ deriveCandidate: () => null, schemesToScan: [] }), /scheme list/);
-  await assert.rejects(rebind({ deriveCandidate: () => assert.fail('no seed for Falcon'), schemesToScan: [6] }), /no key/);
+  await assert.rejects(rebind({ deriveCandidate: () => assert.fail('no seed recovery'), schemesToScan: [6, 8] }), /no key/);
   account.members = [hash, sdk.keyHash(2, daily)];
   chain.getAccountWithPqStatus = async () => ({
     account, keySchemeMap: new Map(account.members.map((kh, i) => [sdk.toHex(kh), i + 1])),

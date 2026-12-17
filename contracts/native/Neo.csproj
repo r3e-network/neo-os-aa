@@ -30,7 +30,7 @@
   <!-- The overlay compiles the pinned native core in full and replaces the
        SmartAccount Witness-First consensus surface:
          1. SmartAccount/NativeContract.cs      - registers SmartAccount and
-            gates HF_PostQuantum / SmartAccount activation;
+            gates the complete HF_Iara account surface;
          2. SmartAccount/SmartAccount*.cs & CryptoLib.PostQuantum.cs - canonical
             Witness-First account implementations;
          3. Runtime/ApplicationEngine.Runtime.cs - permissionless account dispatch.
@@ -41,7 +41,6 @@
     <Compile Include="$(NeoCoreRoot)/**/*.cs"
              Exclude="$(NeoCoreRoot)/obj/**;$(NeoCoreRoot)/bin/**;$(NeoCoreRoot)/ProtocolSettings.cs;$(NeoCoreRoot)/Ledger/MemoryPool.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Block.cs;$(NeoCoreRoot)/Network/P2P/Payloads/ExtensiblePayload.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Header.cs;$(NeoCoreRoot)/Network/P2P/Payloads/Transaction.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Contract.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Runtime.cs;$(NeoCoreRoot)/SmartContract/ApplicationEngine.Crypto.cs;$(NeoCoreRoot)/SmartContract/Contract.cs;$(NeoCoreRoot)/SmartContract/Helper.cs;$(NeoCoreRoot)/SmartContract/Helper.Bootstrap.cs;$(NeoCoreRoot)/SmartContract/Native/NativeContract.cs;$(NeoCoreRoot)/SmartContract/Native/ContractManagement.Rekey.cs;$(NeoCoreRoot)/SmartContract/Native/CryptoLib.PostQuantum.cs;$(NeoCoreRoot)/SmartContract/Native/SmartAccount*.cs;$(NeoCoreRoot)/Wallets/KeyPair.cs;$(NeoCoreRoot)/Wallets/Helper.cs;$(NeoCoreRoot)/Wallets/Wallet.cs" />
     <Compile Include="Runtime/*.cs" />
-    <Compile Remove="$(NeoCoreRoot)/Hardfork.cs" Condition="'$(EnablePaymaster)' == 'true'" />
     <Compile Include="SmartAccount/*.cs" />
   </ItemGroup>
 
@@ -54,6 +53,7 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
       <LogicalName>Neo.Properties.Resources.resources</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="SmartAccount/Falcon1024.kat" LogicalName="Neo.Falcon1024.kat" />
     <EmbeddedResource Include="SmartAccount/SlhDsaSha2128s.kat" LogicalName="Neo.SlhDsaSha2128s.kat" />
     <None Include="$(NeoCoreRoot)/Resources/**/*" />
   </ItemGroup>
@@ -94,4 +94,5 @@
        faults at run time instead of verifying. The target fails the build when it cannot
        produce the library, so a green overlay build always carries it. -->
   <Import Project="$(NeoCoreRoot)/Targets/UovIsPkc.targets" />
+  <Import Project="SqiSign.targets" />
 </Project>

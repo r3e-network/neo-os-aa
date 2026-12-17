@@ -31,4 +31,6 @@ node --test tests/localchain/native-rpc-transport.test.mjs
 
 ## 证据边界
 
-`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。 调用 `getProtocolInfo()` 前核对 `getversion`、`getblockhash(0)` 与 `getcontractstate`。v1 返回 9 项，索引 6 为 `schemeStatuses`（7 至 255 对），索引 7 为 `storagePrice`，索引 8 为 `baseCpuUnits`。每次报价重新读取价格。若发现失败或网关返回 `activationHeight = -1`，暂停账户操作。
+注册表、SmartAccount 和 Paymaster 统一配置 `HF_Iara` 高度 H。省略时沿用历史规则，显式 0 表示创世部署。内存池按下一候选块高度准入，重放按原块高度判断。账户见证要求已提交的父状态包含服务。若在 H 首次部署，通常从 H + 1 才能开户。
+
+若在 H + 1 确认计划，且条款允许，最早 H + 2 才能使用。调用 `getProtocolInfo()` 前核验 `getversion`、`getblockhash(0)` 与 `getcontractstate`。v1 返回 9 项，索引 6 至 8 依次为 `schemeStatuses`、`storagePrice` 和 `baseCpuUnits`。每次报价都要刷新价格。若发现过程失败或网关返回 `activationHeight = -1`，应停止账户操作。

@@ -52,11 +52,13 @@ function defaultSchemeStatuses() {
   return A([
     A([I(1), I(1)]),
     A([I(2), I(1)]),
-    A([I(3), I(0)]),
+    A([I(3), I(1)]),
     A([I(4), I(1)]),
     A([I(5), I(0)]),
     A([I(6), I(0)]),
     A([I(7), I(0)]),
+    A([I(8), I(1)]),
+    A([I(9), I(1)]),
   ]);
 }
 

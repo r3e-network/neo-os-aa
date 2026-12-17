@@ -1,0 +1,55 @@
+{
+  "schema": "sa-cil-arithmetic/v1",
+  "implementationVerified": false,
+  "releaseGatePassed": false,
+  "cilChecksPassed": true,
+  "imageSha256": "bc6e009db2f74ed456eeb355ed07cf9a4ae93f2605810cf837139ed034a4fbb7",
+  "methods": {
+    "MatchesQuorum": {
+      "il": "02041F1F5F632D0A0228BF05000A03FE012A162A",
+      "signature": "000302070808",
+      "locals": "",
+      "maxStack": 8,
+      "call": "System.Numerics.BitOperations.PopCount/00010809"
+    },
+    "DataPushSize": {
+      "il": "020220FF000000310E0220FFFF000031031B2B04192B0118582A",
+      "signature": "00010808",
+      "locals": "",
+      "maxStack": 8,
+      "call": ""
+    },
+    "ComputeEffectiveTimelockBlocks": {
+      "il": "0316350720983A00002B01030A026E20983A00006A5A066E58176A59066E5C0B026E0728BD05000A882A",
+      "signature": "0002090909",
+      "locals": "0702090B",
+      "maxStack": 2,
+      "call": "System.Math.Max/00020B0B0B"
+    }
+  },
+  "profileDigest": "88f02d97b331c6e086b44a22c886d4975eea458cdb223036a2fd229b30435c35",
+  "kernelModules": [
+    "SmartAccountWitnessFirst",
+    "SmartAccountPostQuantum",
+    "SmartAccountCil",
+    "CompiledImage"
+  ],
+  "proofs": [
+    "cil_push_size",
+    "cil_clock_arithmetic",
+    "cil_timelock",
+    "selected_ones",
+    "bits_length",
+    "shr_next",
+    "pop_fits",
+    "cil_quorum_exact",
+    "cil_pq_selection",
+    "mask_inverse",
+    "cil_pq_iff"
+  ],
+  "modelSha256": {
+    "SmartAccountWitnessFirst": "efa2ee16bd8e6767378746ee03deb8455b2d8c8484b705b18d7982d1553aa2cf",
+    "SmartAccountPostQuantum": "a56e844ac06ab6f7bcea0fa93a446d42d3b2cf513855fa5ce7fbbb8c4a8301df",
+    "SmartAccountCil": "7e835c1c182eb7ff1e0359e9a21cd381caf368c464fa1f9784d944a236805003"
+  }
+}

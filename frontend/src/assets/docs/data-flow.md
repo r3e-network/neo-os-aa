@@ -7,7 +7,7 @@ SmartAccount Record Schema 1 maintains **eight logical storage prefixes** using 
 - `0x51 ‖ accountId20` -> Fixed **67 B** `AccountControlRecord` (`U8(1) ‖ U8(custodySchemeId) ‖ custodyKeyHash32 ‖ U8(mode) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch) ‖ BE64(guardianGen)`).
 - `0x57 ‖ accountId20` -> **`3 + 32*N` B** `ThresholdRosterRecord` (`U8(1) ‖ U8(thresholdM) ‖ U8(N) ‖ members[]`).
 - `0x58 ‖ accountId20` -> **`61 + 32*N` B** `PendingThresholdRecord` (`U8(1) ‖ rid ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ thresholdM ‖ N ‖ U16(0) ‖ members[]`).
-- `0x59 ‖ accountId20 ‖ sessionKeyHash32` -> Full **58 B** `SessionKeyRecord` (`U8(1) ‖ U8(scopeMode) ‖ BE32(validUntilBlock) ‖ allowedContract20 ‖ BE64(maxFeePerTx) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`), or **25 B** revoked tombstone (`U8(0) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`).
+- `0x59 ‖ accountId20 ‖ sessionKeyHash32` -> Full **58 B** `SessionKeyRecord` (`U8(1) ‖ U8(scopeMode) ‖ BE32(validUntilBlock) ‖ allowedContract20 ‖ BE64(maxFeePerTx) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`, followed for `scopeMode = 3` by a call constraint of at most 99 B), or **25 B** revoked tombstone (`U8(0) ‖ BE64(epoch) ‖ BE64(rosterGen) ‖ BE64(sessionEpoch)`).
 - `0x5A ‖ accountId20` -> **`3 + 32*N` B** guardian roster (`ThresholdRosterRecord` layout; `1 <= M <= N <= 10`).
 - `0x5B ‖ accountId20` -> Fixed **90 B** `PendingRecoveryRecord` (`U8(1) ‖ rid ‖ U8(targetSchemeId) ‖ targetKeyHash32 ‖ BE32(readyHeight) ‖ BE32(endHeight) ‖ BE64(epoch) ‖ BE64(guardianGen)`).
 - `0x60 ‖ keyHash32` -> `U8(schemeId) ‖ publicKey` (shared registry billed on true 37 B database key: `(37 + 1 + len(pk)) * StoragePrice`).

@@ -8,6 +8,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SingleEntry(unittest.TestCase):
+    def test_fee_witness_uses_the_same_account_script(self):
+        for name in ("nep-smartaccount", "nep-smartaccount-verification-script",
+                     "nep-smartaccount-paymaster", "nep-smartaccount-client-interop"):
+            with self.subTest(draft=name):
+                draft = (ROOT / f"protocol/neps/{name}.md").read_text("utf8")
+                self.assertIn("0C 01 05", draft)
+                self.assertIn("HF_Iara", draft)
+
     def test_publication_guidance_follows_the_registry_and_key_formats(self):
         for filename in ("CHANGELOG.md", "docs/engineering/NEP-REVIEW.zh-CN.md"):
             with self.subTest(filename=filename):

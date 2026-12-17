@@ -146,16 +146,14 @@ jobs:
           python3 scripts/check_requirement_ids.py
           python3 scripts/native_purity.py
           python3 scripts/native_source_budget.py
+      - name: Prepare the reviewed Iara core inputs
+        run: |
+          python3 -B contracts/native/core-compat/test_prepare.py --source "$GITHUB_WORKSPACE/native-core"
+          python3 -B contracts/native/core-compat/prepare.py --source "$GITHUB_WORKSPACE/native-core" --output "$RUNNER_TEMP/native-core-iara"
       - name: Verify native SmartAccount contracts and VM behavior
         env:
-          NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
+          NEOOS_NATIVE_CORE_SOURCE: ${{ runner.temp }}/native-core-iara
         run: ./scripts/verify_repo.sh --profile native --contracts-only
-      - name: Test the Paymaster overlay in an isolated Release directory
-        env:
-          NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core
-        run: |
-          dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release \
-            --artifacts-path "$RUNNER_TEMP/paymaster" -p:EnablePaymaster=true
       - name: Check compiled SmartAccount arithmetic against Coq
         id: compiled_arithmetic
         run: |

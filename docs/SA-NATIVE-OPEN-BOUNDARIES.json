@@ -5,7 +5,7 @@
   "protocolVersion": 1,
   "abiVersion": 1,
   "recordSchemaVersion": 1,
-  "profileDigest": "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6",
+  "profileDigest": "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e",
   "gateSource": "contracts/native/profile.json#openGates",
   "normativeSpec": "protocol/NEO_SmartAccount_Protocol.md",
   "normativeParameters": "protocol/profile.json",
@@ -21,14 +21,14 @@
       "status": "OPEN",
       "owner": "external",
       "scope": "Neo N3 core maintainer acceptance of SmartAccount Witness-First is external to this repository.",
-      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6) by Neo N3 maintainers."
+      "evidence": "Recorded acceptance of SmartAccount Witness-First specification (protocol/NEO_SmartAccount_Protocol.md, abiVersion 1, recordSchemaVersion 1, profileDigest 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e) by Neo N3 maintainers."
     },
     {
       "id": "PUBLIC-HARDFORK-ACTIVATION",
       "status": "OPEN",
       "owner": "external",
-      "scope": "No public Neo N3 network runs HF_PostQuantum / SmartAccount yet.",
-      "evidence": "Coordinated Neo N3 network hardfork (Layer 0 HF_PostQuantum, and SmartAccountEnabled / SmartAccountActivationHeight >= HF_PostQuantum) with activated block heights pinned in protocol settings."
+      "scope": "No public Neo N3 network runs HF_Iara / SmartAccount yet.",
+      "evidence": "Coordinated Neo N3 network hardfork (HF_Iara for signatures, SmartAccount and Paymaster) with activated block heights pinned in protocol settings."
     },
     {
       "id": "CURRENT-PROFILE-ARTIFACT-READBACK",
@@ -49,7 +49,7 @@
       "status": "OPEN",
       "owner": "repo",
       "scope": "Bounded CPU/fee checks exist in tests and Helper.cs, but formal end-to-end mempool P2P anti-DoS stress proofs remain open.",
-      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering SmartAccount.verify 0x00/0x01/0x02/0x03/0x04 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
+      "evidence": "Complete worst-case resource and anti-DoS mempool rate-limit verification covering SmartAccount.verify 0x00/0x01/0x02/0x03/0x04/0x05 proofs, 10-of-10 ML-DSA-65, and 8-of-10 SLH-DSA-SHA2-128s under MaxVerificationGas."
     },
     {
       "id": "MULTI-VALIDATOR-TESTNET-DRILLS",
@@ -63,14 +63,14 @@
       "status": "OPEN",
       "owner": "external",
       "scope": "Signing adapters are tested with @noble/curves and @noble/post-quantum in software; hardware signer integration is external.",
-      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for ML-DSA-65 (04) and SLH-DSA-SHA2-128s (07) over DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
+      "evidence": "Independent hardware-signer firmware and offline capability declaration integration testing for UOV-Is-pkc (03), ML-DSA-65 (04), SQIsign-I (08) and Falcon-padded-1024 (09) over DsaTx/DsaAdmin/DsaGuardian/DsaMsg."
     },
     {
       "id": "POST-QUANTUM-SCHEME-ACTIVATION-BACKLOG",
       "status": "OPEN",
       "owner": "external",
-      "scope": "Launch Active schemes are 01 (secp256r1), 02 (secp256k1), and 04 (ML-DSA-65). Schemes 03 (UOV), 05 (FN-DSA), 06 (Falcon-padded-512), and 07 (SLH-DSA-SHA2-128s) remain Reserved at H_SA.",
-      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 03 (UOV), 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
+      "scope": "Iara activates 01, 02, 03, 04, 08 and 09. IDs 05 through 07 remain reserved.",
+      "evidence": "Four-part cryptographic review (pinned source hash, cross-platform KATs, worst-case CPU bounds, independent audit) and coordinated hardfork before activating Reserved schemes 06 (Falcon-padded-512), or 07 (SLH-DSA-SHA2-128s)."
     }
   ],
   "supersededLegacyGates": [

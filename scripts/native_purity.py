@@ -52,16 +52,30 @@ RULES = (
 Exception = namedtuple("Exception", "file first last rules anchor reason")
 
 PROTOCOL = "SmartAccountProtocol.cs"
-#: Both surviving exceptions are script EMISSION by the platform ScriptBuilder. Nothing in the native source
-#: reads, enumerates or decodes an opcode: the operation travels as one data literal that is sliced by bytes
-#: and deserialized, and the account push is compared, so the "opcode interpretation" rule has no pinned home
-#: left beyond the PACK that CreateCallTail emits.
+SESSIONS = "SmartAccount.SessionCalls.cs"
+#: Every surviving exception is a fixed script shape: either the platform ScriptBuilder emitting the one
+#: call tail the native source compares bytewise, or the BoundCall recognizer measuring the width of the
+#: leading pushes of the single call it accepts. Nothing in the native source decodes, dispatches on or
+#: executes an instruction stream: the operation travels as one data literal that is sliced by bytes and
+#: deserialized, the account push is compared, and the recognizer only ever returns true or false.
 EXCEPTIONS = (
-    Exception(PROTOCOL, 152, 162, ("runtime script construction", "opcode interpretation"), (
+    Exception(PROTOCOL, 154, 164, ("runtime script construction", "opcode interpretation"), (
         "        private static byte[] BuildCallTail(int argCount, CallFlags flags, string method)",
         "        {",
     ), "the fixed call tail of the 60-byte proxy and 70-byte bootstrap scripts, emitted once at static init"
        " by the platform ScriptBuilder and only ever compared bytewise; no runtime script emission exists"),
+    Exception(SESSIONS, 143, 179, ("opcode interpretation",), (
+        "    internal static bool MatchesCallConstraint(Transaction tx, UInt160 proxy, UInt160 target, in CallConstraint constraint)",
+        "    {",
+    ), "the scopeMode = 3 recognizer accepts exactly one script shape per constraint kind; it names the two"
+       " push opcodes it matches (PUSH0 for the optional transfer data argument, PUSH15 for CallFlags.All)"
+       " and compares every other byte, so it is a pattern match and not an interpreter"),
+    Exception(SESSIONS, 182, 220, ("opcode interpretation", "runtime script construction"), (
+        "    private static bool TryTakeCappedAmount(ref ReadOnlyMemory<byte> script, ulong cap, out BigInteger amount)",
+        "    {",
+    ), "one canonical integer push: the operand width comes from the OpCode enum and the minimal encoding"
+       " from the platform ScriptBuilder, so the accepted script is exactly the one the VM would build;"
+       " the emitted bytes are compared against the transaction script and never executed"),
 )
 
 #: The upstream Neo base class of every native contract.

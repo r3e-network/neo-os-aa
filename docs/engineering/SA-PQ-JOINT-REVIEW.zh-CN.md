@@ -66,7 +66,7 @@ ABI 仅声明返回 Array。两份验收说明可能同时写错，因此[校验
 
 [主规范第 67 至 79 行](../../protocol/NEO_SmartAccount_Protocol.md#L67)将 ABI 版本和静态参数并列，且“协调硬分叉方案表”的措辞可能让实现者在扩展算法时重算指纹。同文第 99 行及[签名 NEP 第 160 行](../../protocol/neps/nep-pq-native-witness.md#L160)要求继续承诺首发基线。[SDK](../../shared/nativeDiscovery.mjs#L95)会核对既定指纹。这里应明确哪些内容允许改变。
 
-本次复算 `protocol/profile.json` 规范序列化为 1,627 B，指纹为 `66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`。它包含 protocolVersion 和 recordSchemaVersion，不含 abiVersion、完整方法表、脚本模板、每次网络激活高度或整个规范正文。[原生清单第 113 行](../../contracts/native/SmartAccount/SmartAccount.cs#L113)用 ProtocolVersion 填充 abiVersion。当前同为 1，今天返回值正确，独立升级语义未表达。
+按本轮参数复算 `protocol/profile.json` 规范序列化为 1,917 B，指纹为 `7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`。它包含 protocolVersion 和 recordSchemaVersion，不含 abiVersion、完整方法表、脚本模板、每次网络激活高度或整个规范正文。[原生清单第 113 行](../../contracts/native/SmartAccount/SmartAccount.cs#L113)用 ProtocolVersion 填充 abiVersion。当前同为 1，今天返回值正确，独立升级语义未表达。
 
 | 变更 | 建议保留的身份 | 需要独立审查或发布的内容 |
 | --- | --- | --- |
@@ -80,18 +80,18 @@ ABI 仅声明返回 Array。两份验收说明可能同时写错，因此[校验
 
 ### 5. 不把算法能力、网络许可、设备能力和交易可行性合成一个选项
 
-[NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)规定 ML-DSA 数字签名，[NIST FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)规定 SLH-DSA 数字签名。它们与钱包文件的静态加密、节点激活和 dBFT 验证人签名是不同的事项。本项目首发 Active 为 01、02、04。03、06、07 为 Reserved，05 永久保留。标准已发布或代码中有提供方不能替代网络激活。
+[NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)规定 ML-DSA 数字签名，[NIST FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)规定 SLH-DSA 数字签名。它们与钱包文件的静态加密、节点激活和 dBFT 验证人签名是不同的事项。当前 Active 为 01、02、03、04、08、09；06、07 为 Reserved，05 永久保留。标准已发布或代码中有提供方不能替代网络激活。
 
 **交易预算实例**。按[主规范第 344 至 346 行](../../protocol/NEO_SmartAccount_Protocol.md#L344)和[SDK 计价函数](../../shared/nativeSmartAccount.mjs#L1554)，假设仅有一个代理见证，采用对应的 Huyao 计价公式，10/10 ML-DSA-65 的日常 InvocationScript 恒为 33,096 B。不同 F 下得到以下结果。
 
-| F | 验证费，datoshi | 是否在 150,000,000 预算内 |
+| F | 验证费，datoshi | 是否在 3,000,000,000（30 GAS）预算内 |
 | ---: | ---: | --- |
-| 300,000 | 80,609,802 | 是 |
-| 558,244 | 149,999,794 | 是 |
-| 558,245 | 150,000,062 | 否 |
-| 600,000 | 161,219,603 | 否 |
+| 300,000 | 316,539,402 | 是 |
+| 2,843,247 | 2,999,999,012 | 是 |
+| 2,843,248 | 3,000,000,067 | 否 |
+| 3,000,000 | 3,165,394,015 | 否 |
 
-这是本地整数公式的边界测试，未声称公网使用这些价格或允许任意调节 F。其他签名者还会占用共享预算。9/10 在最后一项价格下为 145,490,963 datoshi，仅作容量对照。钱包不得自动降低用户选定的门限。建议把[主规范第 87 至 94 行](../../protocol/NEO_SmartAccount_Protocol.md#L87)的“最高门限”改为指定费率和单见证下的日常示例，并分开显示首次开户、日常交易、管理操作的预算。发布网络费率提案前，可用受支持的代表性交易重算预算变化。
+这是本地整数公式的边界测试，未声称公网使用这些价格或允许任意调节 F。其他签名者还会占用共享预算。9/10 在最后一项价格下为 2,850,821,215 datoshi，仅作容量对照。钱包不得自动降低用户选定的门限。建议把[主规范第 87 至 94 行](../../protocol/NEO_SmartAccount_Protocol.md#L87)的“最高门限”改为指定费率和单见证下的日常示例，并分开显示首次开户、日常交易、管理操作的预算。发布网络费率提案前，可用受支持的代表性交易重算预算变化。
 
 **设备实例**。[硬件 NEP 第 54 行](../../protocol/neps/nep-pq-hardware-signer.md#L54)和[SDK 第 2164 至 2170 行](../../shared/nativeSmartAccount.mjs#L2164)要求声明算法的设备能容纳其单钥开户见证。两项容量都为 4,096 B 的设备，虽然能容纳 3,313 B 日常调用，仍会因开户需要 5,266 B 被拒绝。现行处理符合草稿。可在下一版设备协议区分只签成员、日常签名和支持开户的角色，独立申报单项传输与完整调用容量。旧设备继续按当前能力声明解释。没有实机结果前不放宽现行要求。
 
@@ -112,7 +112,7 @@ ABI 仅声明返回 Array。两份验收说明可能同时写错，因此[校验
 | 主账户 | 两笔交易总长 | 单笔总长 | 两笔总费 GAS | 单笔总费 GAS | 节省 GAS | 降幅 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | P-256 | 571 B | 392 B | 0.13604030 | 0.10475387 | 0.03128643 | 23.00% |
-| ML-DSA-65 | 7,067 B | 3,640 B | 0.33862590 | 0.20604667 | 0.13257923 | 39.15% |
+| ML-DSA-65 | 7,067 B | 3,640 B | 0.81048510 | 0.44197627 | 0.36850883 | 45.47% |
 
 两组系统费都只减少 1 datoshi，主要差额是少一份交易与见证的网络费。两种成功路径均得到相同的七个会话字段、sessionEpoch 为 1，事件顺序为 AllSessionsRevoked、SessionKeyGranted。第二步因截止条件无法执行时，测试丢弃失败的子快照，原会话的截止高度仍为 140，sessionEpoch 仍为 0。此处未验证区块持久化时的失败费用。
 

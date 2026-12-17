@@ -1,7 +1,7 @@
 ## 后量子签名与账户授权~Post-quantum signatures and account authorization
 # rows §3
 后量子账户怎样直接付款~How a post-quantum account pays
-第一次付款就能登记 ML-DSA-65。以后换钥或增加多人授权时，原来的地址继续收款。~Register ML-DSA-65 in the first payment. The same address can receive funds after rotation or a change to shared control.
+新账户可选 Falcon-padded-1024。本例用 ML-DSA-65 说明首次登记和后续付款。~A wallet can suggest Falcon-padded-1024. This example uses ML-DSA-65 to compare opening with later payments.
 传统单签|40 B 验证脚本内嵌 P-256 公钥，原有规则不变。~Traditional|The 40 B single-signature script still embeds a P-256 public key.
 新账户|60 B 验证脚本引用账户标识，统一调用 SmartAccount.verify。~New account|The 60 B script passes the account ID to SmartAccount.verify.
 首次付款|钱包在开户证明中提交算法号、公钥与签名，并安排写入登记。~First payment|The opening proof supplies the scheme, key and signature. The wallet includes registration.
@@ -29,17 +29,17 @@ SmartAccount.verify|按登记算法验签~SmartAccount.verify|Use the registered
 ## 算法描述符与生命周期~Scheme descriptors and lifecycle
 # table §2
 算法编号决定怎样解析见证~The scheme ID determines how to parse a witness
-首发集合中，01 和 02 是传统 ECDSA，04 是后量子签名。预留编号只描述候选参数。~The launch set has two classical ECDSA schemes and one post-quantum scheme. Reserved IDs describe candidates.
+Iara 启用两种 ECDSA 和四种后量子签名。新账户优先推荐 09。~Iara supports two ECDSA and four post-quantum schemes. Wallets recommend 09 for new accounts.
 编号|算法|公钥 B|签名 B|首发状态~ID|Scheme|Key B|Signature B|Launch status
 01|secp256r1|33|64|Active
 02|secp256k1|33|64|Active
+03|UOV-Is-pkc|66,576|96|Active
 04|ML-DSA-65|1,952|3,309|Active
-03|UOV-Is-pkc|66,576|96|Reserved
-06|Falcon-padded-512|897|666|Reserved
-07|SLH-DSA-SHA2-128s|32|7,856|Reserved
-05 永久保留。钱包只为已启用的算法提供新建地址选项。~05 is permanently reserved. Wallets offer new addresses only for active schemes.
+08|SQIsign-I-p324-3|83|200|Active
+09|Falcon-padded-1024|1,793|1,280|Active
+05 永久保留，06 和 07 尚未启用。换算法须由用户授权。~05 is permanently reserved. 06 and 07 remain inactive. Users must approve a change of scheme.
 公钥长度不能唯一标识算法。01 和 02 的压缩公钥都是 33 字节，签名都是 64 字节，但使用不同曲线。节点根据一个字节的编号取得描述符，读取长度、验证器和计算成本，再核对这些参数与当前高度的状态。~Key length cannot identify the algorithm. Both 01 and 02 use 33-byte compressed public keys and 64-byte signatures on different curves. A node resolves the one-byte identifier to a descriptor containing widths, verifier and computational price, and checks eligibility at the current height.
-03 展示了另一种取舍。它的签名只占 96 字节，但公钥占 66,576 字节，整个调用脚本达到 66,679 字节。07 则把主要开销放在签名上。比较算法需要同时看公钥、签名和验证成本。~Scheme 03 illustrates another trade-off. Its signature is just 96 bytes, but its public key takes 66,576 bytes and the invocation reaches 66,679. Most of the bytes in 07 come from the signature instead. Evaluate key size, signature size and verification cost together.
+03 的公钥占 66,576 字节，开户调用脚本达 66,679 字节。08 的公钥只占 83 字节，但每次验证需 8,388,608 个计费单位。09 的开户调用脚本为 3,078 字节，此后每笔单签为 1,284 字节。~Scheme 03 needs a 66,576-byte key and a 66,679-byte opening invocation. Scheme 08 has an 83-byte key but costs 8,388,608 CPU units per verification. For 09 the opening invocation is 3,078 bytes and later single-key invocations are 1,284 bytes.
 ## 从公钥到收款地址~From public key to address
 # rows §3
 如何从开户公钥算出收款地址~From opening key to receiving address
@@ -110,34 +110,34 @@ ML-DSA-65 开户时，钱包把以下字段拼成一个 5,263 B 的证明，再�
 # rows §4, TC-4
 验证费为什么要在最后一步向上取整~Why fee rounding comes last
 以 04 为例，先合并验证 CPU 和指令成本，再乘费率 F 并向上取整，单位为 datoshi。~For 04 combine CPU and opcode costs, multiply by factor F and round up once. Results are in datoshi.
-加权单位 U|327,680 × 1,000 + 17,381 = 327,697,381~Weighted units U|327,680 × 1,000 + 17,381 = 327,697,381
+加权单位 U|1,114,112 × 1,000 + 17,381 = 1,114,129,381~Weighted units U|1,114,112 × 1,000 + 17,381 = 1,114,129,381
 计算公式|ceil(U × F ÷ 10,000,000)~Fee rule|ceil(U × F ÷ 10,000,000)
-F = 300,000|9,830,921.43 → 9,830,922
-F = 300,001|9,830,954.1997381 → 9,830,955
-总 CPU 单位为调用和基础各 32,768 加算法 262,144。费率增加一，验证费增加 33 datoshi。~CPU units total 32,768 + 32,768 + 262,144. Raising F by one adds 33 datoshi.
+F = 300,000|33,423,881.43 → 33,423,882
+F = 300,001|33,423,992.8429381 → 33,423,993
+总 CPU 单位为调用和基础各 32,768 加算法 1,048,576。费率增加一，验证费增加 111 datoshi。~CPU units total 32,768 + 32,768 + 1,048,576. Raising F by one adds 111 datoshi.
 表中的指令成本按 Huyao 指令表与 Faun 费率计算。只计入算法验证 CPU 会漏掉虚拟机推送开销。如果把每项提前取整再相加，边界位置也可能与共识计算不同。实现应使用精确整数运算完成最后一次向上取整。~The example uses Huyao opcode pricing and the Faun fee factor. Pricing only algorithm CPU omits VM pushes. Rounding each term separately can change a boundary result. Use integer arithmetic and a single ceiling division after combining the terms.
 这笔费用只覆盖一个见证的验证。钱包还要按完整交易大小计算字节费、加属性费用并估算脚本执行所需的系统费。重放早期区块时应使用当时适用的计费规则，不能把示例费率当作永久常量。~This price covers verification of one witness. The wallet must also price all transaction bytes, include attribute fees and estimate the system fee for execution. For historical blocks apply the schedule in force at the relevant height. The example factor is conditional.
 # flow §4
 所有签名人共享一笔验证预算~All signers share one verification budget
-从 NetworkFee 扣除字节费与属性费，剩余额度最多按 1.5 GAS 计算。~After byte and attribute fees, the verification budget is capped at 1.5 GAS.
+从 NetworkFee 扣除字节费与属性费，剩余额度最多按 30 GAS 计算。~After byte and attribute fees, the verification budget is capped at 30 GAS.
 检查结构|长度与脚本模板~Structure|Lengths and template
 查当前权限|确定密钥与算法~Read authority|Resolve key and scheme
 合计费用|汇总全部见证~Budget|Sum witness costs
 执行验签|按算法分派~Verification|Dispatch by scheme
 调用脚本最多 67,072 B，整笔交易最多 102,400 B，两个限制都要满足。~The 67,072 B invocation limit and the 102,400 B transaction limit both apply.
 节点核对签名者与脚本哈希，检查唯一推送的证明长度，读取当前权限并计算每个签名者的验证费用。只有同时满足整笔交易的字节上限、见证长度与剩余验证预算，交易才能通过这些准入条件。~The node matches the signer and script hash, checks the single proof push, resolves authority and prices verification for each signer. The transaction must meet the total size limit, invocation ceiling and remaining verification budget together.
-假设两位签名者都使用 04 单签，费率为 300,000，验证费用合计 19,661,844 datoshi。实际交易可能还包含其他账户的见证。钱包应对完整交易请求报价，同时独立预执行开户与付款脚本，核对系统费用。~Two separate 04 single-key witnesses at a factor of 300,000 cost 19,661,844 datoshi to verify. Other accounts can add witnesses. Ask for a quote on the complete transaction and separately simulate account opening and payment to estimate system fees.
+假设两位签名者都使用 04 单签，费率为 300,000，验证费用合计 66,847,764 datoshi。实际交易可能还包含其他账户的见证。钱包应对完整交易请求报价，同时独立预执行开户与付款脚本，核对系统费用。~Two separate 04 single-key witnesses at a factor of 300,000 cost 66,847,764 datoshi to verify. Other accounts can add witnesses. Ask for a quote on the complete transaction and separately simulate account opening and payment to estimate system fees.
 ## 激活高度与历史重放~Activation and historical replay
 # table §2.1–2.2, §4 · SmartAccount §7
 算法表与账户服务何时生效~When do accounts become available?
-HF_PostQuantum 启用算法表。启用账户服务时，H 表示 H_SA，默认取同一高度，可推迟。~HF_PostQuantum starts the registry. For an enabled service, H denotes H_SA. It defaults to that height or can be set later.
+HF_Iara 在高度 H 一并启用签名算法表、账户和代付计划。~HF_Iara activates the registry, accounts and fee plans together at height H.
 验证高度|账户服务|调用脚本上限~Height|Account service|Invocation limit
-服务关闭|不可用|基线 1,024 B~Disabled|Unavailable|Baseline 1,024 B
+未配置|不可用|基线 1,024 B~No setting|Unavailable|Baseline 1,024 B
 H − 1|尚未激活|基线 1,024 B~H − 1|Before activation|Baseline 1,024 B
-H|首次部署，父状态尚无服务|合格模板 67,072 B~H|First deployment in this block|Eligible form 67,072 B
-H + 1|父状态已有服务，可验开户|合格模板 67,072 B~H + 1|Parent contains the service|Eligible form 67,072 B
+H|本块首次部署|父状态未就绪，1,024 B~H|First deployment|Parent not ready, 1,024 B
+H + 1|父状态已有账户服务|合格代理 67,072 B~H + 1|Parent has the service|Eligible proxy 67,072 B
 示例在 H 首次部署。区块头与共识扩展消息仍受 1,024 B 限制。~This example deploys at H. Headers and extensible payloads retain the 1,024 B limit.
-H 不得早于 HF_PostQuantum。若 H 当块首次部署合约，验证该块交易时父状态还没有服务。见证长度合格，开户仍须等到下一块。若合约已在创世部署，直接核对实际父状态。重放按原区块高度和当时的父状态执行。~H cannot precede HF_PostQuantum. If the service first deploys during H, that block’s parent lacks it. Opening must wait even when witness length fits. Check the actual parent for genesis deployments. Replay uses the original height and its parent state.
+若合约在 H 首次部署，验证该块交易时父状态还没有服务。用户最早在 H + 1 开户，赞助人也可在具备权限和余额后建立计划。该块新建的计划最早在 H + 2 使用。重放按原高度和当时的父状态执行。~A service deployed in H first appears in the parent of H + 1. Users can then open accounts. Eligible sponsors can set plans. A plan installed in that block can first pay a fee at H + 2. Replay uses the original height and parent state.
 节点启动时还应检查配置中所有可能启用或退役中的验证库，核对制品摘要和尺寸。缺少所需验证器属于部署问题，应停止启动。把本地缺失解释成一笔普通无效签名会混淆节点配置和交易结果。~At startup verify the libraries, artifact hashes and widths needed at any configured Active or Retiring height. A missing verifier is a deployment failure requiring a startup stop. Treating it as a normal invalid signature would confuse a node’s configuration with a transaction result.
 ## 钱包派生与恢复~Derivation and recovery
 # flow protocol/neps/nep-pq-key-derivation.md
@@ -159,8 +159,8 @@ seed|加密的 32 B 派生种子|算法是否支持确定性生成~seed|Encrypte
 sk|加密的完整展开私钥|算法要求的长度和公钥~sk|Encrypted expanded secret|Scheme width and public key
 ref|外部 sk 记录的位置和摘要|规范化字节与绑定字段~ref|Location and hash of sk record|Canonical bytes and bindings
 观察账户|公钥及身份信息|无本地签名能力~Watch only|Public key and identity|No local signing capability
-04 可以使用种子模式。预留的 06 要求保留展开私钥。~04 supports seed backup. Reserved 06 requires the expanded secret key.
-恢复设计应从能否重建相同公钥开始。对 04，已知派生坐标和正确种子后可以确定性生成密钥。若方案还依赖无法从该种子复现的材料，就需要保存完整展开私钥。备份格式支持某种算法，并不意味着链上已经启用它。~Start with whether the exact public key can be recreated. Scheme 04 supports deterministic generation from the correct seed. A scheme that depends on additional unreproducible material needs the expanded secret. Support in a backup format is independent of chain activation.
+09 支持种子备份。08 的完整私钥为 270 B，不能只备份助记词。~09 supports a seed backup. For 08, protect the full 270 B secret. A mnemonic alone cannot restore it.
+09 把 32 字节派生种子按 neo-pq-falcon1024/v1 扩展到 48 字节后生成密钥。08 的签名设备需要保护完整的 270 字节私钥。恢复后先用公钥哈希核对当前权限，再允许签名。~For 09, expand the 32-byte seed to 48 bytes under neo-pq-falcon1024/v1 before key generation. An 08 signer needs its protected 270-byte secret. After recovery, verify the public key hash against the current authority before signing.
 ref 适合把大记录放在外部。导入方要核对内部 sk 记录的规范化摘要和关联元数据，外部文件也必须纳入备份。观察账户可以从公钥复算地址，界面应清楚标记它没有本地私钥。~A ref can keep a large record outside the wallet. Check the canonical digest and matching metadata of the referenced sk record and include that file in the backup. A watch-only entry can reproduce an address from its public key. Mark its lack of local signing capability clearly.
 # rows protocol/neps/nep-pq-keystore.md
 如何判断解密出的密钥属于这个地址~Checking a decrypted key against the address

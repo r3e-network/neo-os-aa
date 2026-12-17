@@ -35,8 +35,9 @@ class NativePurityTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.source = Path(self.temp.name) / "SmartAccount"
         self.source.mkdir()
-        # The real file the pinned exceptions live in, so the fixture exercises them too.
-        shutil.copyfile(REPOSITORY / "SmartAccountProtocol.cs", self.source / "SmartAccountProtocol.cs")
+        # The real files the pinned exceptions live in, so the fixture exercises them too.
+        for name in ("SmartAccountProtocol.cs", "SmartAccount.SessionCalls.cs"):
+            shutil.copyfile(REPOSITORY / name, self.source / name)
         (self.source / "SmartAccount.cs").write_text(CLEAN, encoding="utf-8", newline="\n")
 
     def copy_of_repository(self):
@@ -192,15 +193,32 @@ class NativePurityTests(unittest.TestCase):
 
     def test_every_exception_is_tight_against_the_repository_source(self):
         """Each range is one member that names exactly the rules its own lines hit."""
-        lines = (REPOSITORY / "SmartAccountProtocol.cs").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(native_purity.EXCEPTIONS), 1)
+        self.assertEqual(len(native_purity.EXCEPTIONS), 3)
         for exception in native_purity.EXCEPTIONS:
             with self.subTest(anchor=exception.anchor[0].strip()):
+                lines = (REPOSITORY / exception.file).read_text(encoding="utf-8").splitlines()
                 first, last = exception.first - 1, exception.last - 1
                 self.assertEqual(lines[first:first + len(exception.anchor)], list(exception.anchor))
                 self.assertTrue(lines[last].strip(), "the range ends on a blank line")
                 self.assertEqual({name for _, name, _, _ in native_purity.scan(lines[first:last + 1])},
                                  set(exception.rules))
+
+    def test_a_named_rule_one_line_above_an_exception_is_still_refused(self):
+        """An exception covers its own range and nothing above it."""
+        probes = {"opcode interpretation": "        private static OpCode extra;",
+                  "runtime script construction": "        private static readonly ScriptBuilder extra;"}
+        for exception in native_purity.EXCEPTIONS:
+            with self.subTest(anchor=exception.anchor[0].strip()):
+                self.copy_of_repository()
+                path = self.source / exception.file
+                lines = path.read_text(encoding="utf-8").split("\n")
+                probe = probes[exception.rules[0]]
+                path.write_text("\n".join(lines[:exception.first - 2] + [probe] + lines[exception.first - 1:]),
+                                encoding="utf-8", newline="")
+                problems = native_purity.evaluate(self.source)
+                self.assertFalse([p for p in problems if p.startswith(REVIEW)], problems)
+                self.assertTrue(any(f"{exception.file}:{exception.first - 1}: [{exception.rules[0]}]" in p
+                                    for p in problems), problems)
 
     def test_the_command_line_reports_every_file_line_and_rule(self):
         (self.source / "SmartAccount.cs").write_text(CLEAN.replace(

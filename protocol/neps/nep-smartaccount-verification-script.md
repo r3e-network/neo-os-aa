@@ -18,7 +18,7 @@ A wallet must be able to derive a receiving address offline, and an indexer must
 
 ### One script for post-quantum and programmable accounts (informative)
 
-A wallet can offer one creation flow. Use this same 60-byte script from the first ML-DSA-65 payment through key rotation, threshold changes and scoped sessions. The algorithm registry and SmartAccount suffice.
+A wallet can offer one creation flow. Use this same 60-byte script from the first Falcon-padded-1024 payment through key rotation, threshold changes and scoped sessions. The algorithm registry and SmartAccount suffice.
 
 ## Specification
 
@@ -26,7 +26,7 @@ The permanent receiving address (`REQ-SA-IDENT-004`) follows from a single scrip
 
 Related drafts pending NEP numbering: [Post-Quantum Signature Algorithms for Neo N3](https://github.com/neo-project/proposals/issues/246).
 
-The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`. A shared fingerprint does not couple the activation heights.
+The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`. The network activates the registry, account service and fee plans together at `HF_Iara`.
 
 ### 1. Inputs and address identity
 
@@ -58,13 +58,15 @@ A recognizer MUST match the exact length and all fixed bytes before returning th
 
 The invocation MUST consist of one minimal data push of a nonempty proof. With proof length L, the push starts with `0C U8(L)` for L up to 255, `0D LE16(L)` for 256 through 65,535, or `0E LE32(L)` for larger values. The invocation including its push header MUST fit the network ceiling. The activation rules below apply before the extended ceiling can be used. No additional stack item or trailing instruction is permitted.
 
-Execution leaves the proof on the stack before the proxy pushes the account identifier. During transaction verification the call MUST return a single Boolean true. The native service defines the five proof variants, their state transitions, signature domains and fees. Parsing an invocation is independent of verifying a signature.
+Execution leaves the proof on the stack before the proxy pushes the account identifier. During transaction verification the call MUST return a single Boolean true. The native service defines five authority proofs and a separate fee-only proof, their state transitions, signature domains and fees. Parsing an invocation is independent of verifying a signature.
+
+A sponsor uses the identical 60-byte proxy with invocation `0C 01 05`. The `0x05` proof is valid only for the first signer with scope `None` under an eligible [fee plan](https://github.com/neo-project/proposals/issues/262). It grants no application authority.
 
 ### 4. Activation and size accounting
 
-The service requires a configured `HF_PostQuantum` and `SmartAccountEnabled` set to true (the default). The effective height is `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. An explicit height MUST be at least `HF_PostQuantum`. If the service is disabled, omit `SmartAccountActivationHeight`. The extended 67,072-byte invocation ceiling applies to this template only for eligible transactions at or above the account activation height. The 102,400-byte transaction limit and aggregate verification budget apply separately.
+The network MUST configure `HF_Iara` at height `H`. All 27 methods become available in the resulting state. The extended 67,072-byte invocation ceiling applies to this template only for eligible transactions at or above H. The 102,400-byte transaction limit and aggregate verification budget apply separately.
 
-For transactions, nodes MUST also find the native service in the committed parent state. When H_SA first deploys it during OnPersist, H_SA+1 is the earliest candidate with that deployment in its parent. Check the actual deployment and configured height, including on genesis-initialized networks.
+For transactions, nodes MUST also find the native service in the committed parent state. When OnPersist first deploys it at H, `H + 1` is the earliest candidate with that deployment in its parent. Check the actual deployment and configured height, including on genesis-initialized networks.
 
 A serialized witness has two VarBytes fields. Include the invocation and its length prefix, then the one-byte verification length `3c` and the 60 script bytes. Neither length prefix enters the address hash.
 

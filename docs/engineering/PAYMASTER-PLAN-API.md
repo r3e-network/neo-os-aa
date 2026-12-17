@@ -1,10 +1,10 @@
-# Paymaster plans in the experimental native build
+# Paymaster plans in the Iara native ABI
 
 A sponsor can cover a user's calls to a specified application, or pay for account opening with or without asset migration. An application user can keep an existing address and signing method. The sponsor authorizes a plan once. Users sign each transaction. The sponsor's GAS stays spendable until settlement.
 
-The [local sponsorship rules](PAYMASTER-SCOPES.md) extend the [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md). Use an isolated network with the matching overlay, `-p:EnablePaymaster=true` and a separately configured `HF_Paymaster`. The [v1 ABI](../../protocol/smartaccount-native.abi.json) contains none of the four methods below. Management requires the extension in the committed parent. Installation in block H permits the first management transaction in H + 1. A plan created then can first sponsor a transaction in H + 2, subject to its start height. Coordinate upgrades of earlier experimental nodes before use.
+The [Iara ABI](../../protocol/smartaccount-native.abi.json) includes all four fee methods. Follow the [sponsorship rules](PAYMASTER-SCOPES.md) and [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md). Management requires deployment in the committed parent. Installation at `HF_Iara` height H permits the first management transaction in H + 1. The new plan may sponsor a transaction from H + 2, subject to its terms.
 
-## Extension interface
+## Plan interface
 
 These signatures belong to the [experimental native service](../../contracts/native/SmartAccount/SmartAccount.FeePlans.cs). Check the active manifest on the selected network.
 
@@ -61,4 +61,4 @@ The following C# helpers are internal to the node. **ReadFeePlan(snapshot, spons
 
 Terms are stored once per sponsor. Address matching scans at most 64 entries. A subject uses the same slot across plans and a replacement ignores older usage. Management never scans past beneficiaries. Native storage charges apply to management writes. Persistent record growth, pricing of trial debits and cleanup require measurement before deployment.
 
-Run `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release -p:EnablePaymaster=true --filter FullyQualifiedName~UT_FeePlans` from the repository root against an isolated compatible core. Check manifest exposure, management authorization, wire vectors, stale plans, lifetime, repeated debits and snapshot isolation. Repeat the v1 checks with the extension disabled. No v1 records require migration.
+Run `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --filter FullyQualifiedName~UT_FeePlans` from the repository root against an isolated compatible core. Check manifest exposure, management authorization, wire vectors, stale plans, lifetime, repeated debits and snapshot isolation. Repeat with the fork omitted to check historical behavior.

@@ -30,11 +30,11 @@ test('opening device capacity and routine payment capacity are different budgets
   const ids = Array(10).fill(4);
   const { maxInvocationBytes, maxGasDatoshi } = checkRosterExpressibility(10, ids, 300000n);
   assert.equal(maxInvocationBytes, 33096);
-  assert.equal(maxGasDatoshi, 80609802n);
-  assert.equal(checkRosterExpressibility(10, ids, 558244n).maxGasDatoshi, 149999794n);
-  assert.equal(checkRosterExpressibility(10, ids, 558245n).maxGasDatoshi, 150000062n);
-  assert.equal(checkRosterExpressibility(10, ids, 600000n).expressible, false);
-  assert.equal(checkRosterExpressibility(9, ids, 600000n).expressible, true);
+  assert.equal(maxGasDatoshi, 316539402n);
+  assert.equal(checkRosterExpressibility(10, ids, 2843247n).maxGasDatoshi, 2999999012n);
+  assert.equal(checkRosterExpressibility(10, ids, 2843248n).maxGasDatoshi, 3000000067n);
+  assert.equal(checkRosterExpressibility(10, ids, 3000000n).expressible, false);
+  assert.equal(checkRosterExpressibility(9, ids, 3000000n).expressible, true);
 });
 
 test('two planned changes share one witness without changing post-state or ordered events', () => {
@@ -45,9 +45,13 @@ test('two planned changes share one witness without changing post-state or order
   const grant = grantSessionKeyScript(id, new Uint8Array(32).fill(2), 1, new Uint8Array(20).fill(3), 150, 1000000000n, 90);
   const revoke = revokeAllSessionsScript(id, 90);
   const joined = revokeAllSessionsScript(id, 90, new Uint8Array(), grant);
+  // The record predates the callConstraint parameter of grantSessionKey (scope mode 3). An empty constraint is one
+  // two-byte push, so the grant script and the joined script are that much longer today; the fees stay as recorded.
+  const constraintPush = 2;
   for (const { owner, first, second, combined, events, sessionEpoch } of results.rows) {
-    assert.deepEqual([first.script, second.script, combined.script], [revoke.length, grant.length, joined.length]);
-    assert.equal(first.network + second.network - combined.network, owner === 1 ? 3128642 : 13257922);
+    assert.deepEqual([first.script, second.script, combined.script],
+      [revoke.length, grant.length - constraintPush, joined.length - constraintPush]);
+    assert.equal(first.network + second.network - combined.network, owner === 1 ? 3128642 : 36850882);
     assert.equal(first.bytes + second.bytes - combined.bytes, owner === 1 ? 179 : 3427);
     assert.equal(first.system + second.system - combined.system, 1);
     assert.deepEqual(events, ['AllSessionsRevoked', 'SessionKeyGranted']);

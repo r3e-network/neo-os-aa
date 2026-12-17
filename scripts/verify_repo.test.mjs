@@ -231,14 +231,26 @@ test('GitHub workflows align to SmartAccount gates, pinned actions, and never wa
   assert.match(corpus, /apt-get install -y coq/);
 });
 
-test('native workflow tests Paymaster separately from the base release', () => {
+test('both workflows test an isolated Iara export of the pinned public core', () => {
+  for (const name of ['ci', 'native-profile']) {
+    const workflow = readWorkflow(new URL(`../.github/workflows/${name}.yml`, import.meta.url));
+    const prepare = workflow.indexOf('python3 -B contracts/native/core-compat/prepare.py');
+    assert.ok(prepare > workflow.indexOf('repository: jim8y/neo'));
+    assert.ok(prepare < workflow.indexOf('./scripts/verify_repo.sh --profile native'));
+    assert.ok(workflow.includes('--source "$GITHUB_WORKSPACE/native-core"'));
+    assert.ok(workflow.includes('--output "$RUNNER_TEMP/native-core-iara"'));
+    assert.ok(workflow.includes('NEOOS_NATIVE_CORE_SOURCE: ${{ runner.temp }}/native-core-iara'));
+    assert.ok(!workflow.includes('NEOOS_NATIVE_CORE_SOURCE: ${{ github.workspace }}/native-core'));
+  }
+});
+
+test('native workflow tests a single Iara binary with all fee methods', () => {
   const workflow = readWorkflow(new URL('../.github/workflows/native-profile.yml', import.meta.url));
   const steps = workflow.split('      - name: ');
-  const feeTests = steps.filter(step => step.includes('-p:EnablePaymaster=true'));
-  assert.equal(feeTests.length, 1);
-  assert.ok(feeTests[0].includes('dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release'));
-  assert.ok(feeTests[0].includes('--artifacts-path "$RUNNER_TEMP/paymaster"'));
-  assert.ok(feeTests[0].includes('NEOOS_NATIVE_CORE_SOURCE:'));
+  assert.ok(!workflow.includes('EnablePaymaster'));
+  const nativeTests = steps.filter(step => step.includes('./scripts/verify_repo.sh --profile native --contracts-only'));
+  assert.equal(nativeTests.length, 1);
+  assert.ok(nativeTests[0].includes('NEOOS_NATIVE_CORE_SOURCE:'));
 });
 
 test('native workflow tracks wallet vectors for pushes and pull requests', () => {

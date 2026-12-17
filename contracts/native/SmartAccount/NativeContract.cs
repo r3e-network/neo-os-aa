@@ -44,17 +44,15 @@ namespace Neo.SmartContract.Native
                     ? ContractManagement.GetContract(engine.SnapshotCache, native.Hash)
                     : null;
                 CacheEntry methods = native.GetAllowedMethods(
-                    (hf, h) => engine.PersistingBlock is null && hf is Hardfork.HF_PostQuantum
+                    (hf, h) => engine.PersistingBlock is null && hf is Hardfork.HF_Iara
                         ? stored is not null
                             && (native is SmartAccount
                                 ? engine.ProtocolSettings.IsSmartAccountEnabled(effectiveSaIndex)
                                 : engine.IsHardforkEnabled(hf))
                             && native._methodDescriptors
-                                .Where(m => m.ActiveIn is Hardfork.HF_PostQuantum)
+                                .Where(m => m.ActiveIn is Hardfork.HF_Iara)
                                 .All(m => stored.Manifest.Abi.GetMethod(m.Name, m.Parameters.Length) is not null)
-                        : (native is SmartAccount && hf is Hardfork.HF_PostQuantum
-                            ? engine.ProtocolSettings.IsSmartAccountEnabled(h)
-                            : engine.ProtocolSettings.IsHardforkEnabled(hf, h)),
+                        : engine.ProtocolSettings.IsHardforkEnabled(hf, h),
                     index);
                 NativeContracts[native.Id] = methods;
                 return methods;
@@ -185,11 +183,6 @@ namespace Neo.SmartContract.Native
                 }
             }
             var ordered = listMethods.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Parameters.Length);
-#if SMARTACCOUNT_PAYMASTER
-            // A simulation at the fork height can still execute the parent's native script.
-            // Stable partition keeps every original syscall at its committed instruction offset.
-            if (this is SmartAccount) ordered = ordered.OrderBy(p => p.ActiveIn is Hardfork.HF_Paymaster);
-#endif
             _methodDescriptors = ordered.ToList().AsReadOnly();
 
             // Reflection to get the events
@@ -261,9 +254,7 @@ namespace Neo.SmartContract.Native
         /// <returns>The <see cref="ContractState"/>.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ContractState GetContractState(ProtocolSettings settings, uint blockHeight) =>
-            this is SmartAccount
-                ? GetContractState((hf, h) => hf is Hardfork.HF_PostQuantum ? settings.IsSmartAccountEnabled(h) : settings.IsHardforkEnabled(hf, h), blockHeight)
-                : GetContractState(settings.IsHardforkEnabled, blockHeight);
+            GetContractState(settings.IsHardforkEnabled, blockHeight);
 
         internal static bool IsActive(IHardforkActivable u, IsHardforkEnabledDelegate hfChecker, uint blockHeight)
         {
@@ -335,18 +326,9 @@ namespace Neo.SmartContract.Native
         {
             if (this is SmartAccount)
             {
-#if SMARTACCOUNT_PAYMASTER
-                if (settings.Hardforks.TryGetValue(Hardfork.HF_Paymaster, out uint feeHeight) &&
-                    index == feeHeight && settings.IsSmartAccountEnabled(index))
-                {
-                    hardforks = settings.TryGetSmartAccountActivationHeight(out uint deployment) && deployment == index
-                        ? [Hardfork.HF_PostQuantum, Hardfork.HF_Paymaster] : [Hardfork.HF_Paymaster];
-                    return true;
-                }
-#endif
                 if (settings.TryGetSmartAccountActivationHeight(out uint saHeight) && saHeight == index)
                 {
-                    hardforks = [Hardfork.HF_PostQuantum];
+                    hardforks = [Hardfork.HF_Iara];
                     return true;
                 }
                 hardforks = null;
@@ -401,13 +383,6 @@ namespace Neo.SmartContract.Native
 
             if (!settings.Hardforks.TryGetValue(ActiveIn.Value, out var activeIn))
             {
-                // SmartAccount is an independently activated protocol profile. An omitted
-                // activation entry keeps its native service disabled rather than silently
-                // treating it as a genesis activation. Existing hardforked native contracts
-                // retain the historical omission behavior.
-                if (ActiveIn is Hardfork.HF_PostQuantum)
-                    return false;
-
                 // If is not set in the configuration is treated as enabled from the genesis
                 activeIn = 0;
             }
@@ -523,13 +498,8 @@ namespace Neo.SmartContract.Native
                 var method = currentAllowedMethods[context.InstructionPointer];
                 if (method.ActiveIn is not null)
                 {
-                    bool active = this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_PostQuantum
+                    bool active = this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_Iara
                         ? engine.ProtocolSettings.IsSmartAccountEnabled(engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache))
-#if SMARTACCOUNT_PAYMASTER
-                        : this is SmartAccount && method.ActiveIn.Value is Hardfork.HF_Paymaster
-                        ? SmartAccount.FeeServiceReady(engine.ProtocolSettings, engine.SnapshotCache,
-                            engine.PersistingBlock?.Index ?? ContractManagement.NextBlockIndex(engine.SnapshotCache))
-#endif
                         : engine.IsHardforkEnabled(method.ActiveIn.Value);
                     if (!active)
                         throw new InvalidOperationException($"Cannot call this method before hardfork {method.ActiveIn}.");

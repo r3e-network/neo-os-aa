@@ -25,7 +25,7 @@ using ECPoint = Neo.Cryptography.ECC.ECPoint;
 namespace Neo.SmartContract.Native
 {
     /// <summary>
-    /// Extensible cross-family identifier space (<c>0x01..0xFF</c>; initial table <c>0x01..0x07</c>).
+    /// Extensible cross-family identifier space (<c>0x01..0xFF</c>; initial table <c>0x01..0x09</c>).
     /// An assigned id is never reused for another algorithm; <c>0x00</c> is invalid and <c>0x05</c> is permanently reserved.
     /// </summary>
     public static class SignatureScheme
@@ -36,10 +36,10 @@ namespace Neo.SmartContract.Native
         /// <summary>secp256k1 + SHA-256, 33-byte compressed point, 64-byte signature, prehashed.</summary>
         public const byte Secp256k1Sha256 = 0x02;
 
-        /// <summary>UOV-Is-pkc (OV(16,160,64)), 66,576-byte public key, 96-byte signature, pure. Reserved at launch.</summary>
+        /// <summary>UOV-Is-pkc (OV(16,160,64)), 66,576-byte public key, 96-byte signature, pure.</summary>
         public const byte UovIsPkc = 0x03;
 
-        /// <summary>ML-DSA-65 (FIPS 204, empty context), 1,952-byte public key, 3,309-byte signature, pure. Active at H_SA.</summary>
+        /// <summary>ML-DSA-65 (FIPS 204, empty context), 1,952-byte public key, 3,309-byte signature, pure. Active at HF_Iara.</summary>
         public const byte MlDsa65 = 0x04;
 
         /// <summary>FN-DSA-512 profile id, permanently reserved for an independently vetted profile.</summary>
@@ -50,6 +50,12 @@ namespace Neo.SmartContract.Native
 
         /// <summary>SLH-DSA-SHA2-128s-pure (FIPS 205), 32-byte public key, 7,856-byte signature, pure. Reserved at launch.</summary>
         public const byte SlhDsaSha2128s = 0x07;
+
+        /// <summary>SQIsign-I p324_3 with direct basis hints, 83-byte public key and 200-byte signature.</summary>
+        public const byte SqiSignI = 0x08;
+
+        /// <summary>Falcon-padded-1024 with a 1,793-byte public key and 1,280-byte signature.</summary>
+        public const byte FalconPadded1024 = 0x09;
     }
 
     /// <summary>
@@ -57,7 +63,7 @@ namespace Neo.SmartContract.Native
     /// </summary>
     internal enum SignatureSchemeStatus : byte
     {
-        /// <summary>Reserved (<c>03/05/06/07</c> at launch), not yet active, or fully retired.</summary>
+        /// <summary>Reserved (<c>05/06/07</c> at launch), not yet active, or fully retired.</summary>
         ReservedOrInactive = 0,
 
         /// <summary>New registration, bootstrap, custody rotation, threshold membership, and verification allowed.</summary>
@@ -127,8 +133,8 @@ namespace Neo.SmartContract.Native
                 SignatureSize = signatureSize;
                 // The launch table includes reserved IDs. Later IDs first appear at their
                 // activation unless a separate fork explicitly publishes a reserved row.
-                Introduced = introduced ?? (id <= SignatureScheme.SlhDsaSha2128s
-                    ? Hardfork.HF_PostQuantum
+                Introduced = introduced ?? (id <= SignatureScheme.FalconPadded1024
+                    ? Hardfork.HF_Iara
                     : activation ?? throw new ArgumentException("A reserved extension needs an introduction fork.", nameof(introduced)));
                 Activation = activation;
                 Retiring = retiring;
@@ -139,8 +145,8 @@ namespace Neo.SmartContract.Native
             }
         }
 
-        // Pluggable descriptor registry (0x01..0xFF; launch table = 0x01..0x07).
-        // Future PQ schemes and declarative Retiring transitions register one entry here without changing callers.
+        // Pluggable descriptor registry (0x01..0xFF; Iara table = 0x01..0x09).
+        // Future PQ schemes and declarative Retiring transitions register here without changing callers; PQ CPU = 2x median ns, ratios 1:8:32:256.
         private static readonly SignatureSchemeInfo?[] s_schemeById = new SignatureSchemeInfo?[byte.MaxValue + 1];
         private static SignatureSchemeInfo[] s_registeredSchemes = [];
 
@@ -148,19 +154,19 @@ namespace Neo.SmartContract.Native
         {
             RegisterBuiltInScheme(new SignatureSchemeInfo(
                 SignatureScheme.Secp256r1Sha256, "secp256r1-SHA256-prehashed", "ECDSA", false,
-                33, 64, Hardfork.HF_PostQuantum, null, 32768L,
+                33, 64, Hardfork.HF_Iara, null, 32768L,
                 ValidateSecp256r1PublicKey, VerifySecp256r1Prehashed));
             RegisterBuiltInScheme(new SignatureSchemeInfo(
                 SignatureScheme.Secp256k1Sha256, "secp256k1-SHA256-prehashed", "ECDSA", false,
-                33, 64, Hardfork.HF_PostQuantum, null, 32768L,
+                33, 64, Hardfork.HF_Iara, null, 32768L,
                 ValidateSecp256k1PublicKey, VerifySecp256k1Prehashed));
             RegisterBuiltInScheme(new SignatureSchemeInfo(
                 SignatureScheme.UovIsPkc, "UOV-Is-pkc-OV16-160-64", "MQ", true,
-                UovIsPkcNative.PublicKeySize, UovIsPkcNative.SignatureSize, null, null, 524288L,
+                UovIsPkcNative.PublicKeySize, UovIsPkcNative.SignatureSize, Hardfork.HF_Iara, null, 32768L,
                 static _ => true, VerifyUovIsPkc));
             RegisterBuiltInScheme(new SignatureSchemeInfo(
                 SignatureScheme.MlDsa65, "ML-DSA-65-pure", "Lattice", true,
-                1952, 3309, Hardfork.HF_PostQuantum, null, 262144L,
+                1952, 3309, Hardfork.HF_Iara, null, 1048576L,
                 ValidateMlDsa65PublicKey, VerifyMlDsa65));
             RegisterBuiltInScheme(new SignatureSchemeInfo(
                 SignatureScheme.FnDsa512, "FN-DSA-512-reserved", "Lattice", true,
@@ -174,6 +180,14 @@ namespace Neo.SmartContract.Native
                 SignatureScheme.SlhDsaSha2128s, "SLH-DSA-SHA2-128s-pure", "Hash", true,
                 32, 7856, null, null, 524288L,
                 ValidateSlhDsaSha2128sPublicKey, VerifySlhDsaSha2128s));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.SqiSignI, "SQIsign-I-p324-3", "Isogeny", true,
+                SqiSignI.PublicKeySize, SqiSignI.SignatureSize, Hardfork.HF_Iara, null, 8388608L,
+                SqiSignI.ValidatePublicKey, SqiSignI.Verify));
+            RegisterBuiltInScheme(new SignatureSchemeInfo(
+                SignatureScheme.FalconPadded1024, "Falcon-padded-1024", "Lattice", true,
+                Falcon1024.PublicKeySize, Falcon1024.SignatureSize, Hardfork.HF_Iara, null, 262144L,
+                Falcon1024.ValidatePublicKey, Falcon1024.Verify));
         }
 
         private static void RegisterBuiltInScheme(SignatureSchemeInfo info)
@@ -197,7 +211,7 @@ namespace Neo.SmartContract.Native
 
 #if SMARTACCOUNT_TEST_HOOKS
         /// <summary>
-        /// Internal test seam for proving post-quantum agility with synthetic future schemes (<c>0x08..0xFF</c>)
+        /// Internal test seam for proving post-quantum agility with synthetic future schemes (<c>0x0A..0xFF</c>)
         /// or declarative <see cref="SignatureSchemeInfo.Retiring"/> transitions without editing consensus callers.
         /// </summary>
         internal static IDisposable RegisterSchemeForTesting(SignatureSchemeInfo info)
@@ -311,7 +325,7 @@ namespace Neo.SmartContract.Native
         /// deterministic core20 derivation, and native library WireSizes/SigningSizes; throws immediately (fail-stop)
         /// on any mismatch or broken verifier.
         /// </summary>
-        internal static void ValidateStartupCryptoModules(bool requireUovLibrary = false)
+        internal static void ValidateStartupCryptoModules()
         {
             if (ECCurve.Secp256r1.G.EncodePoint(true).Length != 33 || ECCurve.Secp256k1.G.EncodePoint(true).Length != 33)
                 throw new InvalidOperationException("Startup self-check failed: unexpected EC curve sizes.");
@@ -330,7 +344,7 @@ namespace Neo.SmartContract.Native
                 byte[] pk = (curve.G * katScalar).EncodePoint(true);
                 byte[] sig = SignEcdsaPrehashedCanonical(sid, katDigest, katScalar);
                 if (pk.Length != 33 || sig.Length != 64 || !VerifySchemeSignature(sid, katDigest, pk, sig))
-                    throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} verification failed.");
+                    throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} rejected known answer.");
                 sig[0] ^= 0x01;
                 if (VerifySchemeSignature(sid, katDigest, pk, sig))
                     throw new InvalidOperationException($"Startup self-check failed: ECDSA scheme 0x{sid:x2} accepted tampered signature.");
@@ -344,7 +358,7 @@ namespace Neo.SmartContract.Native
             mlSigner.BlockUpdate(katDigest, 0, katDigest.Length);
             byte[] mlSig = mlSigner.GenerateSignature();
             if (mlPk.Length != 1952 || mlSig.Length != 3309 || !VerifySchemeSignature(SignatureScheme.MlDsa65, katDigest, mlPk, mlSig))
-                throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 round-trip verification failed.");
+                throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 rejected known answer.");
             mlSig[0] ^= 0x01;
             if (VerifySchemeSignature(SignatureScheme.MlDsa65, katDigest, mlPk, mlSig))
                 throw new InvalidOperationException("Startup self-check failed: ML-DSA-65 accepted tampered signature.");
@@ -363,22 +377,45 @@ namespace Neo.SmartContract.Native
             if (VerifySchemeSignature(SignatureScheme.SlhDsaSha2128s, katDigest, slhPk, slhSig))
                 throw new InvalidOperationException("Startup self-check failed: SLH-DSA-SHA2-128s accepted tampered signature.");
 
-            bool uovRequired = requireUovLibrary
-                || (TryGetScheme(SignatureScheme.UovIsPkc, out var uovInfo) && uovInfo.Activation is not null);
-#if SMARTACCOUNT_TEST_HOOKS
-            uovRequired = uovRequired || SchemeStatusOverride?.Invoke(SignatureScheme.UovIsPkc) is SignatureSchemeStatus.Active or SignatureSchemeStatus.Retiring;
-#endif
-            if (uovRequired)
+            Falcon1024.SelfTest((m, p, s) => VerifySchemeSignature(SignatureScheme.FalconPadded1024, m, p, s));
+            SqiSignI.SelfTest((m, p, s) => VerifySchemeSignatureCore(SignatureScheme.SqiSignI, m, p, s));
+            CheckUovProvider(katDigest);
+        }
+
+        private static bool VerifySchemeSignatureCore(byte schemeId, ReadOnlySpan<byte> message,
+            ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
+        {
+            if (!TryGetScheme(schemeId, out var info) || info.Id == SignatureScheme.FnDsa512
+                || info.PublicKeySize != publicKey.Length || info.SignatureSize != signature.Length
+                || info.SignatureVerifier is null
+                || (info.KeyValidator is not null && !info.KeyValidator(publicKey)))
+                return false;
+            return info.SignatureVerifier(message, publicKey, signature);
+        }
+
+        private static void CheckUovProvider(ReadOnlySpan<byte> digest)
+        {
+            (int pk, int sig) = UovIsPkcNative.WireSizes();
+            (int sk, int seed, int salt) = UovIsPkcNative.SigningSizes();
+            if (pk != UovIsPkcNative.PublicKeySize || sig != UovIsPkcNative.SignatureSize
+                || sk != UovIsPkcNative.SecretKeySize || seed != UovIsPkcNative.SeedSize || salt != UovIsPkcNative.SaltSize)
             {
-                (int pk, int sig) = UovIsPkcNative.WireSizes();
-                (int sk, int seed, int salt) = UovIsPkcNative.SigningSizes();
-                if (pk != UovIsPkcNative.PublicKeySize || sig != UovIsPkcNative.SignatureSize
-                    || sk != UovIsPkcNative.SecretKeySize || seed != UovIsPkcNative.SeedSize || salt != UovIsPkcNative.SaltSize)
-                {
-                    throw new InvalidOperationException(
-                        $"Startup self-check failed: UOV-Is-pkc WireSizes/SigningSizes mismatch ({pk},{sig},{sk},{seed},{salt}).");
-                }
+                throw new InvalidOperationException(
+                    $"Startup self-check failed: UOV-Is-pkc WireSizes/SigningSizes mismatch ({pk},{sig},{sk},{seed},{salt}).");
             }
+            // Rust UOV-Is-pkc test vector with a zero seed and salt. Derive the 66,576 B key once.
+            (byte[] publicKey, byte[] expanded) = UovIsPkcNative.GenerateKeyPair(new byte[UovIsPkcNative.SeedSize]);
+            CryptographicOperations.ZeroMemory(expanded);
+            byte[] expectedHash = Convert.FromHexString("e68c1be8e3927345c3e29115e0247ff7c844af1f44274869cc8cf60472f1f0ea");
+            byte[] signature = Convert.FromHexString(
+                "6d842300e1798a975bfa92d443cdbf5be10565eef65a0f4356a116bb15211ed7889d5f64275e36a2dba03355ce22ec01" +
+                "8a738eb48f5cdd6c19a2e0d214f19caaf0c84fc45a33160ff9735c09558e1a2100000000000000000000000000000000");
+            if (!SHA256.HashData(publicKey).AsSpan().SequenceEqual(expectedHash)
+                || !VerifySchemeSignature(SignatureScheme.UovIsPkc, digest, publicKey, signature))
+                throw new InvalidOperationException("Startup self-check failed: UOV-Is-pkc rejected known answer.");
+            signature[0] ^= 1;
+            if (VerifySchemeSignature(SignatureScheme.UovIsPkc, digest, publicKey, signature))
+                throw new InvalidOperationException("Startup self-check failed: UOV-Is-pkc accepted tampered signature.");
         }
 
         internal static bool ValidatePublicKeyFormat(byte schemeId, ReadOnlySpan<byte> publicKey)
@@ -491,18 +528,7 @@ namespace Neo.SmartContract.Native
 
         internal static bool VerifySchemeSignature(in SignatureSchemeInfo info, ReadOnlySpan<byte> message,
             ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
-        {
-            if (message.Length != KeyHashSize || info.Id == SignatureScheme.FnDsa512
-                || info.PublicKeySize is not { } pkLen
-                || info.SignatureSize is not { } sigLen
-                || info.SignatureVerifier is null)
-                return false;
-            if (publicKey.Length != pkLen || signature.Length != sigLen)
-                return false;
-            if (info.KeyValidator is not null && !info.KeyValidator(publicKey))
-                return false;
-            return info.SignatureVerifier(message, publicKey, signature);
-        }
+            => message.Length == KeyHashSize && VerifySchemeSignatureCore(info.Id, message, publicKey, signature);
 
         private static bool VerifySecp256r1Prehashed(ReadOnlySpan<byte> message, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> signature)
             => VerifyEcdsaPrehashed(SignatureScheme.Secp256r1Sha256, message, publicKey, signature);
@@ -637,7 +663,7 @@ namespace Neo.SmartContract.Native
         /// Companion application verifier (spec §5.1 / REQ-SA-ABI-001): verifies a 32-byte digest against a keyHash
         /// registered in SmartAccount <c>0x60</c>. Accepts Active and Retiring schemes; does not read account control state.
         /// </summary>
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = 1 << 15, RequiredCallFlags = CallFlags.ReadOnly)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = 1 << 15, RequiredCallFlags = CallFlags.ReadOnly)]
         private bool VerifyByKeyHash(ApplicationEngine engine, byte[] message, byte[] keyHash, byte[] signature)
         {
             if (message is null || keyHash is null || signature is null) return false;

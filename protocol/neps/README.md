@@ -2,9 +2,9 @@
 
 [Review index #245](https://github.com/neo-project/proposals/issues/245) · [Review notes](../../docs/engineering/NEP-REVIEW.zh-CN.md)
 
-The registry and account service have distinct activation conditions. The eight base drafts use one profile (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`, JCS 1,627 bytes).
+All nine drafts use the Iara profile (`profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`, JCS 1,917 bytes). Configure one `HF_Iara` height for the registry, account service and fee plans.
 
-[SmartAccount Fee Sponsorship (Paymaster)](nep-smartaccount-paymaster.md) lets a sponsor pay for a specific application action that users sign with their existing accounts. A plan can also cover account openings with optional or required asset migration. Only successful operations can be included. The extension requires separate activation and leaves the v1 ABI unchanged.
+[SmartAccount Fee Sponsorship (Paymaster)](nep-smartaccount-paymaster.md) lets a sponsor pay for a specific application action that users sign with their existing accounts. A plan can also cover account openings with optional or required asset migration. Only successful operations can be included. If the service is deployed at H, opening and plan installation start at H + 1. A plan installed then can sponsor its first transaction from H + 2.
 
 ## Which address stays the same?
 
@@ -28,24 +28,24 @@ The [signature registry](nep-pq-native-witness.md) defines eligible algorithms. 
 
 ## Measured inventory
 
-9 Standard drafts, **207,280** bytes total (1,880 LF lines total). The Requires column includes related draft topics. NEP headers reserve numeric references for assigned standards.
+9 Standard drafts, **220,611** bytes total (1,959 LF lines total). The Requires column includes related draft topics. NEP headers reserve numeric references for assigned standards.
 
 | # | File | Title (chars) | Type | Status | Created | Requires | Lines | Bytes | SHA-256 |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | [`nep-pq-native-witness.md`](nep-pq-native-witness.md) | Post-Quantum Signature Algorithms for Neo N3 (44) | Standard | Draft | 2026-12-11 | - | 252 | 19,530 | `6c689b8b1c7ef3f9fc487756755f18231c8150a78fc49ceddf055c692895364f` |
-| 2 | [`nep-smartaccount-verification-script.md`](nep-smartaccount-verification-script.md) | SmartAccount Verification Script (32) | Standard | Draft | 2026-12-12 | Signature registry | 107 | 8,734 | `151edb05ffdcc1ad392dd31787962a04f2dd5d3d18d5b3c9c8b95c7d770c5740` |
-| 3 | [`nep-smartaccount.md`](nep-smartaccount.md) | SmartAccount Witness-First Native Account (41) | Standard | Draft | 2026-12-11 | Signature registry, SA script | 342 | 56,319 | `53f66676d6d0b3b9ed4e40c25f94706228b90933d1e09f372f92eb4e6e2eea1f` |
-| 4 | [`nep-pq-key-derivation.md`](nep-pq-key-derivation.md) | Post-Quantum Wallet Key Derivation (34) | Standard | Draft | 2026-12-12 | Signature registry | 138 | 10,837 | `bba6f958f2c45b4f2c9ac0eb93dbb701cb7e13bde7592bb95d957e79833e7ff8` |
-| 5 | [`nep-pq-keystore.md`](nep-pq-keystore.md) | Post-Quantum Private Key Encryption (35) | Standard | Draft | 2026-12-11 | 2, Signature registry, Derivation | 160 | 15,806 | `2dff606040c317210a951c6dff75a674028e4aabfac018119cc937da0c4a0b59` |
-| 6 | [`nep-pq-wallet.md`](nep-pq-wallet.md) | NEP-6 Wallets for PQ and SmartAccount (37) | Standard | Draft | 2026-12-12 | 6, Signature registry, SA script, SA core, Encryption | 166 | 13,962 | `eaf8149944bd3cf4a5ec744bd2ce4da254d146ed4f6202bf6c5903b4e6b361d6` |
-| 7 | [`nep-smartaccount-client-interop.md`](nep-smartaccount-client-interop.md) | SmartAccount Wallet and dApp Interop (36) | Standard | Draft | 2026-12-11 | Signature registry, SA core, Encryption, Wallet, Derivation | 280 | 39,223 | `8ac157bd5bb119775d8336808b984f0b49b3520a3bd1e1029e0a843f22c4c811` |
-| 8 | [`nep-pq-hardware-signer.md`](nep-pq-hardware-signer.md) | Post-Quantum Hardware Signer Protocol (37) | Standard | Draft | 2026-12-11 | Signature registry, SA core, Derivation | 144 | 15,791 | `32a4bfd82ba39ae795a9a6e97865c3b0e279465d083a15d64849fc80bad5b75d` |
-| 9 | [`nep-smartaccount-paymaster.md`](nep-smartaccount-paymaster.md) | SmartAccount Fee Sponsorship (Paymaster) (40) | Standard | Draft | 2026-12-13 | 17, Signature registry, SA script, SA core | 291 | 27,078 | `bd1813719ee4d531e53cd1ba2dfbbd9c11bb7183beabc6e7bc67f57cf017441b` |
+| 1 | [`nep-pq-native-witness.md`](nep-pq-native-witness.md) | Post-Quantum Signature Algorithms for Neo N3 (44) | Standard | Draft | 2026-12-11 | - | 280 | 21,513 | `e3510e3434f5f9714c1b566bd0e79e8d81bcc94c515abc8185f6a9110d6a0d11` |
+| 2 | [`nep-smartaccount-verification-script.md`](nep-smartaccount-verification-script.md) | SmartAccount Verification Script (32) | Standard | Draft | 2026-12-12 | Signature registry | 109 | 8,830 | `201f4701808140ae267c22ab0985b1b2452404d11b90ae636e298bae3895a797` |
+| 3 | [`nep-smartaccount.md`](nep-smartaccount.md) | SmartAccount Witness-First Native Account (41) | Standard | Draft | 2026-12-11 | Signature registry, SA script | 367 | 62,890 | `c99ff33b1035646cb3b4695e3b2cde297e0f5216abd8eaa69c0a1116eff85a7e` |
+| 4 | [`nep-pq-key-derivation.md`](nep-pq-key-derivation.md) | Post-Quantum Wallet Key Derivation (34) | Standard | Draft | 2026-12-12 | Signature registry | 148 | 12,728 | `05176d29bfc7f62f3fe7ef3759ab3b1296929fbdc6590cca07ba3521064db848` |
+| 5 | [`nep-pq-keystore.md`](nep-pq-keystore.md) | Post-Quantum Private Key Encryption (35) | Standard | Draft | 2026-12-11 | 2, Signature registry, Derivation | 162 | 16,300 | `a386b32fbc0fa9c9439dc7c8a0e83ae58c6090fc05c986cd6b7713fe37b95f5a` |
+| 6 | [`nep-pq-wallet.md`](nep-pq-wallet.md) | NEP-6 Wallets for PQ and SmartAccount (37) | Standard | Draft | 2026-12-12 | 6, Signature registry, SA script, SA core, Encryption | 168 | 14,420 | `a913b8a00b588f89b61842a8a52abcc4d4dbd55cab45bcf4bd68253d9a096b6a` |
+| 7 | [`nep-smartaccount-client-interop.md`](nep-smartaccount-client-interop.md) | SmartAccount Wallet and dApp Interop (36) | Standard | Draft | 2026-12-11 | Signature registry, SA core, Encryption, Wallet, Derivation | 284 | 40,255 | `de7eab5cd46cd631b6b5a9bcec0f160b12a69c2b2b1628e2e876151547bbab85` |
+| 8 | [`nep-pq-hardware-signer.md`](nep-pq-hardware-signer.md) | Post-Quantum Hardware Signer Protocol (37) | Standard | Draft | 2026-12-11 | Signature registry, SA core, Derivation | 148 | 16,267 | `c77467936519f968d1b27af56538a7e0469d37dde59d2e3543e6a36195fa527e` |
+| 9 | [`nep-smartaccount-paymaster.md`](nep-smartaccount-paymaster.md) | SmartAccount Fee Sponsorship (Paymaster) (40) | Standard | Draft | 2026-12-13 | 17, Signature registry, SA script, SA core | 293 | 27,408 | `056fa9d2e7154339aad97950e32a22ca54f34fced51c9dac3dab09163048c9a0` |
 
 ## Where to start
 
 - **Address recognition.** A traditional single-signature account embeds a P-256 key in 40 bytes. Every new post-quantum account uses the 60-byte SmartAccount proxy from opening onward. Switching algorithms changes the registered authority while the receiving address stays fixed.
-- **Account authorization.** The native account draft defines the five v1 proof variants, the 23 methods and 13 events, threshold updates, scoped sessions and recovery. The proxy draft owns the verification script and invocation framing.
+- **Account authorization.** The native account draft defines the five authority proofs, one fee-only proof, 27 methods and 13 events, threshold updates, scoped sessions and recovery. The proxy draft owns the verification script and invocation framing.
 - **Wallet files.** Use the NEP-6 extension for the outer document. The encryption draft owns the inner record. The derivation draft owns mnemonic restoration and scheme-specific backup requirements.
 - **Single-key payments.** The first witness supplies the scheme and public key. SmartAccount stores both. Later payments use the registered key and carry only the proof tag and signature. Confirm the creation receipt and live authority separately.
 - **Stable identity.** The optional `neo-sa-origin/v1` profile links the derivation, client and wallet drafts. A dedicated child opens the account. Current authority comes from live state. A wallet verifies the handover to the daily key before displaying a funding address.

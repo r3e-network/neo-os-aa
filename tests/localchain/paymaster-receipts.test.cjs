@@ -283,6 +283,19 @@ test('sponsor debits, plan limits and GAS migrations reconcile to the included t
   reconcile(archive);
 });
 
+for (const folder of ['iara', 'iara/public']) {
+  test(folder + ' reconciles four-validator plan settlement, targeting and application claims', () => {
+    const node = require('../../docs/engineering/' + folder + '/NEO-EXPRESS-VALIDATORS.json');
+    for (const [scenario, blocks] of [['original', 10], ['targeted', 4], ['application', 6]]) {
+      const suffix = scenario === 'original' ? '' : '-' + scenario.toUpperCase();
+      const report = require('../../docs/engineering/' + folder + '/NEO-EXPRESS-PAYMASTER' + suffix + '.json');
+      assert.equal(report.neoAssemblySha256, node.neoAssemblySha256);
+      verifyHeaders(report, blocks);
+      reconcile(report, scenario);
+    }
+  });
+}
+
 test('header, network, observer and commit-subset changes fail offline replay', () => {
   for (const mutate of [
     r => { r.receipts[0].height++; },

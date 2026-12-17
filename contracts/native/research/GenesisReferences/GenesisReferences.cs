@@ -155,7 +155,7 @@ public class GenesisReferences
 
     private static object[] NewAccountCosts()
     {
-        const long sampleLimit = 2_000_000_000;
+        const long sampleLimit = 2_000_000_000; // 20 GAS per-block example policy
         var group = Roster(10, 10);
         var payer = TestSignerKey.CreateEcdsa(0x35);
         var root = Parent(group);
@@ -174,8 +174,8 @@ public class GenesisReferences
                 if (k == 1)
                 {
                     // Both transactions are checked against the unmodified parent.
-                    Assert.IsTrue(BlockCheck(root, tx, group.Opening(0, 150_000_000, Budget)));
-                    Assert.IsFalse(BlockCheck(root, tx, group.Opening(1, 150_000_000, Budget)));
+                    Assert.IsTrue(BlockCheck(root, tx, group.Opening(0, Budget, Budget)));
+                    Assert.IsFalse(BlockCheck(root, tx, group.Opening(1, Budget, Budget)));
                 }
                 SetParent(db, H - 1 + (uint)registrations.Count);
             }
@@ -191,7 +191,9 @@ public class GenesisReferences
             long fullTotal = other + baseline.network + baseline.system;
             long compactTotal = other + candidate.network + candidate.system;
             bool fits = registrations.Append(candidate).Append(daily).All(cost => cost.system <= sampleLimit);
-            Assert.AreEqual(k > 0, fits);
+            // Under measured CPU pricing, a 10/10 ML-DSA opening fits the 20 GAS sample
+            // policy only when at least two public keys have already been registered.
+            Assert.AreEqual(k > 1, fits);
             cases.Add(new { k, fits, registrations, baseline, candidate, daily, fullTotal, compactTotal });
         }
         return cases.ToArray();
@@ -205,6 +207,7 @@ public class GenesisReferences
         var original = group.Opening(0, 80_000_000, Budget, check: true);
         Assert.AreEqual(original.Hash, reference.Hash);
         Assert.AreEqual(VerifyResult.Succeed, reference.VerifyStateIndependent(SaSettings));
+        var withoutIara = SaSettings with { Hardforks = SaSettings.Hardforks.Remove(Hardfork.HF_Iara) };
         foreach (uint height in new[] { H - 1, H, H + 1 })
         {
             var db = Parent(group, 1, height);
@@ -214,7 +217,7 @@ public class GenesisReferences
             Run(db, reference, false, out var other, height >= H);
             if (height >= H) Assert.AreSequenceEqual(events, other);
             Assert.IsFalse(SmartAccount.AccountExists(db, group.Id));
-            Assert.IsFalse(reference.VerifyWitnesses(SaSettings with { SmartAccountEnabled = false }, db, reference.NetworkFee));
+            Assert.IsFalse(reference.VerifyWitnesses(withoutIara, db, reference.NetworkFee));
         }
     }
 
@@ -282,7 +285,7 @@ public class GenesisReferences
         const byte execFactor = 18; // PolicyContract.Prefix_ExecFeeFactor
         var policy = StorageKey.Create(NativeContract.Policy.Id, execFactor);
         var rows = new List<object>();
-        foreach (int factor in new[] { 30, 49, 50, 55, 56 })
+        foreach (int factor in new[] { 30, 275, 276, 283, 284, 285 })
         {
             var parent = db.CloneCache();
             var scale = SaSettings.IsHardforkEnabled(Hardfork.HF_Faun, H - 1) ? ApplicationEngine.FeeFactor : 1;
@@ -292,7 +295,7 @@ public class GenesisReferences
             var fees = new List<long>();
             for (int refs = 0; refs <= 10; refs++)
             {
-                var tx = group.Opening(refs, 250_000_000, Budget);
+                var tx = group.Opening(refs, 4_000_000_000, Budget);
                 Assert.IsTrue(P.TryReadSingleDataPush(tx.Witnesses[0].InvocationScript, Witness.MaxInvocationScript, out var proof));
                 var fee = P.ComputeProxyWitnessFee(SaSettings, parent, H - 1, proof.Length,
                     10 * CryptoLib.VerificationCpuUnits(4) + refs * P.BaseCpuUnits);
@@ -312,7 +315,7 @@ public class GenesisReferences
                     Assert.ThrowsExactly<InvalidOperationException>(() => Neo.Wallets.Helper.CalculateNetworkFee(tx, parent, SaSettings));
             }
             rows.Add(new { factor, last, fees });
-            Assert.AreEqual(factor switch { 30 or 49 => 10, 50 => 9, 55 => 1, _ => -1 }, last);
+            Assert.AreEqual(factor switch { 30 or 275 => 10, 276 => 9, 283 => 1, 284 => 0, _ => -1 }, last);
         }
         var path = Environment.GetEnvironmentVariable("SA_GENESIS_REPORT");
         Assert.IsFalse(string.IsNullOrEmpty(path));

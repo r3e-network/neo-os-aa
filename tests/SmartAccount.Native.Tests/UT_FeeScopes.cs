@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
@@ -170,6 +169,28 @@ public partial class UT_FeeWitness
     }
 
     [TestMethod]
+    [DataRow(OpCode.CALL)]
+    [DataRow(OpCode.CALL_L)]
+    public void ScopedTrialAcceptsSameScriptWitnessCheck(OpCode call)
+    {
+        using ScriptBuilder body = new();
+        // The helper starts just after the call instruction and the caller's RET.
+        body.Emit(call, call == OpCode.CALL ? [3] : [6, 0, 0, 0]).Emit(OpCode.RET);
+        body.EmitSysCall(ApplicationEngine.System_Runtime_CheckWitness).Emit(OpCode.RET);
+        var target = Target(body.ToArray(), hasData: false);
+        var (parent, plan) = Install(false, configure: t => ActionTerms(t, target, []), target: target);
+        var tx = Call(plan, target, []);
+        var before = SmartAccount.ReadFeePlan(parent, sponsor.AccountId, 2);
+        Assert.AreEqual(VerifyResult.Succeed, tx.Verify(Enabled(), parent, new TransactionVerificationContext(), []));
+        Assert.IsTrue(PaymasterCandidate.NeedsTrial(tx));
+        Assert.IsTrue(Trial(parent, tx));
+        Assert.IsFalse(SmartAccount.IsFeePlanUsed(parent, sponsor.AccountId, plan, Actor));
+        var after = SmartAccount.ReadFeePlan(parent, sponsor.AccountId, 2);
+        Assert.AreEqual(before.RemainingCount, after.RemainingCount);
+        Assert.AreEqual(before.RemainingFee, after.RemainingFee);
+    }
+
+    [TestMethod]
     public void ScopedTrialRejectsSecondaryDispatchEvenWithAPositiveReturn()
     {
         foreach (bool dynamicScript in new[] { false, true })
@@ -230,4 +251,3 @@ public partial class UT_FeeWitness
         }
     }
 }
-#endif

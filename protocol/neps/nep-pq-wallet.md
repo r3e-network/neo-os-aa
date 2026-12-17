@@ -25,7 +25,7 @@ A traditional single-signature account embeds a P-256 key in 40 bytes. Every new
 
 Related drafts pending NEP numbering: [Post-Quantum Signature Algorithms for Neo N3](https://github.com/neo-project/proposals/issues/246), [SmartAccount Verification Script](https://github.com/neo-project/proposals/issues/256), [SmartAccount Witness-First Native Account](https://github.com/neo-project/proposals/issues/247), [Post-Quantum Private Key Encryption](https://github.com/neo-project/proposals/issues/248).
 
-The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`. A shared fingerprint does not couple the activation heights.
+The terms MUST, MUST NOT, SHOULD and MAY have the meanings in RFC 2119. The reference parameter set has `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`. The network activates the registry, account service and fee plans together at `HF_Iara`.
 
 ### 1. Wallet scope
 
@@ -44,6 +44,8 @@ Process each account independently. An entry without `extra.pqKeystore` follows 
 | `extra.scheme` | Integer equal to the record's numeric `schemeId`. Do not set `extra.curve` for PQ entries. |
 | `extra.pqKeystore` | The complete `neo-pq-keystore` v1 JSON object. Do not stringify it or change its address hint during import. |
 
+
+For SQIsign-I (`08`), the wallet MUST keep the authenticated 270-byte provider secret in an encrypted `sk` record or reference it through `ref`. The public prefix alone cannot restore signing access. A Falcon-padded-1024 (`09`) entry can use a 32-byte seed or the 2,305-byte expanded-key format. Check the saved key commitment before use. The `neo-sa-origin/v1` identity child remains scheme `04` after a change of daily signer.
 A standalone record with an empty hint cannot be embedded until a bound record has been issued by the key provider. The address hint participates in authenticated encryption. Editing it in place is not a conversion.
 
 ### 3. Script and address binding

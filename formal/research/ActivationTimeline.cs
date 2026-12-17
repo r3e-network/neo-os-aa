@@ -48,19 +48,20 @@ public class ActivationTimeline
     }
 
     [TestMethod]
-    [DataRow(2, true)]
+    [DataRow(0, true)]
+    [DataRow(1, true)]
     [DataRow(3, true)]
-    [DataRow(2, false)]
-    public void OpeningFollowsCommittedDeployment(int registryHeight, bool enabled)
+    [DataRow(3, false)]
+    public void OpeningFollowsCommittedDeployment(int iaraHeight, bool enabled)
     {
-        const uint deployment = 3;
+        uint deployment = (uint)iaraHeight;
+        var forks = TestProtocolSettings.Default.Hardforks;
         var settings = TestProtocolSettings.Default with
         {
-            Hardforks = TestProtocolSettings.Default.Hardforks.SetItem(Hardfork.HF_PostQuantum, (uint)registryHeight),
-            SmartAccountEnabled = enabled,
-            SmartAccountActivationHeight = enabled && registryHeight < deployment ? deployment : null
+            Hardforks = enabled ? forks.SetItem(Hardfork.HF_Iara, deployment) : forks.Remove(Hardfork.HF_Iara)
         };
-        var parent = TestBlockchain.GetTestSnapshotCache();
+        using var system = new TestBlockchain.TestNeoSystem(settings);
+        using var parent = system.GetSnapshotCache();
         var opening = SignedOpening(settings);
         Assert.HasCount(5266, opening.Witnesses[0].InvocationScript.ToArray());
         MintGas(parent, settings, opening.Sender, opening.SystemFee + opening.NetworkFee);
@@ -74,8 +75,10 @@ public class ActivationTimeline
             Assert.AreEqual((byte)0, opening.Version);
             Assert.AreEqual(height - 1, NativeContract.Ledger.CurrentIndex(parent));
             bool expected = enabled && height > deployment;
-            string at = $"F={registryHeight}, enabled={enabled}, candidate={height}";
-            Assert.AreEqual(expected, NativeContract.ContractManagement.GetContract(parent, NativeContract.SmartAccount.Hash) is not null, at);
+            string at = $"Iara={deployment}, enabled={enabled}, candidate={height}";
+            var contract = NativeContract.ContractManagement.GetContract(parent, NativeContract.SmartAccount.Hash);
+            Assert.AreEqual(expected, contract is not null, at);
+            Assert.AreEqual(expected, contract?.Manifest.Abi.GetMethod("setFeePlan", 3) is not null, at);
             Assert.AreEqual(enabled && height >= deployment, candidate.VerifyPayloadCeilings(settings), at);
             Assert.AreEqual(expected, opening.VerifyWitnesses(settings, parent, opening.NetworkFee), at);
             var check = opening.Verify(settings, parent, new TransactionVerificationContext(), []);

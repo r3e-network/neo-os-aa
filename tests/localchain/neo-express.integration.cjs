@@ -43,7 +43,12 @@ test('Neo Express compares standalone and combined SmartAccount payments with li
   assert.ok(BigInt(comparison.combined.fees) < BigInt(comparison.optimized.fees));
   assert.ok(comparison.combined.txBytes < comparison.optimized.txBytes);
   const pqRotation = await runPqRotation(host);
-  assert.notEqual(pqRotation.initialKeyHash, pqRotation.rotatedKeyHash);
+  assert.notEqual(pqRotation.initialPublicDigest, pqRotation.rotatedPublicDigest);
+  assert.deepEqual(pqRotation.results.map(row => [row.signingPublicDigest, row.custodyPublicDigest]), [
+    [pqRotation.initialPublicDigest, pqRotation.initialPublicDigest],
+    [pqRotation.initialPublicDigest, pqRotation.rotatedPublicDigest],
+    [pqRotation.rotatedPublicDigest, pqRotation.rotatedPublicDigest],
+  ]);
   assert.equal(pqRotation.verificationScript.length, 120);
   assert.equal(pqRotation.recipientVerificationScript.length, 120);
   assert.notEqual(pqRotation.recipientVerificationScript, pqRotation.verificationScript);

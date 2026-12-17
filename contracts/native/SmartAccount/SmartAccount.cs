@@ -34,67 +34,67 @@ namespace Neo.SmartContract.Native
     {
         private const long BaseCpuFee = SmartAccountProtocol.BaseCpuUnits;
 
-        public override ImmutableHashSet<Hardfork?> Activations => [Hardfork.HF_PostQuantum];
+        public override ImmutableHashSet<Hardfork?> Activations => [Hardfork.HF_Iara];
 
-        [ContractEvent(Hardfork.HF_PostQuantum, 0, SmartAccountProtocol.EventKeyRegistered,
+        [ContractEvent(Hardfork.HF_Iara, 0, SmartAccountProtocol.EventKeyRegistered,
             "keyHash", ContractParameterType.ByteArray,
             "schemeId", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 1, SmartAccountProtocol.EventAccountCreated,
+        [ContractEvent(Hardfork.HF_Iara, 1, SmartAccountProtocol.EventAccountCreated,
             "accountId", ContractParameterType.Hash160,
             "receivingAddress", ContractParameterType.Hash160,
             "schemeId", ContractParameterType.Integer,
             "keyHash", ContractParameterType.ByteArray)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 2, SmartAccountProtocol.EventCustodyRotated,
+        [ContractEvent(Hardfork.HF_Iara, 2, SmartAccountProtocol.EventCustodyRotated,
             "accountId", ContractParameterType.Hash160,
             "newSchemeId", ContractParameterType.Integer,
             "newKeyHash", ContractParameterType.ByteArray,
             "epoch", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 3, SmartAccountProtocol.EventThresholdProposed,
+        [ContractEvent(Hardfork.HF_Iara, 3, SmartAccountProtocol.EventThresholdProposed,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray,
             "readyHeight", ContractParameterType.Integer,
             "endHeight", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 4, SmartAccountProtocol.EventThresholdApplied,
+        [ContractEvent(Hardfork.HF_Iara, 4, SmartAccountProtocol.EventThresholdApplied,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray,
             "epoch", ContractParameterType.Integer,
             "rosterGen", ContractParameterType.Integer,
             "thresholdM", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 5, SmartAccountProtocol.EventThresholdCancelled,
+        [ContractEvent(Hardfork.HF_Iara, 5, SmartAccountProtocol.EventThresholdCancelled,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 6, SmartAccountProtocol.EventSessionKeyGranted,
+        [ContractEvent(Hardfork.HF_Iara, 6, SmartAccountProtocol.EventSessionKeyGranted,
             "accountId", ContractParameterType.Hash160,
             "sessionKeyHash", ContractParameterType.ByteArray,
             "scopeMode", ContractParameterType.Integer,
             "allowedContract", ContractParameterType.Hash160,
             "validUntilBlock", ContractParameterType.Integer,
             "maxFeePerTx", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 7, SmartAccountProtocol.EventSessionKeyRevoked,
+        [ContractEvent(Hardfork.HF_Iara, 7, SmartAccountProtocol.EventSessionKeyRevoked,
             "accountId", ContractParameterType.Hash160,
             "sessionKeyHash", ContractParameterType.ByteArray)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 8, SmartAccountProtocol.EventAllSessionsRevoked,
+        [ContractEvent(Hardfork.HF_Iara, 8, SmartAccountProtocol.EventAllSessionsRevoked,
             "accountId", ContractParameterType.Hash160,
             "sessionEpoch", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 9, SmartAccountProtocol.EventGuardiansUpdated,
+        [ContractEvent(Hardfork.HF_Iara, 9, SmartAccountProtocol.EventGuardiansUpdated,
             "accountId", ContractParameterType.Hash160,
             "guardianThresholdM", ContractParameterType.Integer,
             "guardianGen", ContractParameterType.Integer,
             "guardianCount", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 10, SmartAccountProtocol.EventRecoveryInitiated,
+        [ContractEvent(Hardfork.HF_Iara, 10, SmartAccountProtocol.EventRecoveryInitiated,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray,
             "targetSchemeId", ContractParameterType.Integer,
             "targetKeyHash", ContractParameterType.ByteArray,
             "readyHeight", ContractParameterType.Integer,
             "endHeight", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 11, SmartAccountProtocol.EventRecoveryFinalized,
+        [ContractEvent(Hardfork.HF_Iara, 11, SmartAccountProtocol.EventRecoveryFinalized,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray,
             "newSchemeId", ContractParameterType.Integer,
             "newKeyHash", ContractParameterType.ByteArray,
             "epoch", ContractParameterType.Integer)]
-        [ContractEvent(Hardfork.HF_PostQuantum, 12, SmartAccountProtocol.EventRecoveryCancelled,
+        [ContractEvent(Hardfork.HF_Iara, 12, SmartAccountProtocol.EventRecoveryCancelled,
             "accountId", ContractParameterType.Hash160,
             "rid", ContractParameterType.ByteArray)]
         internal SmartAccount()
@@ -104,7 +104,7 @@ namespace Neo.SmartContract.Native
 
         protected override void OnManifestCompose(IsHardforkEnabledDelegate checker, uint height, ContractManifest manifest)
         {
-            if (checker(Hardfork.HF_PostQuantum, height))
+            if (checker(Hardfork.HF_Iara, height))
             {
                 manifest.Extra = new JObject
                 {
@@ -315,7 +315,7 @@ namespace Neo.SmartContract.Native
             return keyHash;
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.States | CallFlags.AllowNotify)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.States | CallFlags.AllowNotify)]
         private byte[] RegisterKey(ApplicationEngine engine, BigInteger schemeId, byte[] publicKey)
         {
             RequireApplication(engine);
@@ -323,7 +323,7 @@ namespace Neo.SmartContract.Native
             return EnsureRegistered(engine, schemeId, publicKey);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array? GetKey(IReadOnlyStore snapshot, byte[] keyHash)
         {
             if (keyHash is null || !TryResolveRegisteredKey(snapshot, keyHash, out var scheme, out var publicKey))
@@ -331,7 +331,7 @@ namespace Neo.SmartContract.Native
             return new Array([(BigInteger)scheme.Id, publicKey.ToArray()]);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array? GetSchemeInfo(ApplicationEngine engine, BigInteger schemeId)
             => CryptoLib.BuildSchemeInfo(engine, schemeId);
 
@@ -341,12 +341,12 @@ namespace Neo.SmartContract.Native
         /// Unified discovery tuple (9 elements):
         /// <c>[1, networkMagic, genesisHash, core20, profileDigest, activationHeight, schemeStatuses, storagePrice, baseCpuUnits]</c>.
         /// </summary>
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array GetProtocolInfo(ApplicationEngine engine)
         {
             RequirePostQuantum(engine);
             if (!engine.ProtocolSettings.TryGetSmartAccountActivationHeight(out uint saHeight))
-                throw new InvalidOperationException($"{SmartAccountProtocol.ErrorProtocolVersion} HF_PostQuantum is not configured.");
+                throw new InvalidOperationException($"{SmartAccountProtocol.ErrorProtocolVersion} HF_Iara is not configured.");
 
             byte[] genesisHash = (NativeContract.Ledger.GetBlockHash(engine.SnapshotCache, 0) ?? UInt256.Zero).ToArray();
             var statuses = new Array();
@@ -369,7 +369,7 @@ namespace Neo.SmartContract.Native
             ]);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         public UInt160 GetAccountAddress(UInt160 accountId)
         {
             SmartAccountProtocol.RequireNonZeroAccountId(accountId);
@@ -380,7 +380,7 @@ namespace Neo.SmartContract.Native
         /// Single-call full state snapshot (10 elements):
         /// <c>[exists, custodySchemeId, custodyKeyHash, mode, epoch, rosterGen, thresholdM, members, pendingChange, sessionEpoch]</c>.
         /// </summary>
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private Array GetAccount(ApplicationEngine engine, UInt160 accountId)
         {
             SmartAccountProtocol.RequireNonZeroAccountId(accountId);
@@ -449,7 +449,7 @@ namespace Neo.SmartContract.Native
         /// Independently re-verifies the <c>0x01</c> or <c>0x04</c> witness slot &amp; <c>DsaTx(0, 0, tx.Hash)</c> before any state write.
         /// Additional Neo N3 calls may follow the bootstrap prefix in <c>tx.Script</c>.
         /// </summary>
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.All)]
         private void BootstrapAccount(ApplicationEngine engine, UInt160 accountId)
         {
             RequireApplication(engine);
@@ -536,7 +536,7 @@ namespace Neo.SmartContract.Native
         /// Stateless witness entrypoint called exclusively by the 60-byte <c>proxyScript</c> in
         /// <see cref="TriggerType.Verification"/> (REQ-SA-ABI-004).
         /// </summary>
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadOnly)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadOnly)]
         private bool Verify(ApplicationEngine engine, UInt160 accountId, byte[] proof)
         {
             RequirePostQuantum(engine);
@@ -550,17 +550,15 @@ namespace Neo.SmartContract.Native
             if (engine.CallingScriptHash != proxy || engine.EntryScriptHash != proxy)
                 throw new InvalidOperationException($"{SmartAccountProtocol.ErrorUnauthorized} Caller/Entry must be the account proxy.");
 
-#if SMARTACCOUNT_PAYMASTER
             // Sponsorship exists only in Verification. The live CheckWitness and message paths
             // continue to recognize exactly the original account proofs.
             if (proof is [ProofTagFee])
                 return TryGetSponsorship(engine.ProtocolSettings, engine.SnapshotCache, CurrentHeight(engine), tx,
                     out var claim) && claim.SponsorId == accountId;
-#endif
             return VerifyProof(engine, tx, accountId, proof, proxy, live: null);
         }
 
-        [ContractMethod(Hardfork.HF_PostQuantum, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
+        [ContractMethod(Hardfork.HF_Iara, CpuFee = BaseCpuFee, RequiredCallFlags = CallFlags.ReadStates)]
         private bool VerifyMessage(ApplicationEngine engine, UInt160 accountId, byte[] appDomain, byte[] payloadHash, byte[] proof)
         {
             RequirePostQuantum(engine);

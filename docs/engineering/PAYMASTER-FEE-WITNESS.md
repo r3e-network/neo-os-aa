@@ -2,13 +2,13 @@
 
 Paymaster lets users sign their own application calls while a sponsor covers the fees. Account opening and migration use the same payer proof. The payer never authorizes an asset transfer through that proof.
 
-The [local sponsorship rules](PAYMASTER-SCOPES.md) extend the [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md). The experimental overlay uses `-p:EnablePaymaster=true` and `SMARTACCOUNT_PAYMASTER`. Networks must separately configure `HF_Paymaster`. The v1 ABI, ordinary payment rules, 60-byte proxy, account identity, signing digest and key registry stay unchanged. Use the matching node version throughout an isolated network.
+The [sponsorship rules](PAYMASTER-SCOPES.md) and [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md) share the `HF_Iara` height with the signature registry and SmartAccount. Deploy one node version throughout the isolated network. The 60-byte proxy and signing digest remain unchanged.
 
 ## Admission checks
 
 | Check | Expected result |
 | --- | --- |
-| Default v1 build, no activation configured or transaction expiry before activation | Reject the fee tag statically |
+| No Iara activation configured or transaction expiry before activation | Reject the fee tag statically |
 | Candidate before activation, or service absent in the committed parent | Reject, including a block that first installs the service |
 | Plan created in the candidate itself | Reject its use until the plan is visible in the parent |
 | Current plan and matching script | Check every witness, authority counter, limit and ordinary N3 rule |
@@ -41,7 +41,7 @@ Check target hash, positive deployment ID, update counter and ABI at plan instal
 
 ## Opening and migration
 
-For modes 0 through 2, slot 1 is the new proxy with `CalledByEntry`, single-key opening proof `0x01` and Active ML-DSA-65. The canonical 70-byte opening prefix precedes `0C 20 <planId32> 45`, giving a 105-byte script for opening alone. Mode 0 forbids migration, mode 1 allows it and mode 2 requires it. Only a migration adds a third signer. Slot 2 uses `CalledByEntry` and the same permitted signing forms as an application user.
+For modes 0 through 2, slot 1 is the new proxy with `CalledByEntry`, single-key opening proof `0x01` and an active post-quantum scheme (03, 04, 08 or 09). The canonical 70-byte opening prefix precedes `0C 20 <planId32> 45`, giving a 105-byte script for opening alone. Mode 0 forbids migration, mode 1 allows it and mode 2 requires it. Only a migration adds a third signer. Slot 2 uses `CalledByEntry` and the same permitted signing forms as an application user.
 
 Migration keeps the original transfer script. Append exactly one canonical transfer from slot 2 to the new proxy with null data and `ASSERT`. One unit adds 87 bytes. Amounts 16, 17 and 128 use `20`, `00 11` and `01 80 00`. Enforce the token and inclusive range. Only mode 2 may add `0x40` to require a particular source. Match the native account creation event. A migration also requires a Boolean true result, a passing assertion and a matching Transfer event from the specified token for this source, proxy and amount.
 
@@ -59,4 +59,4 @@ Aggregate all fees payable by the sponsor, including ordinary transactions. The 
 
 ## Reproduction
 
-Use the [verification setup](VERIFICATION-AND-GATES.md) with an isolated candidate core and artifact directory. Run `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release -p:EnablePaymaster=true --filter FullyQualifiedName~UT_FeeWitness`. Repeat the existing `UT_SmartAccount_BootstrapAndVerify` tests without the build option for the inactive v1 control. These local commands do not activate any public network.
+Use the [verification setup](VERIFICATION-AND-GATES.md) with an isolated candidate core and artifact directory. Run `dotnet test tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj -c Release --filter FullyQualifiedName~UT_FeeWitness`. Repeat the existing `UT_SmartAccount_BootstrapAndVerify` tests with the fork omitted for the historical control. These local commands do not activate any public network.

@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
@@ -28,7 +27,7 @@ public class UT_FeePlans
 
     private static ProtocolSettings Settings => SaSettings with
     {
-        Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Paymaster, 0)
+        Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Iara, 0)
     };
 
     private static Transaction Manage(UInt160 id, byte[] expected, byte[] terms,
@@ -260,7 +259,7 @@ public class UT_FeePlans
             Execute(snapshot, request, 2, VMState.FAULT);
         }
         request.Witnesses = [PaymentWitness(owner, Settings, request)];
-        var activating = Settings with { Hardforks = Settings.Hardforks.SetItem(Hardfork.HF_Paymaster, 2) };
+        var activating = Settings with { Hardforks = Settings.Hardforks.SetItem(Hardfork.HF_Iara, 2) };
         Execute(snapshot, request, 2, VMState.FAULT, activating);
         Assert.IsNull(SmartAccount.ReadFeePlan(snapshot, owner.AccountId, 2));
     }
@@ -383,4 +382,3 @@ public class UT_FeePlans
         Assert.AreEqual(100u, SmartAccount.ReadFeePlan(snapshot, sponsor, 2).RemainingCount);
     }
 }
-#endif

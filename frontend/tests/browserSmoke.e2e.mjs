@@ -191,6 +191,15 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   const compatibility = comparison.getByRole('checkbox');
   await waitForVisible(compatibility, 'optional comparison with independent scripts');
   assert.equal(await compatibility.isChecked(), false);
+  assert.equal(await picker.inputValue(), '9');
+  assert.deepEqual(await values(), ['3,142 B', '1,348 B']);
+  await picker.selectOption('8');
+  assert.deepEqual(await values(), ['352 B', '265 B']);
+  await picker.selectOption('3');
+  assert.deepEqual(await values(), ['66,745 B', '161 B']);
+  assert.match(await comparison.innerText(), /66\.614 GAS.*20 GAS/);
+  await picker.selectOption('4');
+  assert.doesNotMatch(await comparison.innerText(), /20 GAS/);
   assert.deepEqual(await values(), ml);
   assert.equal(await comparison.locator('.lifecycle li').count(), 3);
   assert.doesNotMatch(await comparison.innerText(), /CheckSigGeneric|39 B|40 B/);
@@ -199,7 +208,7 @@ test("built app supports read-only inspection, draft archives and bilingual prot
   assert.deepEqual(await values(), ml);
   assert.match(await comparison.innerText(), /1,953 B/);
   assert.match(await comparison.innerText(), /1,990 B/);
-  assert.equal(await picker.locator('option').count(), 3);
+  assert.equal(await picker.locator('option').count(), 6);
   assert.doesNotMatch(await comparison.innerText(), /CheckSigGeneric|39 B/);
   for (const size of ['40 B', '60 B']) {
     assert.ok((await comparison.innerText()).includes('Verification script · ' + size));

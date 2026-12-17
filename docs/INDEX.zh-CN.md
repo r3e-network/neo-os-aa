@@ -2,6 +2,8 @@
 
 [English](INDEX.md) · [协议规范正文](../protocol/NEO_SmartAccount_Protocol.md) · [参数表](../protocol/profile.json) · [原生 ABI](../protocol/smartaccount-native.abi.json)
 
+[Iara 激活与部署](engineering/IARA.md) · [Falcon-padded-1024（新日常密钥首选）](engineering/FALCON1024.md) · [SQIsign 公钥验证与备份](engineering/SQISIGN.md)
+
 协议/ABI **1** · 记录 Schema **1** · 签名域 **4**（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）· 内置 M-of-N 门限变更（延迟与窗口分别按 Policy 校准，15 秒时各 `40,320` 块，3 秒时各 `201,600` 块）。`protocol/NEO_SmartAccount_Protocol.md` 是唯一规范正文。
 
 ## 按角色阅读
@@ -15,15 +17,37 @@
 | 密码学与费用评审 | [抗量子设计](SA-POST-QUANTUM.zh-CN.md) | [Post-quantum design](SA-POST-QUANTUM.md) |
 | 上线路线规划者或未决事项评审 | [抗量子路线图](SA-PQ-ROADMAP.zh-CN.md) | [Post-quantum roadmap](SA-PQ-ROADMAP.md) |
 
-## 联合技术白皮书与演示
+## Neo N3 的后量子时代账户系统
 
-[19 页中文白皮书](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) · [20 页可编辑演示](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) · [逐页讲稿](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md)
+[技术动画《两把钥匙，一个地址》 · 05:12](video/Neo-N3-Inside-zh-CN.mp4) · [11 章导览](video/README.md) · [制作工程](video/Neo-N3-Inside-zh-CN.sources.zip)
 
-从同一收款地址的四笔交易出发，读懂 60 B 验证脚本、后量子开户、代付和原址换钥，再用门限、会话与恢复实例判断谁能支配资产。
+[剧情短版《两把钥匙，一个地址》 · 02:00](video/Neo-N3-Story-zh-CN.mp4) · [Blender 场景和制作工程](video/Neo-N3-Story-zh-CN.sources.zip)
+
+[技术长版《一张收款码的十年》 · 05:25](video/Neo-N3-Accounts-zh-CN.mp4) · [字幕、分章与参考资料](video/README.md)
+
+[双语资料目录](README.md)提供 24 份白皮书、演示、指南与讲稿的下载链接。[联合资料源文件包](Neo-SmartAccount-PQ-Sources.zip)仅用于恢复本节的 12 份资料，附有代付规则、各次四节点试验的独立回执和候选区块验证资料。
+
+### 运营、客服与财务
+
+运营指南第 5 页讲解已有地址怎样参加活动，第 6 页说明开户与迁入。培训演示第 8 页解释为什么 A 达到上限后，B 仍可申请代付。客服和财务还可按问题查阅到账查询、费用核对和上线前的宣传审核。
+
+| 语言 | 运营指南 | 培训演示 | 逐页讲稿 |
+| --- | --- | --- | --- |
+| 简体中文 | [PDF · 9 页](Neo-SmartAccount-PQ-Operations-zh-CN.pdf) | [PPTX · 11 页](Neo-SmartAccount-PQ-Operations-zh-CN.pptx) | [讲稿](Neo-SmartAccount-PQ-Operations-zh-CN.script.md) |
+| English | [PDF · 9 pages](Neo-SmartAccount-PQ-Operations-en-US.pdf) | [PPTX · 11 slides](Neo-SmartAccount-PQ-Operations-en-US.pptx) | [Script](Neo-SmartAccount-PQ-Operations-en-US.script.md) |
+
+### 钱包与协议开发团队
+
+| 语言 | 技术白皮书 | 可编辑演示 | 逐页讲稿 |
+| --- | --- | --- | --- |
+| 简体中文 | [PDF · 22 页](Neo-SmartAccount-PQ-Whitepaper-zh-CN.pdf) | [PPTX · 22 页](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.pptx) | [讲稿](Neo-SmartAccount-PQ-Protocol-Design-zh-CN.script.md) |
+| English | [PDF · 22 pages](Neo-SmartAccount-PQ-Whitepaper-en-US.pdf) | [PPTX · 22 slides](Neo-SmartAccount-PQ-Protocol-Design-en-US.pptx) | [Script](Neo-SmartAccount-PQ-Protocol-Design-en-US.script.md) |
+
+从小林把仅有的 1 GAS 迁入新账户开始，跟随她付款、换钥、设置共同审批和找回账户。白皮书第 8–10 页和演示第 8–12 页结合不同私链的四节点回执，对照应用代付、开户与迁入的扣费条件。独立交易样本解释了跨算法换钥时为何能沿用同一份 60 B 验证脚本。
 
 ## 两套独立协议的白皮书与演示
 
-SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签名协议讨论算法注册表、公钥登记和签名设备。两者分别启用。
+SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签名协议讨论算法注册表、公钥登记和签名设备。两者与 Paymaster 共用 Iara 激活高度。
 
 | 协议 | 中文 | English |
 | --- | --- | --- |
@@ -38,7 +62,7 @@ SmartAccount 讨论账户身份、门限、会话和社会恢复。后量子签�
 
 - [一致性复核报告](SA-CONSISTENCY-AUDIT.zh-CN.md)记录本次逐项核对结果和验收边界。
 - [稳定账户身份](engineering/SMARTACCOUNT-STABLE-ADDRESS.zh-CN.md)说明开户、原址换钥与助记词查找。
-- [验证与门槛](engineering/VERIFICATION-AND-GATES.md)记录出版基线中的 1,605 条 C# 测试、70 条 JS SDK 单元测试、345 条前端单元测试、回环 RPC 和 Playwright 浏览器测试。[形式化验证报告](SA-FORMAL-VERIFICATION.zh-CN.md)分别列出 102 条协议模型证明、11 条编译指令证明、65 项主模型变异检查、117 个 SDK 长度对照、2 个完整脚本对照和 6 个会话编解码样例。[上线台账](SA-NATIVE-OPEN-BOUNDARIES.json)列出仍未关闭的 8 项门槛。
+- [验证与门槛](engineering/VERIFICATION-AND-GATES.md)记录出版基线中的 1,724 条 C# 测试、74 条 JS SDK 单元测试、345 条前端单元测试、回环 RPC 和 Playwright 浏览器测试。[形式化验证报告](SA-FORMAL-VERIFICATION.zh-CN.md)分别列出 103 条协议模型证明、11 条编译指令证明、65 项主模型变异检查、117 个 SDK 长度对照、2 个完整脚本对照和 6 个会话编解码样例。[上线台账](SA-NATIVE-OPEN-BOUNDARIES.json)列出仍未关闭的 8 项门槛。同一份报告另列 `scopeMode = 3`（`BoundCall`）研究模型的 42 条闭合证明与 12 个被拒绝的变异，以及配套的 5 条原生随机测试和 283 例差分语料。
 - [实现一致性复核](engineering/IMPLEMENTATION-CONFORMANCE.zh-CN.md)记录后续 1,609 项集成测试、实际核心源码、精简对照和公开 CI 尚未解决的版本差异。
 - [九份 NEP 草案](../protocol/neps/README.md) · [#245](https://github.com/neo-project/proposals/issues/245)
 

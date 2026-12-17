@@ -1,13 +1,13 @@
 export type Bytes = Uint8Array;
-export type BaselineSchemeId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type BaselineSchemeId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 export type SchemeId = BaselineSchemeId | (number & {});
-export type ActiveLaunchSchemeId = 1 | 2 | 4;
-export type SchemeFamily = 'ECDSA' | 'MQ' | 'Lattice' | 'Hash' | 'PostQuantum' | (string & {});
+export type ActiveLaunchSchemeId = 1 | 2 | 3 | 4 | 8 | 9;
+export type SchemeFamily = 'ECDSA' | 'MQ' | 'Lattice' | 'Hash' | 'Isogeny' | 'PostQuantum' | (string & {});
 export type SchemeLaunchStatus = 'Active' | 'Reserved';
 export type SchemeStatus = 0 | 1 | 2;
 export type AdminActionTag = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type GuardianActionTag = 1;
-export type SessionScopeMode = 1 | 2;
+export type SessionScopeMode = 1 | 2 | 3;
 
 export interface SchemeDescriptor {
   readonly id: number;
@@ -24,8 +24,9 @@ export interface SchemeDescriptor {
 export type SchemeRegistry = Readonly<Record<number, SchemeDescriptor>>;
 
 export const CORE_HASH: '0x398dc3f0227d7efac5533ed5ce9937390c158084';
-export const PROFILE_DIGEST: '66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6';
+export const PROFILE_DIGEST: '7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e';
 export const PROTOCOL_VERSION: 1;
+export const PREFERRED_PQC_SCHEME_ID: 9;
 export const RECORD_SCHEMA_VERSION: 1;
 export const ABI_VERSION: 1;
 export const BASELINE_MILLISECONDS_PER_BLOCK: 15000;
@@ -42,11 +43,32 @@ export const APP_DOMAIN_MAX_BYTES: 256;
 export const BASE_CPU_UNITS: 32768;
 export const CONTRACT_CALL_CPU_UNITS: 32768;
 export const HUYAO_PROXY_OPCODE_FEMTO_UNITS: 17381;
-export const MAX_VERIFICATION_GAS_DATOSHI: 150000000n;
+export const MAX_VERIFICATION_GAS_DATOSHI: 3000000000n;
 export const CONTRACT_CALL_INTEROP: '627d5b52';
 export const CRYPTOLIB_HASH: '0x726cb6e0cd8628a1350a611384688911ab75f51b';
 export const SESSION_SCOPE_DIRECT_CONTRACT: 1;
 export const SESSION_SCOPE_CALLED_BY_GUARD: 2;
+/** Scope mode 3: the mode 1 contract boundary plus one exact call fixed by a call constraint. */
+export const SESSION_SCOPE_BOUND_CALL: 3;
+export const CALL_KIND_FIXED_DATA: 1;
+export const CALL_KIND_AMOUNT_CAP: 2;
+export const CALL_KIND_TRANSFER_CAP: 3;
+export type CallConstraint =
+  | { kind: 1; method: string; data?: Bytes }
+  | { kind: 2; method: string; maxAmount: bigint | number }
+  | { kind: 3; method?: 'transfer'; maxAmount: bigint | number; recipient: Bytes | string };
+export function encodeCallConstraint(constraint: CallConstraint): Bytes;
+export function buildSessionCallScript(
+  proxyAddress: Bytes | string,
+  allowedContract: Bytes | string,
+  callConstraint: Bytes,
+  call?: {
+    /** Free amount of kinds 2 and 3; `0 < amount <= maxAmount`. */
+    amount?: bigint | number;
+    /** Argument count of the token's `transfer`; 4 adds a trailing `null` data argument (native GAS and NEO). */
+    transferArguments?: 3 | 4;
+  },
+): Bytes;
 export const ACTION_ROTATE: 1;
 export const ACTION_PROPOSE_THRESHOLD: 2;
 export const ACTION_CANCEL_THRESHOLD: 3;
@@ -190,6 +212,7 @@ export function grantSessionKeyScript(
   expiryBlock: number,
   authProof?: Bytes,
   trailingScript?: Bytes,
+  options?: { callConstraint?: CallConstraint },
 ): Bytes;
 export function revokeSessionKeyScript(
   accountId: Bytes,
@@ -669,6 +692,7 @@ export interface ClearSigningRequest {
   readonly validUntilBlock?: number;
   readonly maxFeePerTx?: bigint | number;
   readonly sessionEpoch?: bigint | number;
+  readonly callConstraint?: Bytes;
   readonly guardianThresholdM?: number;
   readonly guardians?: readonly Bytes[];
   readonly appDomain?: string | Bytes;
@@ -735,7 +759,7 @@ export interface SmartAccountCrypto {
   readonly rotatePayloadHash: (newSchemeId: number, newKeyHash32: Bytes, expiryBlock: number) => Bytes;
   readonly normalizeThresholdMembers: (thresholdM: number, members: readonly Bytes[]) => Bytes[];
   readonly proposeThresholdPayloadHash: (expiryBlock: number, thresholdM: number, members: readonly Bytes[]) => Bytes;
-  readonly grantSessionPayloadHash: (sessionKeyHash32: Bytes, scopeMode: SessionScopeMode, allowedContract: Bytes | string, validUntilBlock: number, maxFeePerTx: bigint | number, expiryBlock: number, sessionEpoch: bigint | number) => Bytes;
+  readonly grantSessionPayloadHash: (sessionKeyHash32: Bytes, scopeMode: SessionScopeMode, allowedContract: Bytes | string, validUntilBlock: number, maxFeePerTx: bigint | number, expiryBlock: number, sessionEpoch: bigint | number, callConstraint?: Bytes) => Bytes;
   readonly revokeSessionPayloadHash: (sessionKeyHash32: Bytes, expiryBlock: number) => Bytes;
   readonly revokeAllSessionsPayloadHash: (expiryBlock: number, sessionEpoch: bigint | number) => Bytes;
   readonly setGuardiansPayloadHash: (expiryBlock: number, guardianGen: bigint | number, guardianThresholdM: number, guardians: readonly Bytes[]) => Bytes;
@@ -743,7 +767,7 @@ export interface SmartAccountCrypto {
   readonly rotateDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, newSchemeId: number, newKeyHash32: Bytes, expiryBlock: number) => Bytes;
   readonly proposeThresholdDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, expiryBlock: number, thresholdM: number, members: readonly Bytes[]) => Bytes;
   readonly cancelThresholdDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, rid32: Bytes) => Bytes;
-  readonly grantSessionDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, sessionKeyHash32: Bytes, scopeMode: SessionScopeMode, allowedContract: Bytes | string, validUntilBlock: number, maxFeePerTx: bigint | number, expiryBlock: number, sessionEpoch: bigint | number) => Bytes;
+  readonly grantSessionDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, sessionKeyHash32: Bytes, scopeMode: SessionScopeMode, allowedContract: Bytes | string, validUntilBlock: number, maxFeePerTx: bigint | number, expiryBlock: number, sessionEpoch: bigint | number, callConstraint?: Bytes) => Bytes;
   readonly revokeSessionDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, sessionKeyHash32: Bytes, expiryBlock: number) => Bytes;
   readonly revokeAllSessionsDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, expiryBlock: number, sessionEpoch: bigint | number) => Bytes;
   readonly setGuardiansDigest: (networkMagic: number, accountId: Bytes, epoch: bigint | number, rosterGen: bigint | number, expiryBlock: number, guardianGen: bigint | number, guardianThresholdM: number, guardians: readonly Bytes[]) => Bytes;
@@ -849,6 +873,8 @@ export interface SessionKeyState {
   scopeMode: SessionScopeMode;
   maxFeePerTx: bigint;
   sessionEpoch: bigint;
+  /** Wire bytes of the call constraint. Empty unless `scopeMode` is 3. */
+  callConstraint: Bytes;
 }
 export interface PendingRecoveryState {
   rid: Bytes;
@@ -1106,13 +1132,14 @@ export const PQ_KEYSTORE_MAGIC: 'neo-pq-keystore';
 export const PQ_KEYSTORE_VERSION: 1;
 export const NEO_PQ_SEED_LABEL: 'neo-pq-seed/v1';
 export const NEO_PQ_SLH128S_LABEL: 'neo-pq-slh128s/v1';
+export const NEO_PQ_FALCON1024_LABEL: 'neo-pq-falcon1024/v1';
 export const NEO_ADDRESS_VERSION: 0x35;
 export const ARGON2ID_PROFILES: Readonly<{
   desktop: Argon2idParams;
   mobile: Argon2idParams;
   minimum: Argon2idParams;
 }>;
-export const EXPANDED_SECRET_KEY_BYTES: Readonly<Record<1 | 2 | 3 | 4 | 6 | 7, number>>;
+export const EXPANDED_SECRET_KEY_BYTES: Readonly<Record<1 | 2 | 3 | 4 | 6 | 7 | 8 | 9, number>>;
 
 export interface MnemonicEntropyAssessment {
   readonly wordCount: number;
@@ -1152,6 +1179,7 @@ export function entropyToMnemonic(entropyBytes?: Bytes): string;
 export function mnemonicToRootSeed(mnemonic: string, passphrase?: string): Bytes;
 export function derivePqSeedXi(rootSeed64: Bytes, schemeId: SchemeId, account?: number, index?: number, options?: SchemeLookupOptions): Bytes;
 export function expandSlhDsa128sSeed(xi32: Bytes): Bytes;
+export function expandFalcon1024Seed(xi32: Bytes): Bytes;
 export function verifyKeystoreAddressBinding(record: PqKeystoreRecord, options?: SchemeLookupOptions): true;
 export function encryptPqKeystore(input: {
   schemeId: number;
@@ -1224,6 +1252,7 @@ export interface PqKeystoreCrypto {
   readonly deriveAccountIdentity: typeof deriveAccountIdentity;
   readonly findAccountIdentities: typeof findAccountIdentities;
   readonly expandSlhDsa128sSeed: typeof expandSlhDsa128sSeed;
+  readonly expandFalcon1024Seed: typeof expandFalcon1024Seed;
   readonly verifyKeystoreAddressBinding: typeof verifyKeystoreAddressBinding;
   readonly validateNep6PqAccountEntry: typeof validateNep6PqAccountEntry;
   readonly encryptPqKeystore: typeof encryptPqKeystore;

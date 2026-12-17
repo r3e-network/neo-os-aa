@@ -43,14 +43,15 @@ namespace Neo.UnitTests.SmartContract.Native
             byte[] proof = BuildBootstrapProofBlob(key.SchemeId, key.PublicKey, key.Sign(dsatx));
             tx.Witnesses = [new Witness { InvocationScript = PushMinimal(proof), VerificationScript = key.ProxyScript }];
 
-            using ApplicationEngine app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot, MakeBlock(blockIndex), settings, 1_000_000_000);
+            // Use the same VM-only allowance as RegisterKeyOnChain. A fresh UOV row costs over 66 GAS.
+            using ApplicationEngine app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot, MakeBlock(blockIndex), settings, 10_000_000_000);
             app.LoadScript(script);
             Assert.AreEqual(VMState.HALT, app.Execute(), app.FaultException?.ToString());
             app.SnapshotCache.Commit();
         }
 
         private static Transaction MakeDailyTx(TestSignerKey identity, ProtocolSettings settings, ulong epoch, ulong rosterGen,
-            Func<byte[], byte[]> makeProofBlob, long networkFee = 120_000_000)
+            Func<byte[], byte[]> makeProofBlob, long networkFee = 400_000_000)
         {
             byte[] script = [(byte)OpCode.PUSH1];
             var tx = new Transaction
@@ -120,7 +121,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 var proof = epoch == 0 ? BuildBootstrapProofBlob(signer.SchemeId, signer.PublicKey, sig) : BuildSingleProofBlob(sig);
                 tx.Witnesses = [new Witness { InvocationScript = PushMinimal(proof), VerificationScript = oldKey.ProxyScript }];
                 Assert.AreEqual(oldKey.ProxyAddress, tx.Sender);
-                Assert.IsTrue(tx.VerifyWitnesses(settings, snapshot, 120_000_000));
+                Assert.IsTrue(tx.VerifyWitnesses(settings, snapshot, 400_000_000));
                 using var app = ApplicationEngine.Create(TriggerType.Application, tx, snapshot, MakeBlock(block), settings, tx.SystemFee);
                 app.LoadScript(tx.Script);
                 Assert.AreEqual(VMState.HALT, app.Execute(), app.FaultException?.ToString());
@@ -143,26 +144,53 @@ namespace Neo.UnitTests.SmartContract.Native
             var oldKey = TestSignerKey.CreateEcdsa(0x11, SignatureScheme.Secp256r1Sha256);
             var newKey = TestSignerKey.CreateMlDsa65(0x22);
 
+            CheckRotation(snapshot, settings, oldKey, newKey);
+        }
+
+        [TestMethod]
+        [DataRow(3)]
+        [DataRow(4)]
+        [DataRow(8)]
+        [DataRow(9)]
+        public void IaraCrossFamilyRotationPreservesTheOriginalProxy(int openingScheme)
+        {
+            static TestSignerKey NewSigner(byte scheme)
+            {
+                var key = Neo.Wallets.KeyPair.Create(scheme);
+                return TestSignerKey.CreateCustomForTesting(scheme, key.PublicKeyBytes, digest => key.Sign(digest));
+            }
+
+            var identity = NewSigner((byte)openingScheme);
+            foreach (byte target in new byte[] { 3, 4, 8, 9 })
+                if (target != openingScheme)
+                    CheckRotation(CreateSnapshot(SaSettings), SaSettings, identity, NewSigner(target));
+        }
+
+        private static void CheckRotation(DataCache snapshot, ProtocolSettings settings,
+            TestSignerKey oldKey, TestSignerKey newKey)
+        {
             BootstrapAccount(snapshot, settings, oldKey, blockIndex: 1);
             RotateInitialCustody(snapshot, settings, oldKey, newKey);
 
             // Receiving address is preserved, epoch incremented to 2
             Array state = (Array)InvokeReadOnly(snapshot, settings, "getAccount", oldKey.AccountId.ToArray());
-            Assert.AreEqual((BigInteger)SignatureScheme.MlDsa65, state[1].GetInteger());
+            Assert.AreEqual((BigInteger)newKey.SchemeId, state[1].GetInteger());
             Assert.AreSequenceEqual(newKey.KeyHash, state[2].GetSpan().ToArray());
             Assert.AreEqual((BigInteger)2, state[4].GetInteger());
 
             // Old key signature is rejected even under new epoch=2 (zero dual-active window!)
             Transaction oldSignedEpoch2 = MakeDailyTx(oldKey, settings, 2UL, 0UL, dsatx => BuildSingleProofBlob(oldKey.Sign(dsatx)));
-            Assert.IsFalse(oldSignedEpoch2.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(oldSignedEpoch2.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Old epoch=1 signed by newKey is also rejected
             Transaction newSignedOldEpoch1 = MakeDailyTx(oldKey, settings, 1UL, 0UL, dsatx => BuildSingleProofBlob(newKey.Sign(dsatx)));
-            Assert.IsFalse(newSignedOldEpoch1.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(newSignedOldEpoch1.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // New key at epoch=2 verifies under the exact original proxyAddress
             Transaction newSignedEpoch2 = MakeDailyTx(oldKey, settings, 2UL, 0UL, dsatx => BuildSingleProofBlob(newKey.Sign(dsatx)));
-            Assert.IsTrue(newSignedEpoch2.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.AreEqual(oldKey.ProxyAddress, newSignedEpoch2.Sender);
+            Assert.AreSequenceEqual(oldKey.ProxyScript, newSignedEpoch2.Witnesses[0].VerificationScript.ToArray());
+            Assert.IsTrue(newSignedEpoch2.VerifyWitnesses(settings, snapshot, 400_000_000));
         }
 
         [TestMethod]
@@ -225,14 +253,14 @@ namespace Neo.UnitTests.SmartContract.Native
 
             // Single-key tag 0x00 is rejected now that mode == 1
             Transaction singleBlocked = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx => BuildSingleProofBlob(custody.Sign(dsatx)));
-            Assert.IsFalse(singleBlocked.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(singleBlocked.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // 10-of-10 ML-DSA-65 compact bitmask proofBlob = 33,093 B, InvocationScript = 33,096 B -> PASS!
             MintGas(snapshot, settings, custody.ProxyAddress, 10_00000000);
             Transaction tx10of10 = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
                 BuildThresholdProofBlob(sortedRoster, sortedRoster.Select(k => (k, k.Sign(dsatx))).ToList()));
             Assert.HasCount(33096, tx10of10.Witnesses[0].InvocationScript.ToArray());
-            Assert.IsTrue(tx10of10.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsTrue(tx10of10.VerifyWitnesses(settings, snapshot, 400_000_000));
             Assert.AreEqual(VerifyResult.Succeed, tx10of10.Verify(settings, snapshot, new TransactionVerificationContext(), []));
 
             // Mode 1 unified quorum authority: single custody 0x00 MUST FAULT on proposeThreshold & rotateCustody,
@@ -463,7 +491,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Assert.IsTrue(tx8of10.VerifyWitnesses(settings, snapshot, 200_000_000));
                 Assert.AreEqual(VerifyResult.Succeed, tx8of10.Verify(settings, snapshot, new TransactionVerificationContext(), []));
 
-                // Wallets.Helper.CalculateNetworkFee sizes 8-of-10 SLH-DSA (127.8M verify gas + ~62.9M byte fee) without deducting byte fee from 1.5 GAS MaxVerificationGas
+                // Wallets.Helper.CalculateNetworkFee sizes 8-of-10 SLH-DSA (127.8M verify gas + ~62.9M byte fee) without deducting byte fee from 30 GAS MaxVerificationGas
                 long sized8of10Fee = Neo.Wallets.Helper.CalculateNetworkFee(tx8of10, snapshot, settings);
                 Assert.IsGreaterThan(190_000_000L, sized8of10Fee);
             }
@@ -524,27 +552,27 @@ namespace Neo.UnitTests.SmartContract.Native
             // Valid 4-of-5 ML-DSA-65 compact bitmask transaction succeeds
             Transaction validTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
                 BuildThresholdProofBlob(sortedRoster, signers4.Select(k => (k, k.Sign(dsatx))).ToList()));
-            Assert.IsTrue(validTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsTrue(validTx.VerifyWitnesses(settings, snapshot, 400_000_000));
             Assert.AreEqual(VerifyResult.Succeed, validTx.Verify(settings, snapshot, new TransactionVerificationContext(), []));
 
             // Out-of-bounds bit (bit 5 for N=5) with popcount 4 rejected
             Transaction outOfBoundsMaskTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
                 BuildRawBitmaskProofBlob(0b100111, signers4.Select(k => k.Sign(dsatx)).ToList()));
-            Assert.IsFalse(outOfBoundsMaskTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(outOfBoundsMaskTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Bitmask order mismatches signature order (bit 1..4 instead of 0..3) -> signature verification fails
             Transaction swappedBitmaskTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
                 BuildRawBitmaskProofBlob(0b11110, signers4.Select(k => k.Sign(dsatx)).ToList()));
-            Assert.IsFalse(swappedBitmaskTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(swappedBitmaskTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Zero mask or outsider keyHash cannot construct a valid bitmask
             Transaction zeroMaskTx = MakeDailyTx(custody, settings, 2UL, 1UL, _ => BuildRawBitmaskProofBlob(0, []));
-            Assert.IsFalse(zeroMaskTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(zeroMaskTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Wrong signature count (m - 1 = 3) rejected
             Transaction shortCountTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
                 BuildThresholdProofBlob(sortedRoster, signers4.Take(3).Select(k => (k, k.Sign(dsatx))).ToList()));
-            Assert.IsFalse(shortCountTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(shortCountTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Tampered signature byte rejected
             Transaction tamperedSigTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
@@ -553,7 +581,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 entries[2].Item2[10] ^= 0xff;
                 return BuildThresholdProofBlob(sortedRoster, entries);
             });
-            Assert.IsFalse(tamperedSigTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(tamperedSigTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Trailing garbage byte appended to 0x02 proof rejected
             Transaction trailingTx = MakeDailyTx(custody, settings, 2UL, 1UL, dsatx =>
@@ -561,7 +589,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 byte[] valid = BuildThresholdProofBlob(sortedRoster, signers4.Select(k => (k, k.Sign(dsatx))).ToList());
                 return [.. valid, 0x00];
             });
-            Assert.IsFalse(trailingTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(trailingTx.VerifyWitnesses(settings, snapshot, 400_000_000));
         }
 
         [TestMethod]
@@ -848,7 +876,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, NativeContract.SmartAccount.Hash.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(badDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(badDigest))]))
             {
                 Assert.AreEqual(VMState.FAULT, badGrant.State);
             }
@@ -864,7 +892,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, allowedContract.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, grant.State, grant.FaultException?.ToString());
                 Assert.Contains(n => n.EventName == SmartAccountProtocol.EventSessionKeyGranted, grant.Notifications);
@@ -875,7 +903,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual(115, sizeof(int) + firstSlot.Key.Length + snapshot.TryGet(firstSlot)!.Value.Length);
 
             Array info = (Array)InvokeReadOnly(snapshot, settings, "getSessionKey", custody.AccountId.ToArray(), sessionKey.KeyHash);
-            Assert.AreEqual(7, info.Count);
+            Assert.AreEqual(8, info.Count);
             Assert.AreEqual((BigInteger)sessionValidUntil, info[0].GetInteger());
             Assert.AreSequenceEqual(allowedContract.ToArray(), info[1].GetSpan().ToArray());
             Assert.AreEqual((BigInteger)SmartAccountProtocol.SessionScopeDirectContract, info[4].GetInteger());
@@ -909,7 +937,7 @@ namespace Neo.UnitTests.SmartContract.Native
             // Valid scoped session transaction (exact CustomContracts = [GAS], ValidUntilBlock <= 150, fee <= maxFeePerTx) passes!
             MintGas(snapshot, settings, custody.ProxyAddress, 10_00000000);
             Transaction validSessionTx = BuildSessionTx(WitnessScope.CustomContracts, [allowedContract], 150);
-            Assert.IsTrue(validSessionTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsTrue(validSessionTx.VerifyWitnesses(settings, snapshot, 400_000_000));
             Assert.AreEqual(VerifyResult.Succeed, validSessionTx.Verify(settings, snapshot, new TransactionVerificationContext(), []));
 
             // Fee-drain check: NetworkFee + SystemFee exceeding maxFeePerTx MUST FAIL
@@ -919,13 +947,13 @@ namespace Neo.UnitTests.SmartContract.Native
                 .VerifyWitnesses(settings, snapshot, 300_000_000));
 
             // Wrong scope (CalledByEntry / Global / extra contract / wrong contract) MUST FAIL
-            Assert.IsFalse(BuildSessionTx(WitnessScope.CalledByEntry, [], 150).VerifyWitnesses(settings, snapshot, 120_000_000));
-            Assert.IsFalse(BuildSessionTx(WitnessScope.Global, [], 150).VerifyWitnesses(settings, snapshot, 120_000_000));
-            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [allowedContract, NativeContract.NEO.Hash], 150).VerifyWitnesses(settings, snapshot, 120_000_000));
-            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [NativeContract.NEO.Hash], 150).VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(BuildSessionTx(WitnessScope.CalledByEntry, [], 150).VerifyWitnesses(settings, snapshot, 400_000_000));
+            Assert.IsFalse(BuildSessionTx(WitnessScope.Global, [], 150).VerifyWitnesses(settings, snapshot, 400_000_000));
+            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [allowedContract, NativeContract.NEO.Hash], 150).VerifyWitnesses(settings, snapshot, 400_000_000));
+            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [NativeContract.NEO.Hash], 150).VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Transaction ValidUntilBlock exceeding sessionValidUntil MUST FAIL
-            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [allowedContract], 151).VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(BuildSessionTx(WitnessScope.CustomContracts, [allowedContract], 151).VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Revoke session key works and blocks immediately
             byte[] revokePayload = SmartAccountProtocol.ComputeRevokeSessionPayloadHash(sessionKey.KeyHash, adminExpiry);
@@ -942,14 +970,14 @@ namespace Neo.UnitTests.SmartContract.Native
                 rev.SnapshotCache.Commit();
             }
             Assert.IsTrue(InvokeReadOnly(snapshot, settings, "getSessionKey", custody.AccountId.ToArray(), sessionKey.KeyHash).IsNull);
-            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Revoked tombstone blocks replaying grantDigest AND blocks double-revocation in the same (epoch=1, rosterGen=0, sessionEpoch=0)
             using (ApplicationEngine replayRevokedGrant = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(7),
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, allowedContract.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
             {
                 Assert.AreEqual(VMState.FAULT, replayRevokedGrant.State);
             }
@@ -969,7 +997,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey2.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, allowedContract.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant2Digest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant2Digest))]))
             {
                 Assert.AreEqual(VMState.HALT, grantRe.State, grantRe.FaultException?.ToString());
                 grantRe.SnapshotCache.Commit();
@@ -989,14 +1017,14 @@ namespace Neo.UnitTests.SmartContract.Native
             }
             Assert.AreSequenceEqual(beforeInvalidation, snapshot.TryGet(secondSlot)!.Value.ToArray());
             Assert.IsTrue(InvokeReadOnly(snapshot, settings, "getSessionKey", custody.AccountId.ToArray(), sessionKey2.KeyHash).IsNull);
-            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // Replaying sessionEpoch=0 grant2Digest after revokeAllSessions MUST FAULT (sessionEpoch binding!)
             using (ApplicationEngine replayOldEpochGrant = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(8),
                 args: [custody.AccountId.ToArray(), sessionKey2.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, allowedContract.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant2Digest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant2Digest))]))
             {
                 Assert.AreEqual(VMState.FAULT, replayOldEpochGrant.State);
             }
@@ -1013,7 +1041,7 @@ namespace Neo.UnitTests.SmartContract.Native
                     args: [custody.AccountId.ToArray(), key.KeyHash,
                         (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, allowedContract.ToArray(),
                         (BigInteger)sessionValidUntil, (BigInteger)maxFeePerTx,
-                        (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(digest))]);
+                        System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(digest))]);
                 Assert.AreEqual(VMState.HALT, grant2.State, grant2.FaultException?.ToString());
                 Assert.AreEqual((115L - charge) * grant2.StoragePrice, firstGrantFee - grant2.FeeConsumed);
                 Assert.AreEqual(115, sizeof(int) + slot.Key.Length + grant2.SnapshotCache.TryGet(slot)!.Value.Length);
@@ -1030,7 +1058,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 rot.SnapshotCache.Commit();
             }
             Assert.IsTrue(InvokeReadOnly(snapshot, settings, "getSessionKey", custody.AccountId.ToArray(), sessionKey.KeyHash).IsNull);
-            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(validSessionTx.VerifyWitnesses(settings, snapshot, 400_000_000));
         }
 
         [TestMethod]
@@ -1135,7 +1163,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), agentKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeCalledByGuard, guardHash.ToArray(),
                     (BigInteger)validUntil, (BigInteger)maxFee,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, grant.State, grant.FaultException?.ToString());
                 grant.SnapshotCache.Commit();
@@ -1413,10 +1441,10 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual((BigInteger)0, finalState[6].GetInteger());
 
             Transaction recoveredTx = MakeDailyTx(owner, settings, 3UL, 2UL, d => BuildSingleProofBlob(recoveredKey.Sign(d)));
-            Assert.IsTrue(recoveredTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsTrue(recoveredTx.VerifyWitnesses(settings, snapshot, 400_000_000));
             Transaction staleOldTx = MakeDailyTx(owner, settings, 2UL, 1UL,
                 d => BuildThresholdProofBlob(custodyRoster, [(owner, owner.Sign(d)), (g1, g1.Sign(d))]));
-            Assert.IsFalse(staleOldTx.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(staleOldTx.VerifyWitnesses(settings, snapshot, 400_000_000));
 
             // (a) Clear-then-re-enable guardians binds guardianGen in setGuardians so pre-clear setGuardians proofs cannot replay!
             uint hClear = finHeight + 1;
@@ -1591,7 +1619,7 @@ namespace Neo.UnitTests.SmartContract.Native
             using (ApplicationEngine selfGrant = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(3),
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, custody.ProxyAddress.ToArray(),
-                    (BigInteger)200, (BigInteger)100_000_000, (BigInteger)50, BuildSingleProofBlob(custody.Sign(selfDigest))]))
+                    (BigInteger)200, (BigInteger)100_000_000, System.Array.Empty<byte>(), (BigInteger)50, BuildSingleProofBlob(custody.Sign(selfDigest))]))
             {
                 Assert.AreEqual(VMState.FAULT, selfGrant.State);
             }
@@ -1605,7 +1633,7 @@ namespace Neo.UnitTests.SmartContract.Native
             using (ApplicationEngine grant = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(4),
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, NativeContract.GAS.Hash.ToArray(),
-                    (BigInteger)200, (BigInteger)100_000_000, (BigInteger)50, BuildSingleProofBlob(custody.Sign(okDigest))]))
+                    (BigInteger)200, (BigInteger)100_000_000, System.Array.Empty<byte>(), (BigInteger)50, BuildSingleProofBlob(custody.Sign(okDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, grant.State);
                 grant.SnapshotCache.Commit();
@@ -1634,12 +1662,12 @@ namespace Neo.UnitTests.SmartContract.Native
             Transaction txSingle = MakeDailyTx(custody, settings, 1UL, 0UL, dsatx => BuildSingleProofBlob(custody.Sign(dsatx)));
             Assert.IsTrue(txSingle.VerifyWitness(settings, snapshot, custody.ProxyAddress, txSingle.Witnesses[0],
                 Helper.MaxVerificationGas, out long singleConsumed));
-            long expectedSingleFee = SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, 0, 1 + 3309, 262_144L);
+            long expectedSingleFee = SmartAccountProtocol.ComputeProxyWitnessFee(settings, snapshot, 0, 1 + 3309, 1_048_576L);
             Assert.AreEqual(expectedSingleFee, singleConsumed);
 
-            // 2. Raise ExecFeeFactor to 354,000 and test 8-of-10 SLH-DSA-SHA2-128s:
-            //    Naive (BaseCpuUnits + 8*524288) = 4,227,072 * 35.4 = 149,638,349 <= 1.5 GAS (would falsely allow),
-            //    while true NeoVM CPU including proxyScript wrapper (4,262,427 * 35.4 = 150,889,916 > 1.5 GAS) exceeds MaxVerificationGas!
+            // 2. Raise ExecFeeFactor to 7,042,490 and test 8-of-10 SLH-DSA-SHA2-128s:
+            //    Naive (BaseCpuUnits + 8*524288) = 4,227,072 * 704.249 = 2,976,911,229 <= 3 GAS (would falsely allow),
+            //    while true NeoVM CPU including proxyScript wrapper (4,259,857,381 scaled units -> 3,000,000,301 > 3 GAS) exceeds MaxVerificationGas!
             try
             {
                 CryptoLib.SchemeStatusOverride = id => id == SignatureScheme.SlhDsaSha2128s ? SignatureSchemeStatus.Active : null;
@@ -1655,7 +1683,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 byte[][] hashes = sorted.Select(r => r.KeyHash).ToArray();
 
                 StorageKey execFactorKey = new KeyBuilder(NativeContract.Policy.Id, 18); // Prefix_ExecFeeFactor
-                snapshot.GetAndChange(execFactorKey)!.Set((BigInteger)354_000);
+                snapshot.GetAndChange(execFactorKey)!.Set((BigInteger)7_042_490);
 
                 byte[] propPayload = SmartAccountProtocol.ComputeProposeThresholdPayloadHash(500, 8, hashes);
                 byte[] rid = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
@@ -1851,7 +1879,7 @@ namespace Neo.UnitTests.SmartContract.Native
             // VerifyWitness rejects a mismatch between Signers[0].Account and witness.ScriptHash.
             Transaction mismatched = MakeDailyTx(custody, settings, 1UL, 1UL, dsatx => BuildSingleProofBlob(custody.Sign(dsatx)));
             mismatched.Signers[0].Account = m1.ProxyAddress;
-            Assert.IsFalse(mismatched.VerifyWitnesses(settings, snapshot, 120_000_000));
+            Assert.IsFalse(mismatched.VerifyWitnesses(settings, snapshot, 400_000_000));
         }
 
         [TestMethod]
@@ -1907,7 +1935,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeCalledByGuard, guardState.Hash.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFee,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grantDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, grant.State, grant.FaultException?.ToString());
                 grant.SnapshotCache.Commit();
@@ -1997,7 +2025,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, probeContract.Hash.ToArray(),
                     (BigInteger)sessionValidUntil, (BigInteger)maxFee,
-                    (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant1Digest))]))
+                    System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(grant1Digest))]))
             {
                 Assert.AreEqual(VMState.HALT, g1.State);
                 g1.SnapshotCache.Commit();
@@ -2086,7 +2114,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, NativeContract.GAS.Hash.ToArray(),
                     (BigInteger)200, (BigInteger)100_000_000,
-                    (BigInteger)expiry, BuildSingleProofBlob(custody.Sign(grantHighDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)expiry, BuildSingleProofBlob(custody.Sign(grantHighDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, gHigh.State);
                 gHigh.SnapshotCache.Commit();
@@ -2102,7 +2130,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 args: [custody.AccountId.ToArray(), sessionKey.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, NativeContract.GAS.Hash.ToArray(),
                     (BigInteger)200, (BigInteger)10_000_000,
-                    (BigInteger)expiry, BuildSingleProofBlob(custody.Sign(grantLowDigest))]))
+                    System.Array.Empty<byte>(), (BigInteger)expiry, BuildSingleProofBlob(custody.Sign(grantLowDigest))]))
             {
                 Assert.AreEqual(VMState.FAULT, gDup.State);
             }
@@ -2202,14 +2230,14 @@ namespace Neo.UnitTests.SmartContract.Native
 
             byte[] grantPayload = SmartAccountProtocol.ComputeGrantSessionPayloadHash(
                 sessionA.KeyHash, SmartAccountProtocol.SessionScopeDirectContract,
-                targetContract.Hash, 150, 50_000_000, 200, 0UL);
+                targetContract.Hash, 150, 200_000_000, 200, 0UL);
             byte[] grantDigest = SmartAccountProtocol.ComputeAdminDigest(settings.Network, NativeContract.SmartAccount.Hash,
                 accountA.AccountId, 1UL, 0UL, SmartAccountProtocol.AdminActionGrantSession, grantPayload);
             using (ApplicationEngine g = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(3),
                 args: [accountA.AccountId.ToArray(), sessionA.KeyHash,
                     (BigInteger)SmartAccountProtocol.SessionScopeDirectContract, targetContract.Hash.ToArray(),
-                    (BigInteger)150, (BigInteger)50_000_000,
-                    (BigInteger)200, BuildSingleProofBlob(accountA.Sign(grantDigest))]))
+                    (BigInteger)150, (BigInteger)200_000_000,
+                    System.Array.Empty<byte>(), (BigInteger)200, BuildSingleProofBlob(accountA.Sign(grantDigest))]))
             {
                 Assert.AreEqual(VMState.HALT, g.State);
                 g.SnapshotCache.Commit();
@@ -2483,7 +2511,7 @@ namespace Neo.UnitTests.SmartContract.Native
                     args: [custody.AccountId.ToArray(), ag.KeyHash,
                         (BigInteger)SmartAccountProtocol.SessionScopeCalledByGuard, guardHash.ToArray(),
                         (BigInteger)sessionValidUntil, (BigInteger)maxFee,
-                        (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(gd))]);
+                        System.Array.Empty<byte>(), (BigInteger)adminExpiry, BuildSingleProofBlob(custody.Sign(gd))]);
                 Assert.AreEqual(VMState.HALT, g.State, g.FaultException?.ToString());
                 g.SnapshotCache.Commit();
             }
@@ -2874,7 +2902,7 @@ namespace Neo.UnitTests.SmartContract.Native
                     originalAccountId, 2UL, 0UL, SmartAccountProtocol.AdminActionGrantSession, gp);
                 using ApplicationEngine gs = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(5),
                     args: [originalAccountId.ToArray(), sk.KeyHash, (BigInteger)SmartAccountProtocol.SessionScopeDirectContract,
-                        NativeContract.GAS.Hash.ToArray(), (BigInteger)90_000, (BigInteger)50_000_000, (BigInteger)90,
+                        NativeContract.GAS.Hash.ToArray(), (BigInteger)90_000, (BigInteger)50_000_000, System.Array.Empty<byte>(), (BigInteger)90,
                         BuildSingleProofBlob(spareRestoredPq.Sign(gd))]);
                 Assert.AreEqual(VMState.HALT, gs.State, gs.FaultException?.ToString());
                 gs.SnapshotCache.Commit();
@@ -2973,7 +3001,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 Version = 0,
                 Nonce = 6199,
                 SystemFee = 0,
-                NetworkFee = 50_000_000,
+                NetworkFee = 100_000_000,
                 ValidUntilBlock = 80,
                 Attributes = [],
                 Signers = [new Signer { Account = originalProxyAddress, Scopes = WitnessScope.CalledByEntry }],
@@ -2987,7 +3015,7 @@ namespace Neo.UnitTests.SmartContract.Native
                 InvocationScript = PushMinimal(BuildThresholdProofBlob(rosterSorted, rosterSorted.Select(k => (k, k.Sign(coldTxDigest))).ToList())),
                 VerificationScript = SmartAccountProtocol.CreateProxyScript(originalAccountId),
             }];
-            Assert.IsTrue(coldThresholdTx.VerifyWitnesses(settings, coldSnapshot, 50_000_000));
+            Assert.IsTrue(coldThresholdTx.VerifyWitnesses(settings, coldSnapshot, 100_000_000));
         }
 
         [TestMethod]
@@ -3124,7 +3152,7 @@ namespace Neo.UnitTests.SmartContract.Native
                     custody.AccountId, 1UL, 0UL, SmartAccountProtocol.AdminActionGrantSession, gp);
                 using ApplicationEngine g = InvokeNative(snapshot, settings, "grantSessionKey", persistingBlock: MakeBlock(3),
                     args: [custody.AccountId.ToArray(), agent.KeyHash, (BigInteger)mode, allowed.ToArray(),
-                        (BigInteger)200, (BigInteger)100_000_000UL, (BigInteger)80, BuildSingleProofBlob(custody.Sign(gd))]);
+                        (BigInteger)200, (BigInteger)100_000_000UL, System.Array.Empty<byte>(), (BigInteger)80, BuildSingleProofBlob(custody.Sign(gd))]);
                 Assert.AreEqual(VMState.HALT, g.State, g.FaultException?.ToString());
                 g.SnapshotCache.Commit();
             }
@@ -3499,7 +3527,7 @@ namespace Neo.UnitTests.SmartContract.Native
                     founder.AccountId.ToArray(), (BigInteger)80, (BigInteger)1, MembersParam([g1.KeyHash]), System.Array.Empty<byte>());
                 sb.EmitDynamicCall(NativeContract.SmartAccount.Hash, "grantSessionKey", CallFlags.All,
                     founder.AccountId.ToArray(), agent.KeyHash, (BigInteger)SmartAccountProtocol.SessionScopeDirectContract,
-                    NativeContract.GAS.Hash.ToArray(), (BigInteger)200, (BigInteger)50_000_000, (BigInteger)80, System.Array.Empty<byte>());
+                    NativeContract.GAS.Hash.ToArray(), (BigInteger)200, (BigInteger)50_000_000, System.Array.Empty<byte>(), (BigInteger)80, System.Array.Empty<byte>());
                 onboardScript = sb.ToArray();
             }
             var txOnboard = new Transaction

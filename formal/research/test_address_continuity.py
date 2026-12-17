@@ -97,15 +97,22 @@ class Continuity(unittest.TestCase):
                              ("InsufficientFunds", "InsufficientFunds", "Succeed"))
 
     def test_same_and_cross_algorithm_archive(self):
+        for archive in ("iara", "iara/public"):
+            self._check_archive(archive)
+
+    def _check_archive(self, archive):
         for filename, nodes, expected in (
             ("VERIFICATION", 1, [("opening", 4, 4, 1), ("payment", 4, 4, 1),
                                  ("rotation", 4, 1, 2), ("rotatedPayment", 1, 1, 2)]),
             ("PQ-ROTATION", 4, [("openingPayment", 4, 4, 1), ("rotation", 4, 4, 2),
                                 ("rotatedPayment", 4, 4, 2)]),
         ):
-            with self.subTest(archive=filename):
-                doc = read(f"docs/engineering/NEO-EXPRESS-{filename}.json")
-                self.assertEqual(doc["profileDigest"], self.vectors["profileDigest"])
+            with self.subTest(archive=archive, scenario=filename):
+                doc = read(f"docs/engineering/{archive}/NEO-EXPRESS-{filename}.json")
+                # The iara receipts predate the measured CPU pricing/profile update; keep
+                # their original digest bound to the archived evidence.
+                self.assertEqual(doc["profileDigest"],
+                    "88f02d97b331c6e086b44a22c886d4975eea458cdb223036a2fd229b30435c35")
                 self.assertEqual(doc["consensusNodes"], nodes)
                 self.assertEqual(doc["coreHash"], "0x" + target()[::-1].hex())
                 account = bytes.fromhex(doc["accountId"].removeprefix("0x"))[::-1]
@@ -119,11 +126,16 @@ class Continuity(unittest.TestCase):
                 self.assertIn("AccountCreated", results[0]["events"])
                 self.assertIn("CustodyRotated", results[-2]["events"])
                 self.assertIn("Transfer", results[-1]["events"])
-                if filename == "PQ-ROTATION":
-                    first, rotated, paid = results
-                    self.assertEqual(bytes.fromhex(first["custodyKeyHash"])[:20], account)
-                    self.assertEqual(first["custodyKeyHash"], rotated["signingKeyHash"])
-                    self.assertNotEqual(rotated["signingKeyHash"], rotated["custodyKeyHash"])
-                    self.assertEqual(rotated["custodyKeyHash"], paid["signingKeyHash"])
-                    new_id = bytes.fromhex(paid["signingKeyHash"])[:20]
-                    self.assertNotEqual(address(proxy(new_id)), doc["proxy"])
+                rotation = doc if filename == "PQ-ROTATION" else doc["pqRotation"]
+                first = rotation["initialPublicDigest"]
+                rotated = rotation["rotatedPublicDigest"]
+                for digest in (first, rotated):
+                    self.assertRegex(digest, r"^[0-9a-f]{64}$")
+                original = proxy(bytes.fromhex(first)[:20])
+                self.assertEqual(original.hex(), rotation["verificationScript"])
+                self.assertEqual(address(original), rotation["proxy"])
+                self.assertNotEqual(address(proxy(bytes.fromhex(rotated)[:20])), rotation["proxy"])
+                self.assertEqual([(r["stage"], r["signingPublicDigest"], r["custodyPublicDigest"], r["epoch"])
+                                  for r in rotation["results"]],
+                                 [("openingPayment", first, first, 1), ("rotation", first, rotated, 2),
+                                  ("rotatedPayment", rotated, rotated, 2)])

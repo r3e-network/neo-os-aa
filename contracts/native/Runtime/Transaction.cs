@@ -492,16 +492,14 @@ namespace Neo.Network.P2P.Payloads
                         || proofBlob.IsEmpty)
                         return VerifyResult.Invalid;
                     byte tag = proofBlob.Span[0];
-#if SMARTACCOUNT_PAYMASTER
                     if (tag == SmartAccount.ProofTagFee)
                     {
                         if (i != 0 || (SystemFee == 0 && NetworkFee == 0)
-                            || !settings.IsHardforkEnabled(Hardfork.HF_Paymaster, ValidUntilBlock)
+                            || !settings.IsHardforkEnabled(Hardfork.HF_Iara, ValidUntilBlock)
                             || !SmartAccount.TryReadSponsorshipTemplate(this, out _))
                             return VerifyResult.Invalid;
                         continue;
                     }
-#endif
                     if (tag is not (SmartContract.Native.SmartAccountProtocol.ProofTagSingle
                         or SmartContract.Native.SmartAccountProtocol.ProofTagBootstrap
                         or SmartContract.Native.SmartAccountProtocol.ProofTagThreshold

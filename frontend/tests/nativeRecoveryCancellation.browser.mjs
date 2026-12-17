@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { A, H, I, accountId, createNativeFixture, custodyKeyHash, memberClassicKeyHash } from './fixtures/nativeRpcFixture.js';
+import { A, B, H, I, accountId, createNativeFixture, custodyKeyHash, memberClassicKeyHash } from './fixtures/nativeRpcFixture.js';
 import { openNativeWorkspace } from './fixtures/nativeBrowser.js';
 
 test('editing a session hash releases the form and preserves a newer localized error', { timeout: 90_000 }, async (t) => {
@@ -67,7 +67,7 @@ test('editing a session hash releases the form and preserves a newer localized e
   assert.equal(await summaries.count(), 0);
   assert.equal(rpc.calls.length, beforeBatch);
   rpc.state.sessions.set(memberClassicKeyHash, A([
-    I(250), H('d2a4cff31913016155e38e474a2c06d08be276cf'), I('9007199254740993'), I(2), I(2), I(150000000), I(0),
+    I(250), H('d2a4cff31913016155e38e474a2c06d08be276cf'), I('9007199254740993'), I(2), I(2), I(150000000), I(0), B(''),
   ]));
   await page.setViewportSize({ width: 375, height: 800 });
   await zhField.fill([memberClassicKeyHash, '', 'bb'.repeat(32), '0x' + memberClassicKeyHash.toUpperCase()].join('\n'));

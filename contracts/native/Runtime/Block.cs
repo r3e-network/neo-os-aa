@@ -231,11 +231,7 @@ namespace Neo.Network.P2P.Payloads
                 }
                 context.AddTransaction(tx);
             }
-#if SMARTACCOUNT_PAYMASTER
             return SmartContract.PaymasterCandidate.Validate(settings, snapshot, this);
-#else
-            return true;
-#endif
         }
 
         internal bool HasSufficientTransactionFeeBalances(DataCache snapshot,

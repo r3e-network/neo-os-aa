@@ -1,11 +1,15 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useI18n } from '@/i18n';
-import { measureSingleKeyWitnesses } from '@/shared/nativeSmartAccount.mjs';
+import UovRegistrationNotice from '@/features/native/UovRegistrationNotice.vue';
+import { measureSingleKeyWitnesses, PREFERRED_PQC_SCHEME_ID, SCHEMES } from '@/shared/nativeSmartAccount.mjs';
 
 const { t, locale } = useI18n();
 const schemes = [
+  SCHEMES[PREFERRED_PQC_SCHEME_ID],
   { id: 4, name: 'ML-DSA-65' },
+  SCHEMES[8],
+  SCHEMES[3],
   { id: 1, name: 'ECDSA · secp256r1' },
   { id: 2, name: 'ECDSA · secp256k1' },
 ];
@@ -82,6 +86,7 @@ const bytes = n => n.toLocaleString(locale.value) + ' B';
             <dd>{{ t('comparison.entry') }}</dd>
           </div>
         </dl>
+        <UovRegistrationNotice v-if="selected === 3" />
       </div>
       <details>
         <summary>{{ t('comparison.detail') }}</summary>

@@ -189,7 +189,7 @@ namespace Neo.SmartContract.Native
 
         internal static byte[] EncodeSession(SessionKeyRecord session)
         {
-            byte[] buf = new byte[SessionSize];
+            byte[] buf = new byte[SessionSize + session.CallConstraint.Length];
             buf[0] = SmartAccountProtocol.RecordSchemaVersion;
             buf[1] = session.ScopeMode;
             BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(2, 4), session.ValidUntilBlock);
@@ -198,28 +198,35 @@ namespace Neo.SmartContract.Native
             BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(34, 8), session.Epoch);
             BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(42, 8), session.RosterGen);
             BinaryPrimitives.WriteUInt64BigEndian(buf.AsSpan(50, 8), session.SessionEpoch);
+            session.CallConstraint.Span.CopyTo(buf.AsSpan(SessionSize));
             return buf;
         }
 
+        // Modes 1 and 2 are a fixed 58 B. Mode 3 appends its call constraint.
         internal static SessionKeyRecord DecodeSession(ReadOnlyMemory<byte> bytes)
         {
             ReadOnlySpan<byte> s = bytes.Span;
-            var (maxFee, epoch, rosterGen, sessionEpoch) = ReadSessionFields(s);
+            var (maxFee, epoch, rosterGen, sessionEpoch) = ReadSessionFields(bytes);
+            ReadOnlyMemory<byte> constraint = s.Length > SessionSize ? bytes[SessionSize..] : default;
             return new SessionKeyRecord(s[1], BinaryPrimitives.ReadUInt32BigEndian(s.Slice(2, 4)),
-                new UInt160(s.Slice(6, UInt160.Length)), maxFee, epoch, rosterGen, sessionEpoch);
+                new UInt160(s.Slice(6, UInt160.Length)), maxFee, epoch, rosterGen, sessionEpoch, constraint);
         }
 
-        private static (ulong MaxFee, ulong Epoch, ulong RosterGen, ulong SessionEpoch) ReadSessionFields(ReadOnlySpan<byte> s)
+        private static (ulong MaxFee, ulong Epoch, ulong RosterGen, ulong SessionEpoch) ReadSessionFields(ReadOnlyMemory<byte> bytes)
         {
-            if (s.Length != SessionSize || s[0] != SmartAccountProtocol.RecordSchemaVersion)
+            ReadOnlySpan<byte> s = bytes.Span;
+            if (s.Length < SessionSize || s[0] != SmartAccountProtocol.RecordSchemaVersion)
                 throw new FormatException("Malformed session key record.");
             byte scopeMode = s[1];
             ulong maxFee = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(26, 8));
             ulong epoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(34, 8));
             ulong rosterGen = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(42, 8));
             ulong sessionEpoch = BinaryPrimitives.ReadUInt64BigEndian(s.Slice(50, 8));
-            if ((scopeMode != SmartAccountProtocol.SessionScopeDirectContract && scopeMode != SmartAccountProtocol.SessionScopeCalledByGuard)
-                || !s.Slice(6, UInt160.Length).ContainsAnyExcept((byte)0) || maxFee == 0 || epoch < 1)
+            bool bound = scopeMode == SmartAccountProtocol.SessionScopeBoundCall;
+            if ((scopeMode != SmartAccountProtocol.SessionScopeDirectContract
+                    && scopeMode != SmartAccountProtocol.SessionScopeCalledByGuard && !bound)
+                || !s.Slice(6, UInt160.Length).ContainsAnyExcept((byte)0) || maxFee == 0 || epoch < 1
+                || (bound ? !SmartAccount.TryParseCallConstraint(bytes, SessionSize, out _) : s.Length != SessionSize))
                 throw new FormatException("Invalid session key constraints.");
             return (maxFee, epoch, rosterGen, sessionEpoch);
         }
@@ -228,7 +235,7 @@ namespace Neo.SmartContract.Native
         internal static bool IsCurrentSessionSlot(ReadOnlyMemory<byte> bytes, AccountControlRecord control, out bool revoked)
         {
             revoked = IsRevokedSessionTombstone(bytes, out ulong epoch, out ulong rosterGen, out ulong sessionEpoch);
-            if (!revoked) (_, epoch, rosterGen, sessionEpoch) = ReadSessionFields(bytes.Span);
+            if (!revoked) (_, epoch, rosterGen, sessionEpoch) = ReadSessionFields(bytes);
             return epoch == control.AuthorityEpoch && rosterGen == control.RosterGen && sessionEpoch == control.SessionEpoch;
         }
 
@@ -333,9 +340,9 @@ namespace Neo.SmartContract.Native
         internal byte[][] Members { get; } = members;
     }
 
-    /// <summary>Dual-mode scoped AI-Agent session key (<c>0x59 || accountId || sessionKeyHash</c>).</summary>
+    /// <summary>Three-mode AI-Agent session key (<c>0x59 || accountId || sessionKeyHash</c>).</summary>
     internal sealed class SessionKeyRecord(byte scopeMode, uint validUntilBlock, UInt160 allowedContract,
-            ulong maxFeePerTx, ulong epoch, ulong rosterGen, ulong sessionEpoch)
+            ulong maxFeePerTx, ulong epoch, ulong rosterGen, ulong sessionEpoch, ReadOnlyMemory<byte> callConstraint = default)
     {
         internal byte ScopeMode { get; } = scopeMode;
         internal uint ValidUntilBlock { get; } = validUntilBlock;
@@ -344,6 +351,8 @@ namespace Neo.SmartContract.Native
         internal ulong Epoch { get; } = epoch;
         internal ulong RosterGen { get; } = rosterGen;
         internal ulong SessionEpoch { get; } = sessionEpoch;
+        /// <summary>Non-empty only for <see cref="SmartAccountProtocol.SessionScopeBoundCall"/>.</summary>
+        internal ReadOnlyMemory<byte> CallConstraint { get; } = callConstraint;
     }
 
     /// <summary>Sole time-delayed social recovery request (<c>0x5B || accountId</c>).</summary>

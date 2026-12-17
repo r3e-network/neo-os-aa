@@ -5,13 +5,13 @@ import sdk from '../sdk/js/src/index.js';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 
-test('the six wallet tasks partition the current native interface exactly once', () => {
+test('the seven wallet tasks partition the current native interface exactly once', () => {
   const review = read('docs/SA-DESIGN-REVIEW.zh-CN.md');
   const section = review.split('## 用户需要理解多少协议')[1].split('上表把')[0];
   const methods = JSON.parse(read('protocol/smartaccount-native.abi.json')).methods.map(m => m.name);
   const groups = section.split('\n').filter(row => row.startsWith('| ') && row.includes('`'))
     .map(row => [...row.split('|')[2].matchAll(/`(\w+)`/g)].map(match => match[1]));
-  assert.deepEqual(groups.map(names => names.length), [6,3,3,5,5,1]);
+  assert.deepEqual(groups.map(names => names.length), [6,3,3,5,5,1,4]);
   assert.deepEqual(groups.flat().sort(), methods.sort());
 });
 

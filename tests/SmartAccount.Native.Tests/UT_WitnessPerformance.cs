@@ -96,7 +96,7 @@ namespace Neo.UnitTests.SmartContract.Native
             var genesis = BuildThresholdBootstrapProofBlob(2, roster, signatures);
             var threshold = BuildThresholdProofBlob(roster, signatures);
             long cpu = CryptoLib.VerificationCpuUnits(first.SchemeId) + CryptoLib.VerificationCpuUnits(last.SchemeId);
-            var delayed = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_PostQuantum, 1) };
+            var delayed = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_Iara, 1) };
             // A structural check has no inclusion height. Height zero is a real pre-fork block here.
             Assert.IsTrue(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, delayed, null, out _, out _, out _, out _));
             Assert.IsFalse(SmartAccountProtocol.TryParseBootstrapThresholdProof(genesis, delayed, 0, out _, out _, out _, out _));
@@ -193,9 +193,9 @@ namespace Neo.UnitTests.SmartContract.Native
         }
 
         [TestMethod]
-        [DataRow(1, 3428, 13_258_922L)]
-        [DataRow(2, 3494, 14_307_962L)]
-        [DataRow(10, 33211, 113_820_802L)]
+        [DataRow(1, 3428, 36_851_882L)]
+        [DataRow(2, 3494, 37_900_922L)]
+        [DataRow(10, 33211, 349_750_402L)]
         public void WitnessPerformanceSignedBatch(int signers, int expectedBytes, long expectedFee)
         {
             var settings = SaSettings;

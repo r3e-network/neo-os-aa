@@ -6,7 +6,7 @@
 
 ### One account, one verification script
 
-`HF_PostQuantum` enables the scheme registry. When `SmartAccountEnabled` is true, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. The explicit height must be at least the fork height. Omit it when the service is disabled. Before activation only the original transaction rules apply. At H_SA and later, eligible SmartAccount transactions may use the extended invocation limit. Use the next block height for mempool checks and the block's own height for replay.
+Configure one height H in `Hardforks.HF_Iara` for the signature registry, SmartAccount and Paymaster. Omission keeps the historical rules. An explicit zero deploys at genesis. Mempool admission uses the next candidate height and replay uses the block height. Account witnesses require deployment in the committed parent. First deployment at H normally permits opening from H + 1.
 
 1. Derive the single-key `accountId` from the initial tagged key. Fix `VerificationScript = proxyScript(accountId)`. Save the original ID and receiving address.
 2. Use an opening proof (`0x01`) and call `bootstrapAccount` before the first transfer in the same transaction. Later single-key proofs use `0x00`. Nodes resolve the scheme and key on chain.
@@ -186,6 +186,29 @@ const script = sdk.grantSessionKeyScript(accountId, key,
 
 Construction performs no write. A wrong key length or mismatched rotation scheme throws. Check the target, fees, deadlines and active scheme before signing. Keep using `sdk.keyHash(4, publicKey)` in acceptance or detached administrative digests and sign the final transaction script. Review each grant in a batch and the overall budget. All changes commit or roll back together. Failed transactions can still incur fees. Existing byte arguments retain their encoding. Upgrade the SDK without a node migration. If a signing device cannot display this composition, use the original encoding and sign again.
 
+### Bound session calls
+
+`SESSION_SCOPE_BOUND_CALL` (`scopeMode = 3`) narrows a session to one exact call of `allowedContract`. Pass `{ callConstraint }` as the last argument of `grantSessionKeyScript`. The constraint is signed with the grant and stored with the session, so the session is never live without it.
+
+| Kind | Constraint | The one authorized call |
+| --- | --- | --- |
+| `CALL_KIND_FIXED_DATA` (1) | `{ kind: 1, method, data? }` | `method(proxyAddress)` or `method(proxyAddress, data)` with up to 64 bytes |
+| `CALL_KIND_AMOUNT_CAP` (2) | `{ kind: 2, method, maxAmount }` | `method(proxyAddress, amount)` with `0 < amount <= maxAmount` |
+| `CALL_KIND_TRANSFER_CAP` (3) | `{ kind: 3, maxAmount, recipient }` | `transfer(proxyAddress, recipient, amount)` of a NEP-17 token, or the same call with a trailing `null` data argument |
+
+```js
+const constraint = { kind: sdk.CALL_KIND_AMOUNT_CAP, method: 'spend', maxAmount: 1_000_000_000n }
+const grant = sdk.grantSessionKeyScript(accountId, key,
+  sdk.SESSION_SCOPE_BOUND_CALL, target, validUntilBlock, maxFeePerTx, expiryBlock,
+  new Uint8Array(), new Uint8Array(), { callConstraint: constraint })
+const call = sdk.buildSessionCallScript(sdk.proxyAddress(accountId), target,
+  sdk.encodeCallConstraint(constraint), { amount: 500_000_000n })
+```
+
+The agent signs a transaction whose script is exactly that `call`, with the session signer built by `buildSessionSigner(proxyAddress, 3, target)`. `buildSessionCallScript` pushes the arguments in reverse call order, uses `CallFlags.All` and passes `{ amount }` for kinds 2 and 3. The native GAS and NEO tokens declare `transfer(from, to, amount, data)`, so pass `{ amount, transferArguments: 4 }` for them; the script then passes `null` as `data` and the token makes no `onNEP17Payment` callback. The native contract accepts only this script and checks the method ABI against the deployed contract at grant and at every use. The signer scope, both deadlines and `maxFeePerTx` still apply. `getSessionKey` returns the constraint as its eighth field. The constraint binds the contract hash, not a deployment revision, so keep `validUntilBlock` short and show the method and terms to the owner before signing.
+
+A randomized native suite, a 283-case differential corpus and a research Coq model check that this template admits exactly one encoding per call. See the [formal verification report](SA-FORMAL-VERIFICATION.zh-CN.md#boundcall-调用脚本scopemode--3).
+
 ### Threshold and recovery windows
 
 Pass the confirmed height and the two inclusive heights from the pending record to `timelockStatus(height, { readyHeight, endHeight, stale })`. Do not recompute an old deadline from today's block interval. Check the epoch and roster generation for a threshold proposal. Check the epoch, guardian generation and configured guardians for recovery. The boolean `stale` defaults to false. Without a generation check, interpret the result only as timing.
@@ -229,7 +252,7 @@ Read [PACKAGING.md](../sdk/js/PACKAGING.md) before integrating.
 - **Schemes and authority**. `chain.getSchemeInfo(schemeId)` returns a named descriptor or `null` when the scheme is not visible. For IDs above 7 without a trusted classification, the local registry in `chain.schemes()` defaults to family `Unknown` and `isPostQuantum = false`. Each call to `chain.getAccountWithPqStatus(accountId)` refreshes protocol state. The returned `pqStatus` includes `hybridCoAuth` and the five-level `pqSecurityLevel`.
 - **Custody Rotation (`rotateDigest` + `rotateCustodyScript`):** Derive the 32-byte `rotateDigest(...)` (`DsaAdmin` tag `0x01`), either submit empty `oldAuth` (`Uint8Array(0)`) for Witness-First direct entry-frame self-auth (`Transaction` entry signature already checked live) or supply an incumbent signature (`0x00` in Mode 0 or `0x02` quorum in Mode 1, canonicalizing ECDSA signatures via `normalizeLowSEcdsa` if needed), have the newly registered Active key sign it, verify proofs locally via `verifySignature`, and build the NeoVM `Transaction.Script` via `rotateCustodyScript(...)`. Receiving address (`proxyAddress`) remains unchanged.
 - **Off-Chain Login Pinning (`verifyOffchainLogin`):** Enforces `expectedEpoch` and `expectedRosterGen` (and optional `expectedNetworkMagic`) fail-closed unless `allowUnpinnedAuthority: true` is explicitly set.
-- **Built-in M-of-N Threshold & Multi-Witness Fee Estimation (`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`):** `proposeThresholdScript` and `setGuardiansScript` automatically sort member `keyHash` arrays into strict ascending wire order. Use `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)` (`40,320` 15 s floor -> `201,600` on 3 s MainNet) and `estimateTransactionVerificationFee(...)` against the shared `150,000,000` datoshi ceiling before invoking permissionless `applyThresholdScript(accountId)` inside `[readyHeight, endHeight]`.
+- **Built-in M-of-N Threshold & Multi-Witness Fee Estimation (`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`):** `proposeThresholdScript` and `setGuardiansScript` automatically sort member `keyHash` arrays into strict ascending wire order. Use `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)` (`40,320` 15 s floor -> `201,600` on 3 s MainNet) and `estimateTransactionVerificationFee(...)` against the shared `3,000,000,000` datoshi (30 GAS) ceiling before invoking permissionless `applyThresholdScript(accountId)` inside `[readyHeight, endHeight]`.
 
 ### First use of an unfamiliar scheme
 

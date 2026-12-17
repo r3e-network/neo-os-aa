@@ -2,7 +2,7 @@
 
 [中文](README.zh-CN.md) · [Normative Spec (zh-CN)](NEO_SmartAccount_Protocol.md) · [Parameters](profile.json) · [Native ABI](smartaccount-native.abi.json) · [NEP Submissions](neps/README.md)
 
-**Protocol / ABI `1` · Record Schema `1` · Default PQ `ML-DSA-65 (0x04)` · Cross-Family Hash Hedge `SLH-DSA-SHA2-128s (0x07)`**
+**Protocol and ABI `1` · Record schema `1` · Activation `HF_Iara` · Preferred daily key `Falcon-padded-1024 (0x09)`**
 
 ## Account identity and daily signing
 
@@ -12,38 +12,32 @@ New single-key accounts can opt into `neo-sa-origin/v1`. A dedicated ML-DSA-65 c
 
 [Wallet and recovery](../docs/SA-WALLET-EXPERIENCE.md) · [Review the nine draft NEPs](https://github.com/neo-project/proposals/issues/245)
 
-### Before a key change
+## What changes after opening
 
-ML-DSA-65 uses a 5,330 B opening witness and a 3,377 B later single-key witness. The 1,953 B saving is exactly the public key plus its scheme ID. Both totals include the script length prefixes. Price storage, execution and transaction bytes separately.
+The opening proof (`01`) supplies the scheme ID, public key and signature. During execution, `bootstrapAccount` records the scheme and key. Later single-key payments use `00 || signature`. A verifier reads the key from current on-chain authority. Totals below include the invocation script, the 60 B verification script and both length prefixes. Price storage and execution separately.
 
-## Why Witness-First Is Rooted in Neo N3
+| Active PQ signature at Iara | Opening witness | Later payment | Selection considerations |
+|---|---:|---:|---|
+| `09` Falcon-padded-1024 | 3,142 B | 1,348 B | Preferred daily key for a new account. The signer must support this variant. |
+| `04` ML-DSA-65 | 5,330 B | 3,377 B | Existing keys remain usable. A later witness saves 1,953 B. |
+| `03` UOV-Is-pkc | 66,745 B | 161 B | The 66,614 B key record costs 66.614 GAS at 100,000 datoshi/B. A 20 GAS block system fee cap precludes first registration. |
+| `08` SQIsign-I-p324-3 | 352 B | 265 B | Higher verification cost. Back up a 270 B private key or a protected reference. |
 
-Prior prototype designs carried an ERC-4337 execution wrapper (`UserOperation` `S(Array(13))`, `executeUserOp`, `validateUserOp`, on-chain `0x56` nonce storage, single-target call limit, and 9 signing domains). Ethereum needed that wrapper because EOA verification cannot run contract logic and lacks native gas sponsorship.
+Scheme IDs and proof tags are distinct. ECDSA schemes `01` and `02` also activate at Iara. IDs `05`, `06` and `07` stay reserved. If the signer lacks the selected algorithm, stop and notify the user. Never silently choose another algorithm.
 
-Neo N3 **already has** every primitive natively at consensus level:
-1. **`Signers[0]` (`tx.Sender`)** pays GAS natively (built-in sponsorship, no `EntryPoint`).
-2. **`Signers[i].Scopes` (`WitnessScope`)** enforces `None`, `CalledByEntry`, `CustomContracts`, `CustomGroups`, and `WitnessRules`.
-3. **`TriggerType.Verification` + `Contract.verify()`** makes witness verification first-class programmable authorization.
-4. **`Transaction.Nonce` + `ValidUntilBlock` + dBFT single-block finality** eliminates on-chain nonce storage without sequential per-account nonce dependencies (subject to mempool per-account policy quotas).
+## Verification and fee payment on Neo N3
 
-Because no mainnet network has launched yet, SmartAccount drops backward-compatibility baggage and adopts a clean two-layer **Witness-First** architecture:
+1. The wallet builds a native `Transaction v0`. Replay protection uses `Transaction.Nonce`, `ValidUntilBlock` and dBFT finality. Separate signing domains cover transactions (`DsaTx`), administration (`DsaAdmin`), guardians (`DsaGuardian`) and messages (`DsaMsg`).
+2. Under `TriggerType.Verification`, the proxy calls `SmartAccount.verify(accountId, proof)`. The account can use a single key, threshold or scoped session. During execution `Signers[i].Scopes` limits where each witness applies.
+3. `Signers[0]` pays GAS. A user may pay directly or a third party may sign each transaction. With [Paymaster](neps/nep-smartaccount-paymaster.md), the sponsor approves a plan in advance. The user still signs. Only eligible operations that succeed in an accepted block consume plan funds.
 
-| Dimension | Legacy Wrapper Model (ERC-4337 Style) | SmartAccount Witness-First (Neo N3 Native) |
-|---|---|---|
-| Transaction Model | 13-field `UserOperation` + `executeUserOp` | Native Neo N3 `Transaction v0` + `SmartAccount.verify(accountId, proof)` |
-| Script Capability | Single target, single method | **Arbitrary N3 scripts** (batch transfers, DeFi composability, NEO voting, GAS claim) |
-| Replay Protection | On-chain `0x56 ‖ a20 ‖ ns32` storage (costs GAS) | Native `Transaction.Nonce` + `ValidUntilBlock` (**zero storage cost**) |
-| ML-DSA Threshold Limit | **4-of-10** (capped by 16 KiB serializer) | **10-of-10** (33,096 B / 0.806 GAS < 1.5 GAS `MaxVerificationGas`) |
-| SLH-DSA Threshold Limit | Impossible (2-of-3 > 16 KiB) | **8-of-10** (62,854 B / 1.278 GAS < 67,072 B witness ceiling) |
-| Signing domains | Previous draft | **4** (`DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`) |
-| Native ABI | 19 methods / 7 events / 19-field release table | **23 methods / 13 events** / dual-mode AI sessions + `getTxSessionKey` + `revokeAllSessions` + social recovery + `verifyMessage` + `getAccount` + `getProtocolInfo` |
-| User Decode Surcharge | Unconditional `4,096` CPU surcharge per entry | **0** extra decode surcharge |
+The [deployment guide](../docs/engineering/IARA.md) explains the common height H for the registry, SmartAccount and Paymaster. Verification depends on the committed parent. If the service deploys at H, an opening or installation of a plan can first occur at H + 1. The new plan can first pay at H + 2.
 
 ## Directory Contents
 
 - [`NEO_SmartAccount_Protocol.md`](NEO_SmartAccount_Protocol.md) — Complete normative specification (`REQ-SA-*`).
-- [`profile.json`](profile.json) — Machine-readable profile (`JCS = 1,627 B`, `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`).
-- [`smartaccount-native.abi.json`](smartaccount-native.abi.json) — Closed 23-method / 13-event SmartAccount native ABI.
+- [`profile.json`](profile.json) — Machine-readable profile (`JCS = 1,917 B`, `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`).
+- [`smartaccount-native.abi.json`](smartaccount-native.abi.json) — Closed 27-method / 13-event SmartAccount native ABI.
 - [`requirements.json`](requirements.json) — Stable requirement registry (`55` requirements across `16` domains).
 - [`gen_vectors.py`](gen_vectors.py) and [`vectors.json`](vectors.json) cover the proxy, four domains, proof sizes and wallet examples.
 - [`verify_protocol.py`](verify_protocol.py) — Fail-closed offline verification suite checking JCS digest, NeoVM script opcodes, vectors, ABI parity, requirement anchors, and NEP-1 compliance.

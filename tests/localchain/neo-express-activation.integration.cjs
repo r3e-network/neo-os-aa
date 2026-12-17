@@ -19,7 +19,7 @@ async function atHeight(rpc, height) {
   }
 }
 
-test('delayed HF_PostQuantum requires the deployed service in the parent on all four nodes',
+test('delayed HF_Iara requires the deployed service in the parent on all four nodes',
   { timeout: 480_000 }, async t => {
     const activationHeight = 16;
     const host = await startExpress(4, { activationHeight });
@@ -45,7 +45,7 @@ test('delayed HF_PostQuantum requires the deployed service in the parent on all 
     const wire = Buffer.from(transaction.serialize(true), 'hex').toString('base64');
     await Promise.all(nodes.map(async ({ rpc }) => {
       const { protocol } = await rpc('getversion', []);
-      const fork = protocol.hardforks.find(h => h.name === 'PostQuantum');
+      const fork = protocol.hardforks.find(h => h.name === 'Iara');
       assert.equal(fork?.blockheight, activationHeight);
     }));
     const funding = await host.fund(sdk.toNeoAddress(proxy), 10);
@@ -61,7 +61,10 @@ test('delayed HF_PostQuantum requires the deployed service in the parent on all 
         assert.equal(await rpc('getblockcount', []), parent + 1);
       }
       await atHeight(rpc, activationHeight);
-      assert.equal((await rpc('getcontractstate', [sdk.CORE_HASH])).hash, sdk.CORE_HASH);
+      const { hash, manifest } = await rpc('getcontractstate', [sdk.CORE_HASH]);
+      assert.equal(hash, sdk.CORE_HASH);
+      assert.equal(manifest.abi.methods.length, 27);
+      assert.equal(manifest.abi.events.length, 13);
     }));
     assert.equal((await host.rpc('sendrawtransaction', [wire])).hash, txid);
     const observations = await Promise.all(nodes.map(async ({ rpc, inclusion }) => {
@@ -69,6 +72,7 @@ test('delayed HF_PostQuantum requires the deployed service in the parent on all 
       assert.equal(block.index, activationHeight + 1);
       assert.equal(await rpc('getrawtransaction', [txid, false]), wire);
       const chain = await sdk.discoverAccount(rpc, trust);
+      assert.deepEqual({ ...chain.schemeStatuses }, { 1: 1, 2: 1, 3: 1, 4: 1, 5: 0, 6: 0, 7: 0, 8: 1, 9: 1 });
       const account = await chain.getAccount(id);
       assert.equal(account.epoch, 1n);
       assert.deepEqual(account.custodyKeyHash, hash);

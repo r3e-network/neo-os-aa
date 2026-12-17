@@ -103,10 +103,6 @@ namespace Neo
         /// </summary>
         public ulong TemporaryStorageMaxTTL { get; init; }
 
-        public bool SmartAccountEnabled { get; init; } = true;
-
-        public uint? SmartAccountActivationHeight { get; init; }
-
         /// <summary>
         /// Sets the block height from which a hardfork is activated.
         /// </summary>
@@ -223,6 +219,10 @@ namespace Neo
         /// <returns>The loaded <see cref="ProtocolSettings"/>.</returns>
         public static ProtocolSettings Load(IConfigurationSection section)
         {
+            if (section.GetSection("Hardforks:HF_SmartAccountV1").Exists() || section.GetSection("Hardforks:HF_AccountRekey").Exists()
+                || section.GetSection("SmartAccountEnabled").Exists() || section.GetSection("SmartAccountActivationHeight").Exists()
+                || section.GetSection("Hardforks:HF_PostQuantum").Exists() || section.GetSection("Hardforks:HF_Paymaster").Exists())
+                throw new ArgumentException("Set Hardforks:HF_Iara for the signature registry, SmartAccount and Paymaster.");
             Custom = new ProtocolSettings
             {
                 Network = section.GetValue("Network", Default.Network),
@@ -241,10 +241,6 @@ namespace Neo
                 MaxValidUntilBlockIncrement = section.GetValue("MaxValidUntilBlockIncrement", Default.MaxValidUntilBlockIncrement),
                 TemporaryStorageMaxTTL = section.GetValue("TemporaryStorageMaxTTL", Default.TemporaryStorageMaxTTL),
                 InitialGasDistribution = section.GetValue("InitialGasDistribution", Default.InitialGasDistribution),
-                SmartAccountEnabled = section.GetValue("SmartAccountEnabled", Default.SmartAccountEnabled),
-                SmartAccountActivationHeight = section.GetSection("SmartAccountActivationHeight") is { } saSec && saSec.Exists()
-                    ? uint.Parse(saSec.Value ?? throw new FormatException("SmartAccountActivationHeight must be a UInt32 scalar."), System.Globalization.CultureInfo.InvariantCulture)
-                    : null,
                 Hardforks = section.GetSection("Hardforks").Exists()
                     ? EnsureOmmitedHardforks(section.GetSection("Hardforks").GetChildren().ToDictionary(p => Enum.Parse<Hardfork>(p.Key, true), p => uint.Parse(p.Value!))).ToImmutableDictionary()
                     : Default.Hardforks
@@ -286,15 +282,15 @@ namespace Neo
         /// </summary>
         /// <param name="hardfork">The hardfork to check.</param>
         /// <returns><see langword="true"/> if the hardfork is opt-in; otherwise, <see langword="false"/>.</returns>
-        private static bool IsOptInHardfork(Hardfork hardfork) => hardfork is Hardfork.HF_SmartAccountV1
+        private static bool IsOptInHardfork(Hardfork hardfork) => hardfork is Hardfork.HF_Iara
+            or Hardfork.HF_SmartAccountV1
             or Hardfork.HF_AccountRekey
-#if SMARTACCOUNT_PAYMASTER
-            or Hardfork.HF_Paymaster
-#endif
             or Hardfork.HF_PostQuantum;
 
         private static void CheckingHardfork(ProtocolSettings settings)
         {
+            if (settings.Hardforks.Keys.Any(hf => !Enum.IsDefined(hf) || hf > Hardfork.HF_Iara))
+                throw new ArgumentException("Unknown or obsolete fork in the Iara account profile.");
             var allHardforks = Enum.GetValues(typeof(Hardfork)).Cast<Hardfork>().ToList();
             // Check for continuity in configured hardforks
             var sortedHardforks = settings.Hardforks.Keys
@@ -325,33 +321,11 @@ namespace Neo
                     throw new ArgumentException($"Invalid hardfork configuration: {sortedHardforks[i]} is configured to activate at block {settings.Hardforks[sortedHardforks[i]]}, which is greater than {sortedHardforks[i + 1]} at block {settings.Hardforks[sortedHardforks[i + 1]]}. Earlier hardforks must activate at lower block numbers than later hardforks.");
                 }
             }
-#if SMARTACCOUNT_PAYMASTER
-            if (settings.Hardforks.TryGetValue(Hardfork.HF_Paymaster, out uint paymentHeight) &&
-                (!settings.TryGetSmartAccountActivationHeight(out uint accountHeight) || paymentHeight < accountHeight))
-                throw new ArgumentException("HF_Paymaster requires SmartAccount at or before the fee fork.");
-#endif
-            if (!settings.SmartAccountEnabled && settings.SmartAccountActivationHeight is not null)
-            {
-                throw new ArgumentException("SmartAccountActivationHeight cannot be configured when SmartAccountEnabled is false.");
-            }
-            if (settings.SmartAccountActivationHeight is { } saExplicit)
-            {
-                if (!settings.Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight) || saExplicit < pqHeight)
-                    throw new ArgumentException("SmartAccountActivationHeight must be >= HF_PostQuantum (Layer-0) activation height.");
-            }
         }
 
-        /// <summary>Resolves the effective activation height for <see cref="Native.SmartAccount"/> when enabled.</summary>
-        public bool TryGetSmartAccountActivationHeight(out uint height)
-        {
-            if (SmartAccountEnabled && Hardforks.TryGetValue(Hardfork.HF_PostQuantum, out uint pqHeight))
-            {
-                height = SmartAccountActivationHeight ?? pqHeight;
-                return height >= pqHeight;
-            }
-            height = 0;
-            return false;
-        }
+        /// <summary>The registry, account and fee methods share the Iara schedule.</summary>
+        public bool TryGetSmartAccountActivationHeight(out uint height) =>
+            Hardforks.TryGetValue(Hardfork.HF_Iara, out height);
 
         /// <summary>Checks whether <see cref="Native.SmartAccount"/> is active at <paramref name="index"/>.</summary>
         public bool IsSmartAccountEnabled(uint index) =>

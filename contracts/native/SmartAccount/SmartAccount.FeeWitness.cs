@@ -1,7 +1,6 @@
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
-#if SMARTACCOUNT_PAYMASTER
 using Neo.Extensions;
 using Neo.Network.P2P.Payloads;
 using Neo.Persistence;
@@ -16,7 +15,7 @@ public sealed partial class SmartAccount
     internal const byte ProofTagFee = 0x05;
 
     internal sealed record Sponsorship(UInt160 SponsorId, byte[] PlanId, UInt160 AccountId, byte[] KeyHash,
-        UInt160? Token, UInt160? Source, BigInteger Amount, SponsoredAction? Action = null);
+        UInt160? Token, UInt160? Source, BigInteger Amount, SponsoredAction? Action = null, byte OpeningScheme = 0);
 
     // Only a proxy can use the reserved tag. Other N3 programs may independently push the same byte.
     internal static bool IsFeeWitness(Transaction tx) => TryReadFeePayer(tx, out _);
@@ -98,7 +97,7 @@ public sealed partial class SmartAccount
         if (!SmartAccountProtocol.IsProxyVerificationScript(tx.Witnesses[1].VerificationScript.Span, out var accountId)
             || !TryReadProxyProof(tx, 1, out var opening)
             || !SmartAccountProtocol.TryParseBootstrapProof(opening.Span, out var scheme, out var publicKey, out _)
-            || scheme.Id != SignatureScheme.MlDsa65)
+            || !scheme.IsPostQuantum)
             return false;
 
         if (!SmartAccountProtocol.TryReadBootstrapPrefix(tx.Script, out var requestedId) || requestedId != accountId)
@@ -119,7 +118,7 @@ public sealed partial class SmartAccount
 
         byte[] keyHash = CryptoLib.ComputeKeyHash(scheme.Id, publicKey);
         if (SmartAccountProtocol.GetAccountIdFromKeyHash(keyHash) != accountId) return false;
-        claim = new(sponsorId, planId.ToArray(), accountId, keyHash, token, source, amount);
+        claim = new(sponsorId, planId.ToArray(), accountId, keyHash, token, source, amount, OpeningScheme: scheme.Id);
         return true;
     }
 
@@ -138,7 +137,7 @@ public sealed partial class SmartAccount
             || tx.ValidUntilBlock < height)
             return false;
         if (request.Action is null && (AccountExists(snapshot, request.AccountId)
-            || CryptoLib.GetSchemeStatus(settings, height, SignatureScheme.MlDsa65) != SignatureSchemeStatus.Active))
+            || CryptoLib.GetSchemeStatus(settings, height, request.OpeningScheme) != SignatureSchemeStatus.Active))
             return false;
         try
         {
@@ -165,4 +164,3 @@ public sealed partial class SmartAccount
         return true;
     }
 }
-#endif

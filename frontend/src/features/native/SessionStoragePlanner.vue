@@ -19,6 +19,7 @@
       <input v-model="registered" type="checkbox" class="size-4 shrink-0 accent-emerald-700" />
       {{ t('nativeInspector.storageRegistered') }}
     </label>
+    <UovRegistrationNotice v-if="schemeId === 3 && !registered" />
     <div v-if="registered" class="mb-4 space-y-2">
       <label class="block font-semibold">
         {{ t('nativeInspector.storagePrior') }}
@@ -55,9 +56,10 @@
 </template>
 
 <script setup>
+import UovRegistrationNotice from './UovRegistrationNotice.vue';
 import { computed, ref } from 'vue';
 import { useI18n } from '@/i18n';
-import { estimateSessionStorage } from '../../shared/nativeSmartAccount.mjs';
+import { estimateSessionStorage, PREFERRED_PQC_SCHEME_ID } from '../../shared/nativeSmartAccount.mjs';
 import { formatGas } from './nativeWorkspace.js';
 
 const props = defineProps({ network: { type: Object, required: true } });
@@ -75,7 +77,7 @@ const labels = computed(() => ({
   revokeAll: 'nativeInspector.storageRevokeAll',
 }));
 const active = computed(() => props.network.schemeStatuses.filter(row => row.registrationBytes !== null));
-const selected = ref(null);
+const selected = ref(PREFERRED_PQC_SCHEME_ID);
 const schemeId = computed({
   get: () => active.value.find(row => row.id === selected.value)?.id ?? active.value[0]?.id,
   set: value => { selected.value = value; },

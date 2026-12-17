@@ -13,7 +13,10 @@ revision instead of the SmartAccount surface.
 Two independent gates, both additive and never rewriting sources:
 
 * Budget: the SmartAccount-specific line count must stay at or below ``--budget``
-  (default 4,373).
+  (default 4,700). The ratchet moves only when a reviewed feature lands in the
+  native source: it was raised from 4,373 to 4,700 on 2026-12-17 to admit the
+  ``scopeMode = 3`` BoundCall session-call matcher (``SmartAccount.SessionCalls.cs``)
+  and the Falcon-1024 / SQIsign-I post-quantum verifiers.
 * Ownership: module policy belongs to the user-space modules under
   ``contracts/modules`` and ``contracts/plugins``. The native core must not
   1. declare a storage prefix from the module-owned ``0x80..0xFF`` range,
@@ -32,7 +35,7 @@ import sys
 
 
 SCHEMA = "smartaccount-native-source-budget/v1"
-BUDGET = 4373
+BUDGET = 4700
 #: Shared Neo N3 native base, not SmartAccount-specific code.
 EXCLUDED_FILES = frozenset({"NativeContract.cs"})
 #: The native core owns the reserved half of the storage key space. Installed

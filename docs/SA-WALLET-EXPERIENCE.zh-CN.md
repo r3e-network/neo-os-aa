@@ -93,7 +93,7 @@ ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,
 
 ### 一个账户，一份验证脚本
 
-`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
+注册表、SmartAccount 和 Paymaster 统一配置 `HF_Iara` 高度 H。省略时沿用历史规则，显式 0 表示创世部署。内存池按下一候选块高度准入，重放按原块高度判断。账户见证要求已提交的父状态包含服务。若在 H 首次部署，通常从 H + 1 才能开户。
 
 1. 用初始带标签公钥派生单钥 `accountId`，固定 `VerificationScript = proxyScript(accountId)`。钱包保存原始标识和收款地址。
 2. 首笔付款用 `0x01` 证明，调用 `bootstrapAccount` 后继续转账。后续单签用 `0x00` 证明。算法和公钥从链上读取。
@@ -105,7 +105,7 @@ ML-DSA-65 单钥开户见证为 5,330 B，后续单签为 3,377 B。少传的 1,
 
 新建可换钥账户使用 SmartAccount 代理地址。首笔交易用 `0x01` 证明开户，合约在执行阶段将算法和公钥登记至 `0x60`。支付时按原始账户 ID 查询 `getAccount` 和 `getKey`，核对授权后只推入 `0x00 ‖ rawSig`。首次写入 ML-DSA-65 密钥行按 1,990 B 计费，后续每笔单签调用脚本少传 1,953 B。其他状态写入与交易费用另计。
 
-新建 SmartAccount 默认推荐网络已启用 `Active` 的 **ML-DSA-65（`0x04`）**（`HF_PostQuantum` 基线 Active 方案为 `01/02/04`；`03` UOV-Is-pkc、`05` FN-DSA-512、`06` Falcon-padded-512 与 `07` SLH-DSA-SHA2-128s 在首发均为 Reserved）。若网络尚未启用 ML-DSA-65，钱包应明示“本网络尚未启用 ML-DSA-65”，严禁静默降级至经典 ECDSA 或 Reserved 算法。
+`HF_Iara` 启用 `01`、`02`（ECDSA）、`03`（UOV-Is-pkc）、`04`（ML-DSA-65）、`08`（SQIsign-I p324_3）和 `09`（Falcon-padded-1024）。`05`、`06`、`07` 保留。 新建账户优先推荐 Falcon-padded-1024。先核对网络状态、签名器和备份能力。保留 ML-DSA-65 选项，禁止静默切换算法。[Iara 指南](engineering/IARA.md)比较了 UOV 登记成本和 SQIsign 验签时间。
 
 已建户时，读取 `getRecovery(accountId)` 的第一个字段。`guardianThresholdM > 0` 表示已配置守护人。尚未配置或已经清空守护人的账户返回 `[0, guardianGen, [], Null]`，下次更新时须沿用读到的代际。只有账户与恢复相关记录均不存在时，整个返回值才是 `Null`。
 

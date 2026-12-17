@@ -5,8 +5,8 @@
 Use a separate artifacts directory for each native build. Follow the [overlay
 prerequisites](README.md#neo-express-integration). Set `NEOOS_NATIVE_CORE_SOURCE`
 to the integrated Neo source tree and `UovIsPkcSourceDir` to its built UOV
-source directory. The test build needs the existing native UOV library even
-though the transactions below use ML-DSA-65 and P-256.
+source directory. The host needs the native UOV and SQIsign libraries for all Iara profiles.
+The fork test also uses a Falcon-padded-1024 signature from the SDK test dependencies.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $env:NEO_EXPRESS_ARTIFACTS = Join-Path $env:TEMP ('sa-pm-' + [guid]::NewGuid())
 $project = 'tests/SmartAccount.Native.Tests/SmartAccount.Tests.csproj'
 dotnet test $project -c Release --artifacts-path $env:NEO_EXPRESS_ARTIFACTS `
-    -p:EnablePaymaster=true "-p:UovIsPkcSourceDir=$env:UovIsPkcSourceDir" `
+    "-p:UovIsPkcSourceDir=$env:UovIsPkcSourceDir" `
     -p:UovIsPkcAutoBuild=false -p:UovIsPkcFetch=false `
     '-p:WarningsNotAsErrors=MSTEST0017%3BMSTEST0032%3BMSTEST0037'
 node --test --test-concurrency=1 tests/localchain/neo-express-paymaster.active.cjs `
@@ -23,7 +23,7 @@ node --test tests/localchain/paymaster-receipts.test.cjs
 ```
 
 To repeat the complete run with the same assembly, use the following command
-after the native build. The 12 base scenarios also require the storage probe
+after the native build. The storage scenarios also require the probe
 compiler described in the [integration instructions](README.md#four-validator-verification).
 
 ```powershell
@@ -34,22 +34,21 @@ node --test --test-concurrency=1 @($base.FullName) tests/localchain/neo-express-
 The warning list applies to the pinned integration tree's existing MSTest
 assertions. The build keeps the analyzers enabled. The runner compares the overlay's
 production `Neo.dll` with the `node/Neo.dll` copy staged by the test build.
-It loads the production library and rejects the [instrumented test variant](../../docs/engineering/CRYPTO-TEST-ISOLATION.md). Each configured network uses the [dBFT patch](../../contracts/native/Runtime/DBFTPlugin.patch)
-on a temporary archive of the pinned plugin source. The control uses the
-installed plugin in the private runtime. The original checkouts and global
+It loads the production library and rejects the [instrumented test variant](../../docs/engineering/CRYPTO-TEST-ISOLATION.md). Each network uses the [dBFT patch](../../contracts/native/Runtime/DBFTPlugin.patch)
+on a temporary archive of the pinned plugin source. The original checkouts and global
 Neo Express installation stay unchanged.
 
 For a reusable host, pass a newly created empty directory outside any Git worktree to
-`pwsh -NoProfile -File tests/localchain/build-neo-express.ps1 -Work $dir -Paymaster`
+`pwsh -NoProfile -File tests/localchain/build-neo-express.ps1 -Work $dir`
 with the same artifacts variable set. Inside a worktree, Git may skip patches to the archived plugin or host source. Run `dotnet "$dir/runtime/neoxp.dll" --version`.
 Only the test host's plugin enables the rebuild diagnostic. Each test
 creates and removes its own private network.
 
 ## Transactions
 
-Run `node --test tests/localchain/neo-express-paymaster.active.cjs` from the repository root with the [Neo Express prerequisites](README.md#neo-express-integration) and an **extension-enabled local build**. Use this test only on the disposable four-validator network created by the runner. The network must activate SmartAccount and the [fee sponsorship draft](../../protocol/neps/nep-smartaccount-paymaster.md) at genesis. The runner checks the committed manifest on every node and fails on a v1-only build. The [v1 control](neo-express-sponsorship.integration.cjs) remains separate.
+Run `node --test tests/localchain/neo-express-paymaster.active.cjs` from the repository root with the [Neo Express prerequisites](README.md#neo-express-integration) and the production Iara build. Use this test only on the disposable four-validator network created by the runner. The network activates Iara at genesis. The runner checks the complete 27-method, 13-event manifest on every node. The [ordinary payment control](neo-express-sponsorship.integration.cjs) leaves the fee plan unset.
 
-The sponsor first opens an ordinary ML-DSA-65 account and signs its plan management calls. User transactions contain only the sponsor's 65-byte fee witness in slot 0, with scope `None` and invocation `0C 01 05`. For opening, a new ML-DSA-65 user signs in slot 1. For migration, a separate GAS holder signs in slot 2. For an application call, an existing signer uses slot 1 and there is no third signer. The plan ID comes from the actual management transaction, network, native contract and sponsor authority. The test compares it to the management result and to `getFeePlan` on every node. It uses direct read-only RPC calls because the v1 SDK expects the base ABI.
+The sponsor first opens an ordinary ML-DSA-65 account and signs its plan management calls. User transactions contain only the sponsor's 65-byte fee witness in slot 0, with scope `None` and invocation `0C 01 05`. For opening, a new ML-DSA-65 user signs in slot 1. For migration, a separate GAS holder signs in slot 2. For an application call, an existing signer uses slot 1 and there is no third signer. The plan ID comes from the actual management transaction, network, native contract and sponsor authority. The test compares it to the management result and to `getFeePlan` on every node. The runner compares direct RPC reads with the independently encoded management request.
 
 To check the published wire vectors, both signed transactions and the targeted terms without starting a network, run `node --test --test-name-pattern="wire" tests/localchain/neo-express-paymaster.active.cjs`. The offline checks decode each transaction, verify the user and source signatures, compare the sponsor witness with the fixed fee-only encoding and check the lengths and byte order of the plan restrictions below.
 
@@ -73,7 +72,7 @@ All four nodes must agree on refusals and confirm that no rejected request consu
 
 ## Application sponsorship for existing users
 
-Run `node --test --test-name-pattern="application" tests/localchain/neo-express-paymaster.active.cjs` with the application-enabled build and the same `nccs` 3.9.1 compiler used by the storage tests. This scenario deploys the [claim probe](PaymasterClaimProbe.cs) on a separate disposable four-validator chain. It writes only its own public report to `out/neo-express-paymaster-application.json`. Use the `wire` filter above to check the serialization and signatures without running Neo Express.
+Run `node --test --test-name-pattern="application" tests/localchain/neo-express-paymaster.active.cjs` with the same Iara build and the same `nccs` 3.9.1 compiler used by the storage tests. This scenario deploys the [claim probe](PaymasterClaimProbe.cs) on a separate disposable four-validator chain. It writes only its own public report to `out/neo-express-paymaster-application.json`. Use the `wire` filter above to check the serialization and signatures without running Neo Express.
 
 The sponsor signs a plan for a deployed method named `claim(Hash160, ByteArray)`. Mode 3 appends the target script hash, little-endian deployment ID (4 bytes), update counter (2 bytes) and per-user limit (4 bytes) to the common prefix. A one-byte length precedes each of the method name and fixed data. Zero data length selects a one-argument method. The wire test checks both arities. The deployed example uses 68 bytes. Setting the address flag and adding two signer hashes produces 108 bytes. An existing P-256 account signs in slot 1 with `CalledByEntry`. Only the fee witness occupies slot 0. The script commits to the plan ID, calls the target once with flags `0x0B` and asserts a true result. It performs no SmartAccount opening or token transfer.
 
@@ -118,14 +117,8 @@ sample](../../docs/engineering/NEO-EXPRESS-PAYMASTER.json) independently.
 [Native import tests](../SmartAccount.Native.Tests/UT_PaymasterCandidate.cs)
 compare all stored values after rejecting a block and replaying its replacement.
 
-## Delayed activation and omitted configuration
+## Genesis and delayed activation
 
-Run `node --test tests/localchain/neo-express-paymaster.fork.cjs` separately with the same extension-enabled Neo assembly. Both disposable four-validator networks start with SmartAccount at genesis. One configures Paymaster at block 12. The other omits the setting and keeps the host's default consensus plugin. The first transaction opens the owner account under the base ABI on each network.
+Run `node --test tests/localchain/neo-express-paymaster.fork.cjs` on disposable four-validator networks. Set only `HF_Iara`. One network activates at genesis. The other schedules Iara at height 12. Before the fork an ordinary transfer funds the future proxy and the account service is absent. At the fork the complete 27-method, 13-event service appears with the nine-entry registry. A sponsor can open only after that state is committed.
 
-| Committed block | Paymaster at 12 | Setting omitted |
-| --- | --- | --- |
-| 11 | 23 base methods | 23 base methods |
-| 12 | Extension installed, 27 methods and no plan | 23 base methods |
-| 13 | First management call commits and all nodes read the same plan | 23 base methods |
-
-Each sample must finish at the requested tip. Missing the observation window fails the run. The test compares the full method signatures, 13 events, the nine-field discovery result and the linked version-zero headers across all four nodes. The owner signs a version-zero management transaction only for the configured network. Its plan must be in the parent state before any sponsored opening can use it. The separate active test covers sponsored transfers.
+The owner opens with ML-DSA-65, then signs a plan. Each observer checks its committed terms, fee budget, count, height, header and transaction bytes. A new user opens using a Falcon-padded-1024 signature with no GAS and no per-transaction sponsor signature. Validators must agree on the registered key, the sponsor debit and the exhausted plan. In the [control](neo-express-sponsorship.integration.cjs), the same fee tag without an installed plan cannot move funds.

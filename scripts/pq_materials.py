@@ -52,7 +52,7 @@ def load(proto):
             ]:
                 raise ValueError(f"TC-4 measurement drift for {cells[0]}")
             rows.append(cells)
-    if [r[0] for r in rows] != ["01", "02", "03", "04", "06", "07"]:
+    if [r[0] for r in rows] != [f"{s['id']:02}" for s in profile["scheme"] if s["keyBytes"] is not None]:
         raise ValueError("Incomplete signature registry TC-4 matrix")
     return {"protocol": "pq", "profile": profile, "vectors": vectors, "tc4": rows,
             "sources": [(name, sha256(text.replace("\r\n", "\n").encode()).hexdigest())

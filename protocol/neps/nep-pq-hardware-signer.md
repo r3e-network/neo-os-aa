@@ -25,7 +25,7 @@ Post-quantum signatures alter hardware-wallet engineering across buffer sizes, t
 
 Related drafts pending NEP numbering: [Post-Quantum Signature Algorithms for Neo N3](https://github.com/neo-project/proposals/issues/246), [SmartAccount Witness-First Native Account](https://github.com/neo-project/proposals/issues/247), [Post-Quantum Wallet Key Derivation](https://github.com/neo-project/proposals/issues/258).
 
-The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in RFC 2119. This specification inherits scheme identifiers `01`–`07`, wire limits (`witnessInvocationMaxBytes = 67,072`), and `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6` (`REQ-SA-ENC-004`..`005`) from `nep-pq-native-witness`, and `SmartAccount` domain preimages (`DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`) from `nep-smartaccount`. It defines strictly a Layer-2 host/device protocol with zero consensus changes.
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in RFC 2119. This specification inherits scheme identifiers `01`–`09`, wire limits (`witnessInvocationMaxBytes = 67,072`), and `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e` (`REQ-SA-ENC-004`..`005`) from `nep-pq-native-witness`, and `SmartAccount` domain preimages (`DsaTx`, `DsaAdmin`, `DsaGuardian`, `DsaMsg`) from `nep-smartaccount`. It defines strictly a Layer-2 host/device protocol with zero consensus changes. The account network activates these rules at `HF_Iara`. Signers must check current authority when they sign.
 
 ### 1. Verifiable Device Capability Declaration
 
@@ -50,10 +50,10 @@ A host MUST query the SmartAccount service at the target network and check its a
 
 Host wallets MUST enforce all five checks before dispatching any key-derivation or signing request:
 
-1. **Scheme membership:** `schemes` MUST be a non-empty subset of network-recognized non-banned scheme IDs in `0x01`–`0xFF` (baseline `{1, 2, 3, 4, 6, 7}` plus any active/retiring scheme descriptor discovered from `getSchemeInfo`); scheme `05` (`FN-DSA-512-reserved`), `00`, or unknown IDs without registered wire sizes MUST cause immediate device rejection.
+1. **Scheme membership:** `schemes` MUST be a non-empty subset of network-recognized non-banned scheme IDs in `0x01`–`0xFF` (baseline `{1, 2, 3, 4, 6, 7, 8, 9}` plus any active/retiring scheme descriptor discovered from `getSchemeInfo`); scheme `05` (`FN-DSA-512-reserved`), `00`, or unknown IDs without registered wire sizes MUST cause immediate device rejection.
 2. **Self-consistency check:** `maxWitnessBytes` bounds any single returned/streamed witness item (`P(pk)`, `P(sig)`, or `P(proofBlob)`), while `maxInvocationBytes` bounds the complete `InvocationScript`. Hosts MUST reject self-contradictory capability objects (for example, declaring `03` (`66,679` B opening invocation, `66,581` B `P(pk)`) while advertising `maxInvocationBytes < 66,679` or `maxWitnessBytes < 66,581`, or declaring `04` (`3,312` B `P(sig)`) while advertising `maxWitnessBytes < 3,312`).
 3. **Unauthenticated downgrade floor:** An unauthenticated or unsigned capability declaration MUST default the host session to classic-only (`[1, 2]`) with an explicit security warning and MUST NOT authorize PQ signing.
-4. **Live chain alignment (`Active` vs. `Retiring` vs. `Reserved`):** Even when a device advertises a `Reserved (0)` scheme (e.g. `03`, `06`, `07`), hosts and devices MUST block all key generation, registration, and signing for `Reserved (0)` schemes on the target network. For `Retiring (2)` schemes on the target network, hosts and devices MUST block new key registration, `bootstrapAccount` (single-key `0x01` and direct threshold `0x04`), new custody or recovery targets, new session grants, and additions to threshold or guardian rosters, while PERMITTING outbound spend and custody-migration signing (`DsaTx`, and `DsaAdmin(0x01)` old-key authorization) accompanied by a mandatory `"RETIRING SCHEME — MIGRATE"` trusted-display warning.
+4. **Live chain alignment (`Active` vs. `Retiring` vs. `Reserved`):** Even when a device advertises a `Reserved (0)` scheme (e.g. `06`, `07`), hosts and devices MUST block all key generation, registration, and signing for `Reserved (0)` schemes on the target network. For `Retiring (2)` schemes on the target network, hosts and devices MUST block new key registration, `bootstrapAccount` (single-key `0x01` and direct threshold `0x04`), new custody or recovery targets, new session grants, and additions to threshold or guardian rosters, while PERMITTING outbound spend and custody-migration signing (`DsaTx`, and `DsaAdmin(0x01)` old-key authorization) accompanied by a mandatory `"RETIRING SCHEME — MIGRATE"` trusted-display warning.
 5. **Deterministic pre-flight refusal:** If a requested transaction or witness item exceeds `maxInvocationBytes` or `maxWitnessBytes`, the host MUST fail closed prior to transport transmission.
 
 ### 2. Trusted-Display Clear-Signing Contract
@@ -86,9 +86,13 @@ Every transport frame carries an explicit **16-byte** header `ASCII("SA") [2 B: 
 | `04` SmartAccount `0x01` Inv | `5,266` | `110` | `23` | `24` | `24` |
 | `04` SmartAccount `0x00` Inv | `3,313` | `70` | `14` | `15` | `15` |
 | `07` SmartAccount `0x01` Inv (Reserved) | `7,893` | `165` | `34` | `35` | `36` |
-| `03` UOV Native pk (Reserved) | `66,576` | `1,387` | `279` | `292` | `298` |
+| `03` UOV public key | `66,576` | `1,387` | `279` | `292` | `298` |
+| `08` SmartAccount `0x01` Inv | `288` | `6` | `2` | `2` | `2` |
+| `08` SmartAccount `0x00` Inv | `203` | `5` | `1` | `1` | `1` |
+| `09` SmartAccount `0x01` Inv | `3,078` | `65` | `13` | `14` | `14` |
+| `09` SmartAccount `0x00` Inv | `1,284` | `27` | `6` | `6` | `6` |
 
-Hardware wallets SHOULD prioritize scheme `04` (`ML-DSA-65-pure`) at launch; support for `03` (`UOV-Is-pkc`, `66,576` B pk) MUST remain disabled on memory-constrained devices until bounded-RAM streaming key/signature processing is demonstrated and verified.
+Devices supporting Falcon-padded-1024 (`09`) MUST provide fresh signing randomness and protect the sampler against side-channel leakage. A device offering SQIsign (`08`) MUST protect the full 270-byte secret and MUST reject seed-only restoration. Support for `03` (`UOV-Is-pkc`, `66,576` B pk) MUST remain disabled on memory-constrained devices until bounded-RAM streaming key/signature processing is demonstrated and verified.
 
 #### 3.2 Mandatory Reassembly Integrity
 
@@ -97,7 +101,7 @@ Hardware wallets SHOULD prioritize scheme `04` (`ML-DSA-65-pure`) at launch; sup
 
 ### 4. Firmware Verification & Side-Channel Requirements
 
-1. **Post-quantum firmware authentication:** Every hardware device advertising PQ schemes MUST authenticate firmware updates over `SHA256(firmwareImage)` using an active network-recognized PQ scheme (`ML-DSA-65-pure` `04` at launch, or any subsequent `Active (1)` PQ scheme `!= 05`; `Reserved` or `Retiring` PQ schemes MUST NOT satisfy fresh firmware PQ quorum checks) against a manufacturer-anchored vendor key, and MAY require multi-family hybrid co-signatures (e.g., Lattice `04` + Hash `07`, or a complete classical co-signature tuple). Accepting classic-only or partial classic firmware signatures once PQ firmware protection is active is forbidden; transition periods MUST be disclosed truthfully.
+1. **Post-quantum firmware authentication:** Every hardware device advertising PQ schemes MUST authenticate firmware updates over `SHA256(firmwareImage)` using an active network-recognized PQ scheme (for example `ML-DSA-65-pure` `04`; `Reserved` or `Retiring` PQ schemes MUST NOT satisfy fresh firmware PQ quorum checks) against a manufacturer-anchored vendor key, and MAY require multi-family hybrid co-signatures (e.g., Lattice `04` + Hash `07`, or a complete classical co-signature tuple). Accepting classic-only or partial classic firmware signatures once PQ firmware protection is active is forbidden; transition periods MUST be disclosed truthfully.
 2. **Anti-downgrade monotonic counter:** Bootloaders MUST bind firmware images to a strictly monotonic firmware version counter and reject rollback attempts fail-closed.
 3. **Side-channel resistance:** Implementations generating or signing with PQ keys MUST employ constant-time arithmetic, masking/blinding over secret polynomials and rejection-sampling loops, and zeroized ephemeral RAM buffers immediately after signing.
 
@@ -109,7 +113,7 @@ For a threshold return, the device MUST recognize `M=0, N=1`, display the target
 
 The host can assemble the proof outside the device. During opening the device verifies the key binding and signs the transaction digest. Later it confirms the same account ID, verifies live authority and returns a signature. The host builds one proof push in either case.
 
-Separating hardware signer rules from `neo-pq-keystore` keeps host/device transport framing, clear-signing displays, and vendor firmware verification cleanly decoupled from software keystore formats. Prohibiting blind raw-digest signing for `DsaTx`, `DsaAdmin`, `DsaGuardian`, and `DsaMsg` eliminates entire classes of compromised-host attacks where malware trick-signs custody rotations or unbounded session grants. Enforcing `ML-DSA-65-pure` firmware verification closes the classic bootloader downgrade gap.
+Separating hardware signer rules from `neo-pq-keystore` keeps host/device transport framing, clear-signing displays, and vendor firmware verification cleanly decoupled from software keystore formats. Prohibiting blind raw-digest signing for `DsaTx`, `DsaAdmin`, `DsaGuardian`, and `DsaMsg` eliminates entire classes of compromised-host attacks where malware trick-signs custody rotations or unbounded session grants. Verify updates against a pinned post-quantum firmware root and reject rollback.
 
 ## Backwards Compatibility
 
@@ -137,7 +141,7 @@ Using the scheme `04` key derived from the `nep-pq-key-derivation` fixture `xi(0
 
 1. (a) Clear-signing a structured `DsaAdmin(0x04 GrantSession)` governance request (`105` B reconstructed domain preimage, excluding the separate action fields and transport metadata) MUST reconstruct `SHA256(preimage) == 517deebe314f21c55a671181c810b86c0dcb02c12df423d9d79cda00c472e69e` (`vectors.json`), display `scopeMode`, `allowedContract`, `maxFeePerTx`, `validUntilBlock`, `expiryBlock`, and `sessionEpoch`, and stream back the `3,309`-byte raw `ML-DSA-65` signature across `14` APDU chunks (`13 * 239 + 202 = 3,309` B); (b) streaming the complete `5,266`-byte opening `04` invocation script across `23` APDU chunks (`22 * 239 + 8 = 5,266` B) MUST verify whole-message SHA-256 on reassembly.
 2. Submitting an unframed 32-byte raw digest for consensus signing or dropping/corrupting chunk #12 of 23 MUST fail closed without emitting a signature.
-3. All implementations MUST bind `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`.
+3. All implementations MUST bind `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`.
 
 ## Implementations
 

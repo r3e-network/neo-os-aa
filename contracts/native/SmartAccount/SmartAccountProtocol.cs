@@ -29,9 +29,9 @@ namespace Neo.SmartContract.Native
     {
         internal const byte ProtocolVersion = 1;
         internal const byte RecordSchemaVersion = 1;
-        internal const byte PreferredPqcSchemeId = SignatureScheme.MlDsa65;
+        internal const byte PreferredPqcSchemeId = SignatureScheme.FalconPadded1024;
 
-        internal const string ProfileDigestHex = "66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6";
+        internal const string ProfileDigestHex = "7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e";
         internal static readonly byte[] ProfileDigestBytes = Convert.FromHexString(ProfileDigestHex);
 
         internal const long BaseCpuUnits = 32768L;
@@ -63,6 +63,8 @@ namespace Neo.SmartContract.Native
 
         internal const byte SessionScopeDirectContract = 1;
         internal const byte SessionScopeCalledByGuard = 2;
+        /// <summary>Contract boundary of mode 1 plus one exact call fixed by a trailing call constraint.</summary>
+        internal const byte SessionScopeBoundCall = 3;
 
         internal const byte ProofTagSingle = 0x00;
         internal const byte ProofTagBootstrap = 0x01;
@@ -500,8 +502,10 @@ namespace Neo.SmartContract.Native
             return SHA256.HashData(preimage);
         }
 
+        // The constraint is empty for scope modes 1 and 2, which keeps their 77-byte preimage unchanged.
         internal static byte[] ComputeGrantSessionPayloadHash(ReadOnlySpan<byte> sessionKeyHash,
-            byte scopeMode, UInt160 allowedContract, uint validUntilBlock, ulong maxFeePerTx, uint expiryBlock, ulong sessionEpoch)
+            byte scopeMode, UInt160 allowedContract, uint validUntilBlock, ulong maxFeePerTx, uint expiryBlock, ulong sessionEpoch,
+            ReadOnlySpan<byte> callConstraint = default)
         {
             if (sessionKeyHash.Length != KeyHashSize) throw new FormatException(ErrorKeyHashMalformed);
             Span<byte> preimage = stackalloc byte[KeyHashSize + 1 + UInt160.Length + sizeof(uint) + sizeof(ulong) + sizeof(uint) + sizeof(ulong)];
@@ -513,7 +517,11 @@ namespace Neo.SmartContract.Native
             BinaryPrimitives.WriteUInt64LittleEndian(preimage[o..], maxFeePerTx); o += sizeof(ulong);
             BinaryPrimitives.WriteUInt32LittleEndian(preimage[o..], expiryBlock); o += sizeof(uint);
             BinaryPrimitives.WriteUInt64BigEndian(preimage[o..], sessionEpoch);
-            return SHA256.HashData(preimage);
+            if (callConstraint.IsEmpty) return SHA256.HashData(preimage);
+            byte[] extended = new byte[preimage.Length + callConstraint.Length];
+            preimage.CopyTo(extended);
+            callConstraint.CopyTo(extended.AsSpan(preimage.Length));
+            return SHA256.HashData(extended);
         }
 
         internal static byte[] ComputeRevokeSessionPayloadHash(ReadOnlySpan<byte> sessionKeyHash, uint expiryBlock)
@@ -635,7 +643,7 @@ namespace Neo.SmartContract.Native
             return true;
         }
 
-        // Appended below BuildCallTail (line 152..162) to preserve scripts/native_purity.py anchor offsets.
+        // Appended below BuildCallTail (line 154..164) to preserve scripts/native_purity.py anchor offsets.
         internal const uint RecoveryWindowBlocks = 40320u;
         internal const byte ProofTagBootstrapThreshold = 0x04;
         internal const byte ThresholdGenesisDomainByte = 0x02;

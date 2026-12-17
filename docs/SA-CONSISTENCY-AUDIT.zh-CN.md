@@ -1,8 +1,12 @@
 # SmartAccount 与后量子协议一致性复核
 
-2026-12-13 · 协议 v1 · 原生 ABI v1 · 记录 Schema 1
+2026-12-14 · 协议 v1 · 原生 ABI v1 · 记录 Schema 1
 
-本次以工作区的[主规范](../protocol/NEO_SmartAccount_Protocol.md)、[参数表](../protocol/profile.json)和[原生 ABI](../protocol/smartaccount-native.abi.json)为依据，核对八份 NEP、原生覆盖层、SDK、客户端说明、前端帮助及双语出版物。参数指纹为 `66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`。规范正文的文件 SHA-256 为 `af3d1785789a2cee1d4cbab32f6bacc47861f80d1d0cb68c2ff65379d2b16795`。参数指纹不覆盖正文编辑。
+本次以工作区的[主规范](../protocol/NEO_SmartAccount_Protocol.md)、[参数表](../protocol/profile.json)和[原生 ABI](../protocol/smartaccount-native.abi.json)为依据，核对九份 NEP、原生覆盖层、SDK、客户端说明、前端帮助及双语出版物。参数指纹为 `7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`。规范正文的文件 SHA-256 为 `ed420d1c86d00fe32b84546d726ef149708e0eab5d3f05661b86cc5bf624ae44`。参数指纹不覆盖正文编辑。
+
+## Iara 验证范围
+
+[统一激活与算法选择](engineering/IARA.md)对应 27 个方法、13 个事件与九份 NEP。推荐签名方案只影响新账户选择。ML-DSA-65 仍可使用，已登记账户继续读取原方案。[验证记录](engineering/VERIFICATION-AND-GATES.md)列出两个构建的覆盖范围。[公开核心复核](engineering/IARA-EXPRESS-PUBLIC.zh-CN.md)记录了四节点执行结果和钱包补测。下列带日期的历史结果保留用于对照，不能充当本次发布凭据。
 
 ## 2026-12-13 定稿复核
 
@@ -41,11 +45,11 @@
 
 | 核对项 | 一致口径 | 校验依据 |
 | --- | --- | --- |
-| 激活关系 | HF_PostQuantum 先启用算法表，账户服务可同高或随后启用。 | [网络设置](../contracts/native/Runtime/ProtocolSettings.cs) |
+| 激活关系 | HF_Iara 同时激活注册表、SmartAccount 和 Paymaster，使用时检查父状态。 | [网络设置](../contracts/native/Runtime/ProtocolSettings.cs) |
 | 创世和治理 | 单钥与门限创世的身份派生不同。入口帧空证明可复用同笔开户见证。离线消息只接受当前模式的单钥或门限证明。 | [治理分支](../contracts/native/SmartAccount/SmartAccount.Governance.cs)与[账户 NEP](../protocol/neps/nep-smartaccount.md) |
 | 高度窗口 | 提案和恢复各有独立的延迟和窗口。15 秒基线为 40,320 块，3 秒时各 201,600 块。直接门限创世无初始提案。 | [时间锁计算](../contracts/native/SmartAccount/SmartAccountProtocol.cs)与[编译指令证明](../formal/coq/SmartAccountCil.v) |
 | 记录与恢复 | 门限提案头含两个保留零字节。活跃会话 58 B，吊销记录 25 B。已建户而守护人为空时仍保留代际。 | [记录编码器](../contracts/native/SmartAccount/SmartAccountRecords.cs)与[钱包说明](SA-WALLET-EXPERIENCE.zh-CN.md) |
-| 计量与算法 | UOV 公钥 66,576 B，开户调用脚本 66,679 B。首发激活 01、02、04。05 永久保留，03、06、07 的预算示例不表明已经激活。 | [参数和黄金向量](../protocol/vectors.json)与[算法说明](SA-POST-QUANTUM.zh-CN.md) |
+| 计量与算法 | UOV 公钥 66,576 B，开户调用脚本 66,679 B。激活 01、02、03、04、08、09，推荐 09，05 至 07 保留。 | [参数和黄金向量](../protocol/vectors.json)与[算法说明](SA-POST-QUANTUM.zh-CN.md) |
 | RPC | 基线算法表下按账户 ID 查询，先独立发现协议，再批量读取五项账户数据。两次请求分别与 neon-js 编码核对。回环 RPC 另测门限模式拒绝单签、恢复单钥后读取最新代际与公钥、登记密钥缺失时停止签名。 | [本地回环测试](../tests/localchain/native-rpc-transport.test.mjs) |
 | 出版物 | SmartAccount 中英文版各有 32 页白皮书、25 页演示。后量子签名中英文版各有 24 页白皮书、22 页演示。两套材料均在 PPT 第 3 页和 PDF 第 4 页新增账户授权总图，后续图文顺延一页。每本白皮书保留 12 章，目录链接与书签对应各章首页。每份演示附独立讲稿，区分协议证明、CIL 证明、具体向量和运行测试。 | [生成器](../scripts/build_materials.py)、[回归检查](../scripts/test_materials.py)与[验证台账](engineering/VERIFICATION-AND-GATES.md) |
 
@@ -53,7 +57,7 @@
 
 [签名前读取对照](engineering/NEO-EXPRESS-VERIFICATION.zh-CN.md#签名前读取对照)覆盖 ML-DSA-65 开户、复用、换入 P-256 和同址付款。新增四项独立的[编码回归测试](../scripts/witness_encoding.test.mjs)，确认开户与付款使用相同的 NeoVM 长度边界。共享 SDK 的覆盖率更新为本轮测量值。此前的原生测试总数与编译指令证据沿用原记录。该次读取对照未修改原生实现、ABI、协议指纹或 NEP。
 
-## 本地复核记录
+## 旧版本本地复核记录（不代表 Iara 验证结果）
 
 另在单验证人 [Neo Express 私链](engineering/NEO-EXPRESS-VERIFICATION.zh-CN.md)通过真实 RPC 报价、广播并读取区块和日志。合约执行、代际、扣费与余额均有链上核对。[三组费用对照](engineering/NEO-EXPRESS-FEE-COMPARISON.json)覆盖单独开户和开户即支付，11 笔交易的签名前后报价均与区块网络费一致。[支付接口复验](engineering/NEO-EXPRESS-GAS-PAYMENT.json)还逐笔核对了六次支付的脚本、签名前预计余额与实际转账回执。该单节点网络使用独立编译的原生覆盖层和适配后的 Express 客户端。
 

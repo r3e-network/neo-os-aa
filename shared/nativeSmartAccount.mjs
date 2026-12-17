@@ -2,8 +2,9 @@
 // All Uint8Array hashes (UInt160 / UInt256) use raw wire order; display helpers reverse at the UI boundary.
 
 export const CORE_HASH = '0x398dc3f0227d7efac5533ed5ce9937390c158084';
-export const PROFILE_DIGEST = '66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6';
+export const PROFILE_DIGEST = '7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e';
 export const PROTOCOL_VERSION = 1;
+export const PREFERRED_PQC_SCHEME_ID = 9;
 export const RECORD_SCHEMA_VERSION = 1;
 
 export const BASELINE_MILLISECONDS_PER_BLOCK = 15000;
@@ -20,7 +21,7 @@ export const APP_DOMAIN_MAX_BYTES = 256;
 export const BASE_CPU_UNITS = 32768;
 export const CONTRACT_CALL_CPU_UNITS = 32768;
 export const HUYAO_PROXY_OPCODE_FEMTO_UNITS = 17381;
-export const MAX_VERIFICATION_GAS_DATOSHI = 150000000n;
+export const MAX_VERIFICATION_GAS_DATOSHI = 3000000000n;
 
 export const CONTRACT_CALL_INTEROP = '627d5b52';
 export const GAS_TOKEN_HASH = '0xd2a4cff31913016155e38e474a2c06d08be276cf';
@@ -28,6 +29,12 @@ export const CRYPTOLIB_HASH = '0x726cb6e0cd8628a1350a611384688911ab75f51b';
 
 export const SESSION_SCOPE_DIRECT_CONTRACT = 1;
 export const SESSION_SCOPE_CALLED_BY_GUARD = 2;
+/** Scope mode 3: the mode 1 contract boundary plus one exact call fixed by a call constraint. */
+export const SESSION_SCOPE_BOUND_CALL = 3;
+/** Call constraint kinds stored in the `0x59` record of a scope mode 3 session. */
+export const CALL_KIND_FIXED_DATA = 1;
+export const CALL_KIND_AMOUNT_CAP = 2;
+export const CALL_KIND_TRANSFER_CAP = 3;
 
 export const ACTION_ROTATE = 1;
 export const ACTION_PROPOSE_THRESHOLD = 2;
@@ -60,11 +67,13 @@ export const HARDWARE_TRANSPORTS = Object.freeze({
 export const SCHEMES = Object.freeze({
   1: Object.freeze({ id: 1, name: 'secp256r1-SHA256-prehashed', family: 'ECDSA', keyBytes: 33, signatureBytes: 64, verificationCpuUnits: 32768n, launchStatus: 'Active' }),
   2: Object.freeze({ id: 2, name: 'secp256k1-SHA256-prehashed', family: 'ECDSA', keyBytes: 33, signatureBytes: 64, verificationCpuUnits: 32768n, launchStatus: 'Active' }),
-  3: Object.freeze({ id: 3, name: 'UOV-Is-pkc-OV16-160-64', family: 'MQ', keyBytes: 66576, signatureBytes: 96, verificationCpuUnits: 524288n, launchStatus: 'Reserved' }),
-  4: Object.freeze({ id: 4, name: 'ML-DSA-65-pure', family: 'Lattice', keyBytes: 1952, signatureBytes: 3309, verificationCpuUnits: 262144n, launchStatus: 'Active' }),
+  3: Object.freeze({ id: 3, name: 'UOV-Is-pkc-OV16-160-64', family: 'MQ', keyBytes: 66576, signatureBytes: 96, verificationCpuUnits: 32768n, launchStatus: 'Active' }),
+  4: Object.freeze({ id: 4, name: 'ML-DSA-65-pure', family: 'Lattice', keyBytes: 1952, signatureBytes: 3309, verificationCpuUnits: 1048576n, launchStatus: 'Active' }),
   5: Object.freeze({ id: 5, name: 'FN-DSA-512-reserved', family: 'Lattice', keyBytes: null, signatureBytes: null, verificationCpuUnits: null, launchStatus: 'Reserved' }),
   6: Object.freeze({ id: 6, name: 'Falcon-padded-512', family: 'Lattice', keyBytes: 897, signatureBytes: 666, verificationCpuUnits: 524288n, launchStatus: 'Reserved' }),
   7: Object.freeze({ id: 7, name: 'SLH-DSA-SHA2-128s-pure', family: 'Hash', keyBytes: 32, signatureBytes: 7856, verificationCpuUnits: 524288n, launchStatus: 'Reserved' }),
+  8: Object.freeze({ id: 8, name: 'SQIsign-I-p324-3', family: 'Isogeny', keyBytes: 83, signatureBytes: 200, verificationCpuUnits: 8388608n, launchStatus: 'Active' }),
+  9: Object.freeze({ id: 9, name: 'Falcon-padded-1024', family: 'Lattice', keyBytes: 1793, signatureBytes: 1280, verificationCpuUnits: 262144n, launchStatus: 'Active' }),
 });
 
 const U64 = (1n << 64n) - 1n;
@@ -205,7 +214,7 @@ export function createSchemeRegistry(extensions = {}) {
     }
     const id = u8(raw.id, 'scheme.id');
     if (id === 0) fail('scheme id 0 is invalid');
-    if (id <= 7 && raw === SCHEMES[id]) continue;
+    if (raw === SCHEMES[id]) continue;
     if (id === 5) {
       fail('scheme id 5 (FN-DSA-512-reserved) cannot be overridden or activated');
     }
@@ -228,16 +237,17 @@ export function createSchemeRegistry(extensions = {}) {
     const isPostQuantum = typeof raw.isPostQuantum === 'boolean'
       ? raw.isPostQuantum
       : (family !== 'ECDSA' && family !== 'Unknown');
-    if (id <= 7) {
+    if (SCHEMES[id]) {
       const base = SCHEMES[id];
       if (
-        keyBytes !== base.keyBytes
+        raw.name !== base.name
+        || keyBytes !== base.keyBytes
         || signatureBytes !== base.signatureBytes
         || verificationCpuUnits !== base.verificationCpuUnits
         || family !== base.family
         || isPostQuantum !== (base.family !== 'ECDSA')
       ) {
-        fail(`baseline scheme ${id} wire sizes, verificationCpuUnits, and family cannot be mutated`);
+        fail(`baseline scheme ${id} name, wire sizes, verificationCpuUnits, and family cannot be mutated`);
       }
     }
     if (launchStatus === 'Active' && (keyBytes === null || signatureBytes === null || verificationCpuUnits === null)) {
@@ -295,6 +305,7 @@ export function decodeTaggedPublicKey(tagged, options = {}) {
   return Object.freeze({ schemeId: tagged[0], publicKey: Uint8Array.from(tagged.subarray(1)) });
 }
 
+// neo-sa-origin/v1 must reproduce existing accounts independently of the preferred daily key.
 export const ORIGIN_SCHEME_ID = 4;
 
 export function isPostQuantumScheme(schemeId, schemes = SCHEMES) {
@@ -673,9 +684,16 @@ export function grantSessionKeyScript(
   expiryBlock,
   authProof = new Uint8Array(),
   trailingScript = new Uint8Array(),
+  options = {},
 ) {
-  if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD) {
-    fail('scopeMode must be 1 (DirectContract) or 2 (CalledByGuard)');
+  if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD
+    && scopeMode !== SESSION_SCOPE_BOUND_CALL) {
+    fail('scopeMode must be 1 (DirectContract), 2 (CalledByGuard) or 3 (BoundCall)');
+  }
+  // Only a bound call carries a constraint. It is signed by the owner together with the session.
+  const callConstraint = options?.callConstraint === undefined ? new Uint8Array() : encodeCallConstraint(options.callConstraint);
+  if (scopeMode === SESSION_SCOPE_BOUND_CALL ? callConstraint.length === 0 : callConstraint.length !== 0) {
+    fail('callConstraint is required for scopeMode 3 (BoundCall) and MUST be empty for scope modes 1 and 2');
   }
   const target = typeof allowedContract === 'string'
     ? hash160(fromDisplayHash160(allowedContract), 'allowedContract')
@@ -695,12 +713,114 @@ export function grantSessionKeyScript(
       target,
       validUntil,
       feeCap,
+      callConstraint,
       u32(expiryBlock, 'expiryBlock'),
       normalizedAuth,
     ],
     15,
     trailingScript,
   );
+}
+
+// Encode the call constraint of a scope mode 3 session:
+//   U8(kind) || U8(methodLength) || method || kind-specific terms
+//   kind 1: U8(dataLength) || data            -> method(proxyAddress[, data])
+//   kind 2: BE64(maxAmount)                   -> method(proxyAddress, amount), 0 < amount <= maxAmount
+//   kind 3: BE64(maxAmount) || recipient20    -> transfer(proxyAddress, recipient, amount[, null])
+export function encodeCallConstraint(constraint) {
+  if (!constraint || typeof constraint !== 'object' || Array.isArray(constraint)) {
+    fail('callConstraint must be an object');
+  }
+  const { kind } = constraint;
+  if (kind !== CALL_KIND_FIXED_DATA && kind !== CALL_KIND_AMOUNT_CAP && kind !== CALL_KIND_TRANSFER_CAP) {
+    fail(`callConstraint kind ${kind} must be 1, 2 or 3`);
+  }
+  let { method } = constraint;
+  if (kind === CALL_KIND_TRANSFER_CAP) {
+    if (method !== undefined && method !== 'transfer') fail('a transfer cap can only name the method "transfer"');
+    method = 'transfer';
+  }
+  if (typeof method !== 'string' || method.length < 1 || method.length > 32 || !/^[A-Za-z][A-Za-z0-9_]*$/.test(method)) {
+    fail('callConstraint method must match [A-Za-z][A-Za-z0-9_]* and be at most 32 characters');
+  }
+  const methodBytes = Uint8Array.from(method, (character) => {
+    const code = character.charCodeAt(0);
+    if (code > 0x7f) fail('callConstraint method must be ASCII');
+    return code;
+  });
+  const cap = (value) => be64(
+    uint(toU64(value, 'maxAmount'), (1n << 64n) - 1n, 'maxAmount', 1n),
+    'maxAmount',
+  );
+  let terms;
+  if (kind === CALL_KIND_FIXED_DATA) {
+    const data = constraint.data === undefined ? new Uint8Array() : constraint.data;
+    if (!(data instanceof Uint8Array) || data.length > 64) fail('callConstraint data must be a Uint8Array of at most 64 bytes');
+    terms = concat(b(data.length), data);
+  } else if (kind === CALL_KIND_AMOUNT_CAP) {
+    terms = cap(constraint.maxAmount);
+  } else {
+    const recipient = normalizeDisplayHash160(constraint.recipient, 'recipient').wire;
+    if (recipient.every((byte) => byte === 0)) fail('callConstraint recipient must not be zero');
+    terms = concat(cap(constraint.maxAmount), recipient);
+  }
+  return concat(b(kind, methodBytes.length), methodBytes, terms);
+}
+
+// Build the one transaction script that a scope mode 3 session accepts. Every push is minimal and the
+// script is `PUSH arguments (reverse call order).. PACK PUSH15 PUSH method PUSH target SYSCALL Contract.Call ASSERT`.
+// PACK takes the stack top as the first argument, so the last argument is pushed first. PUSH15 is CallFlags.All,
+// which a native token's transfer requires.
+// `call` carries the free inputs of kind 2 and kind 3: `{ amount }`, plus `{ transferArguments: 4 }` when the token's
+// `transfer` takes a trailing data argument (native GAS and NEO do); the session then always passes `null` for it.
+export function buildSessionCallScript(proxyAddress, allowedContract, callConstraint, call = {}) {
+  const { wire: proxy } = normalizeDisplayHash160(proxyAddress, 'proxyAddress');
+  const { wire: target } = normalizeDisplayHash160(allowedContract, 'allowedContract');
+  if (!(callConstraint instanceof Uint8Array)) fail('callConstraint must be the result of encodeCallConstraint');
+  const encoded = callConstraint;
+  const methodLength = encoded[1];
+  const methodBytes = encoded.subarray(2, 2 + methodLength);
+  const terms = encoded.subarray(2 + methodLength);
+  const amount = () => {
+    const value = call?.amount === undefined ? undefined : BigInt(call.amount);
+    if (value === undefined || value <= 0n) fail('call.amount must be a positive integer');
+    return value;
+  };
+  let arguments_;
+  if (encoded[0] === CALL_KIND_FIXED_DATA) {
+    arguments_ = terms[0] === 0 ? [proxy] : [proxy, terms.subarray(1)];
+  } else if (encoded[0] === CALL_KIND_AMOUNT_CAP) {
+    if (amount() > bytesToBigInt(terms)) fail('call.amount exceeds the session maxAmount');
+    arguments_ = [proxy, amount()];
+  } else {
+    if (amount() > bytesToBigInt(terms.subarray(0, 8))) fail('call.amount exceeds the session maxAmount');
+    const transferArguments = call?.transferArguments === undefined ? 3 : call.transferArguments;
+    if (transferArguments !== 3 && transferArguments !== 4) fail('call.transferArguments must be 3 or 4');
+    arguments_ = [proxy, terms.subarray(8), amount()];
+    if (transferArguments === 4) arguments_.push(null);
+  }
+  // Reverse call order: null is PUSH0, integers are minimal integer pushes and addresses are minimal data pushes.
+  const pushes = [...arguments_].reverse().map((argument) => {
+    if (argument === null) return pushSmallInt(0);
+    return typeof argument === 'bigint' ? pushInt(argument) : pushBytes(argument);
+  });
+  return concat(
+    ...pushes,
+    pushSmallInt(arguments_.length),
+    b(0xc0), // PACK
+    pushSmallInt(15), // CallFlags.All
+    pushBytes(methodBytes),
+    pushBytes(target),
+    b(0x41),
+    CONTRACT_CALL_BYTES,
+    b(0x39), // ASSERT
+  );
+}
+
+function bytesToBigInt(bytes) {
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) | BigInt(byte);
+  return value;
 }
 
 export function revokeSessionKeyScript(accountId, sessionKeyHash32, expiryBlock, authProof = new Uint8Array(), trailingScript = new Uint8Array()) {
@@ -1377,7 +1497,9 @@ export function validateSessionSignerScope(signer, scopeMode, allowedContract) {
   }
   const target = normalizeDisplayHash160(allowedContract, 'allowedContract');
   const reqCaller = scopeMode === SESSION_SCOPE_CALLED_BY_GUARD;
-  if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && !reqCaller) {
+  // A bound call uses the mode 1 contract boundary; its call constraint is checked by the native contract.
+  const direct = scopeMode === SESSION_SCOPE_DIRECT_CONTRACT || scopeMode === SESSION_SCOPE_BOUND_CALL;
+  if (!direct && !reqCaller) {
     fail(`invalid session scopeMode ${scopeMode}`);
   }
   if (!reqCaller && signer.scopes === 'CustomContracts') {
@@ -1429,7 +1551,8 @@ export function buildSessionSigner(proxyAddress, scopeMode, allowedContract, opt
   if (compareBytes(target, CORE_BYTES) === 0 || compareBytes(target, account) === 0) {
     fail('allowedContract cannot equal SmartAccount core or account proxyAddress');
   }
-  if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD) {
+  if (scopeMode !== SESSION_SCOPE_DIRECT_CONTRACT && scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD
+    && scopeMode !== SESSION_SCOPE_BOUND_CALL) {
     fail(`invalid session scopeMode ${scopeMode}`);
   }
   const entryOnly = options?.entryOnly === true;
@@ -1444,7 +1567,7 @@ export function buildSessionSigner(proxyAddress, scopeMode, allowedContract, opt
     || denyContracts.length > 0
     || extraRules.length > 0;
 
-  if (scopeMode === SESSION_SCOPE_DIRECT_CONTRACT && !useWitnessRules) {
+  if (scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD && !useWitnessRules) {
     return Object.freeze({
       account: accountDisplay,
       scopes: 'CustomContracts',
@@ -1452,7 +1575,7 @@ export function buildSessionSigner(proxyAddress, scopeMode, allowedContract, opt
     });
   }
 
-  const baseCondition = scopeMode === SESSION_SCOPE_DIRECT_CONTRACT
+  const baseCondition = scopeMode !== SESSION_SCOPE_CALLED_BY_GUARD
     ? Object.freeze({ type: 'ScriptHash', hash: targetDisplay })
     : Object.freeze({ type: 'CalledByContract', hash: targetDisplay });
 
@@ -1716,7 +1839,7 @@ export function estimateTimelockWindow(
 }
 
 /**
- * Sums all verification witness fees in a single transaction against `MaxVerificationGas` (`150,000,000` datoshi).
+ * Sums all verification witness fees in a single transaction against `MaxVerificationGas` (`3,000,000,000` datoshi).
  * Each entry may be a bigint/number datoshi fee or `{ kind: 'proxy', sigCpuUnits, schemeId? }`.
  */
 export function estimateTransactionVerificationFee(witnessFeesOrSpecs, options = {}) {
@@ -1764,7 +1887,7 @@ export function estimateTransactionVerificationFee(witnessFeesOrSpecs, options =
 
 /**
  * Validates worst-case M-of-N subquorum expressibility under both the 67,072 B InvocationScript limit
- * and the 1.5 GAS (150,000,000 datoshi) MaxVerificationGas limit, matching RequireRosterValidAndExpressible.
+ * and the 30 GAS (3,000,000,000 datoshi) MaxVerificationGas limit, matching RequireRosterValidAndExpressible.
  */
 export function checkRosterExpressibility(thresholdM, memberSchemeIds, execFeeFactor = 300000n, options = {}) {
   const m = u8(thresholdM, 'thresholdM');
@@ -2055,6 +2178,7 @@ export function checkPqQuorumCompleteness(accountState, keySchemeMap, options = 
 }
 
 export function walletDerivationLayer(schemeId) {
+  if (schemeId === 8) fail('SQIsign has no standardized mnemonic derivation');
   return schemeId === 1 || schemeId === 2 ? 'BIP32/SLIP-10' : 'neo-pq-seed/v1';
 }
 
@@ -2128,7 +2252,7 @@ const be16 = (n, label) => {
 
 /**
  * Validates a hardware signer capability object per `nep-pq-hardware-signer` §1.1–§1.2:
- * enforces `{1, 2, 3, 4, 6, 7}` membership, self-consistency against scheme wire sizes,
+ * enforces `{1, 2, 3, 4, 6, 7, 8, 9}` membership, self-consistency against scheme wire sizes,
  * PQ firmware authentication flag, and unauthenticated classic-only `[1, 2]` downgrade floor.
  */
 export function validateHardwareSignerCapability(capability, options = {}) {
@@ -2470,11 +2594,18 @@ export function createSmartAccountCrypto({
     maxFeePerTx,
     expiryBlock,
     sessionEpoch,
+    callConstraint = new Uint8Array(),
   ) => {
     if (sessionEpoch === undefined) fail('sessionEpoch is required for grantSessionPayloadHash');
     const mode = u8(scopeMode, 'scopeMode');
-    if (mode !== SESSION_SCOPE_DIRECT_CONTRACT && mode !== SESSION_SCOPE_CALLED_BY_GUARD) {
+    if (mode !== SESSION_SCOPE_DIRECT_CONTRACT && mode !== SESSION_SCOPE_CALLED_BY_GUARD
+      && mode !== SESSION_SCOPE_BOUND_CALL) {
       fail(`invalid session scopeMode ${scopeMode}`);
+    }
+    // A bound session appends its constraint to the 77-byte preimage; the other modes keep that preimage.
+    if (!(callConstraint instanceof Uint8Array)) fail('callConstraint must be a Uint8Array');
+    if (mode === SESSION_SCOPE_BOUND_CALL ? callConstraint.length === 0 : callConstraint.length !== 0) {
+      fail('callConstraint is required for scopeMode 3 (BoundCall) and MUST be empty for scope modes 1 and 2');
     }
     const target = allowedContract instanceof Uint8Array
       ? hash160(allowedContract, 'allowedContract')
@@ -2495,6 +2626,7 @@ export function createSmartAccountCrypto({
       le64(fee, 'maxFeePerTx'),
       le32(expiryBlock, 'expiryBlock'),
       be64(sessEpoch, 'sessionEpoch'),
+      callConstraint,
     ));
   };
 
@@ -2510,6 +2642,7 @@ export function createSmartAccountCrypto({
     maxFeePerTx,
     expiryBlock,
     sessionEpoch,
+    callConstraint = new Uint8Array(),
   ) => {
     const target = allowedContract instanceof Uint8Array
       ? hash160(allowedContract, 'allowedContract')
@@ -2523,7 +2656,7 @@ export function createSmartAccountCrypto({
       epoch,
       rosterGen,
       ACTION_GRANT_SESSION,
-      grantSessionPayloadHash(sessionKeyHash32, scopeMode, target, validUntilBlock, maxFeePerTx, expiryBlock, sessionEpoch),
+      grantSessionPayloadHash(sessionKeyHash32, scopeMode, target, validUntilBlock, maxFeePerTx, expiryBlock, sessionEpoch, callConstraint),
     );
   };
 
@@ -2638,22 +2771,22 @@ export function createSmartAccountCrypto({
     bytes(signature, scheme.signatureBytes, `scheme ${schemeId} signature`);
     const customFn = adapters?.verifiers?.[schemeId] ?? verifiers?.[schemeId];
     if (typeof customFn === 'function') {
-      return Boolean(customFn(signature, message32, publicKey, schemeId));
+      return customFn(signature, message32, publicKey, schemeId) === true;
     }
     if (schemeId === 1 || schemeId === 2) {
       const fn = adapters.verifyEcdsa ?? verifyEcdsa;
       if (typeof fn !== 'function') fail('ECDSA verifier not configured');
-      return Boolean(fn(schemeId, signature, message32, publicKey));
+      return fn(schemeId, signature, message32, publicKey) === true;
     }
     if (schemeId === 4) {
       const fn = adapters.verifyMlDsa65 ?? verifyMlDsa65;
       if (typeof fn !== 'function') fail('ML-DSA-65 verifier not configured');
-      return Boolean(fn(signature, message32, publicKey));
+      return fn(signature, message32, publicKey) === true;
     }
     if (schemeId === 7) {
       const fn = adapters.verifySlhDsa128s ?? verifySlhDsa128s;
       if (typeof fn !== 'function') fail('SLH-DSA-SHA2-128s verifier not configured');
-      return Boolean(fn(signature, message32, publicKey));
+      return fn(signature, message32, publicKey) === true;
     }
     fail(`no local verifier wired for scheme ${schemeId} (${scheme.name})`);
   };
@@ -2781,6 +2914,7 @@ export function createSmartAccountCrypto({
             request.maxFeePerTx,
             request.expiryBlock,
             request.sessionEpoch,
+            request.callConstraint,
           );
           actionParams = {
             sessionKeyHash: toHex(request.sessionKeyHash),
@@ -2790,6 +2924,7 @@ export function createSmartAccountCrypto({
             maxFeePerTx: toU64(request.maxFeePerTx, 'maxFeePerTx').toString(),
             expiryBlock: request.expiryBlock,
             sessionEpoch: toU64(request.sessionEpoch, 'sessionEpoch').toString(),
+            ...(request.callConstraint === undefined ? {} : { callConstraint: toHex(request.callConstraint) }),
           };
         } else if (tag === ACTION_REVOKE_SESSION) {
           payloadHash = revokeSessionPayloadHash(request.sessionKeyHash, request.expiryBlock);

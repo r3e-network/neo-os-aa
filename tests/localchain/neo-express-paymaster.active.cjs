@@ -379,13 +379,15 @@ test('four Neo Express validators settle application claims and enforce a two-us
 
 function activeScenario(scenario = '') {
   return async t => {
-    const host = await startExpress(4, { paymasterHeight: 0 });
+    const host = await startExpress(4);
     t.after(() => host.close());
     await Promise.all(host.nodes.map(async ({ rpc }) => {
       const { protocol } = await rpc('getversion', []);
-      const activation = protocol.hardforks.find(fork => fork.name === 'Paymaster');
-      assert.equal(activation?.blockheight, 0, 'this scenario requires Paymaster at genesis');
+      const activation = protocol.hardforks.find(fork => fork.name === 'Iara');
+      assert.equal(activation?.blockheight, 0, 'this scenario requires Iara at genesis');
       const { manifest } = await rpc('getcontractstate', [sdk.CORE_HASH]);
+      assert.equal(manifest.abi.methods.length, 27);
+      assert.equal(manifest.abi.events.length, 13);
       for (const name of ['setFeePlan', 'getFeePlan', 'revokeFeePlan', 'hasUsedFeePlan'])
         assert.ok(manifest.abi.methods.some(m => m.name === name), name);
     }));

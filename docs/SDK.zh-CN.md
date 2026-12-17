@@ -6,7 +6,7 @@
 
 ### 一个账户，一份验证脚本
 
-`HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
+注册表、SmartAccount 和 Paymaster 统一配置 `HF_Iara` 高度 H。省略时沿用历史规则，显式 0 表示创世部署。内存池按下一候选块高度准入，重放按原块高度判断。账户见证要求已提交的父状态包含服务。若在 H 首次部署，通常从 H + 1 才能开户。
 
 1. 用初始带标签公钥派生单钥 `accountId`，固定 `VerificationScript = proxyScript(accountId)`。钱包保存原始标识和收款地址。
 2. 首笔付款用 `0x01` 证明，调用 `bootstrapAccount` 后继续转账。后续单签用 `0x00` 证明。算法和公钥从链上读取。
@@ -186,6 +186,29 @@ const script = sdk.grantSessionKeyScript(accountId, key,
 
 本地构造不会登记公钥。公钥长度或换入算法不匹配会抛出异常。钱包仍需核对目标、费用、期限和算法状态。签署轮换接受证明或独立管理证明时仍用 `sdk.keyHash(4, publicKey)`，交易签名必须覆盖最终脚本。多次授权合并时逐项展示，核对总预算。全部操作共同提交或回滚，失败交易仍有费用。现有字节数组参数与已签脚本不变，升级 SDK 即可，不需要节点迁移。签名设备不识别该组合时继续使用原编码并重新签名。
 
+### 约束会话调用
+
+`SESSION_SCOPE_BOUND_CALL`（`scopeMode = 3`）把会话收窄为对 `allowedContract` 的一次确定调用。在 `grantSessionKeyScript` 的最后一个参数传入 `{ callConstraint }`。约束随授权一并签名并随会话存储，会话不会在缺少约束时生效。
+
+| 类别 | 约束写法 | 唯一被授权的调用 |
+| --- | --- | --- |
+| `CALL_KIND_FIXED_DATA`（1） | `{ kind: 1, method, data? }` | `method(proxyAddress)` 或 `method(proxyAddress, data)`，`data` 不超过 64 字节 |
+| `CALL_KIND_AMOUNT_CAP`（2） | `{ kind: 2, method, maxAmount }` | `method(proxyAddress, amount)`，`0 < amount <= maxAmount` |
+| `CALL_KIND_TRANSFER_CAP`（3） | `{ kind: 3, maxAmount, recipient }` | NEP-17 代币的 `transfer(proxyAddress, recipient, amount)`，或末位带 `null` data 参数的同一调用 |
+
+```js
+const constraint = { kind: sdk.CALL_KIND_AMOUNT_CAP, method: 'spend', maxAmount: 1_000_000_000n }
+const grant = sdk.grantSessionKeyScript(accountId, key,
+  sdk.SESSION_SCOPE_BOUND_CALL, target, validUntilBlock, maxFeePerTx, expiryBlock,
+  new Uint8Array(), new Uint8Array(), { callConstraint: constraint })
+const call = sdk.buildSessionCallScript(sdk.proxyAddress(accountId), target,
+  sdk.encodeCallConstraint(constraint), { amount: 500_000_000n })
+```
+
+Agent 签名的交易脚本必须恰为上面的 `call`，会话签名者由 `buildSessionSigner(proxyAddress, 3, target)` 生成。`buildSessionCallScript` 按调用顺序的逆序压入参数，使用 `CallFlags.All`，类别 2 和 3 需传入 `{ amount }`。原生 GAS 与 NEO 代币的 `transfer` 声明为 `transfer(from, to, amount, data)`，对它们应传入 `{ amount, transferArguments: 4 }`，脚本会以 `null` 作为 `data`，代币不会触发 `onNEP17Payment` 回调。原生合约只接受这一种脚本，并在授权时与每次使用时对照已部署合约检查方法 ABI。签名者作用域、两个截止高度与 `maxFeePerTx` 继续生效。`getSessionKey` 的第八个字段返回该约束。约束绑定的是合约哈希而非部署版本，因此应设置较短的 `validUntilBlock`，并在签名前向所有者展示方法与约束内容。
+
+原生随机测试、283 例差分语料与研究模型共同核对"同一调用只有一种被接受的编码"，见[形式化验证报告](SA-FORMAL-VERIFICATION.zh-CN.md#boundcall-调用脚本scopemode--3)。
+
 ### 门限提案和恢复请求的执行窗口
 
 `timelockStatus(height, { readyHeight, endHeight, stale })` 接收已确认高度和链上记录中的两个含端点高度。不要按今天的出块速度重新推算旧提案的截止高度。调用方先校验代际，门限核对 `epoch` 和 `rosterGen`，恢复核对 `epoch`、`guardianGen` 和守护人配置。`stale` 是布尔值，默认 false。若尚未核对代际，只能用结果说明时间范围。
@@ -229,7 +252,7 @@ const binding = await sdk.verifySpareDeviceRebinding(chain, {
 - **算法与权限**。`chain.getSchemeInfo(schemeId)` 返回具名描述符，不可见时返回 `null`。对于大于 7 的新编号，未提供可信分类时，`chain.schemes()` 中的算法族默认为 `Unknown`，并设置 `isPostQuantum = false`。每次 `chain.getAccountWithPqStatus(accountId)` 都刷新协议状态，结果中的 `pqStatus` 包含 `hybridCoAuth` 和五档 `pqSecurityLevel`。
 - **原址换钥（`rotateDigest` + `rotateCustodyScript`）：** 本地计算 32 字节 `rotateDigest(...)`（`DsaAdmin` tag `0x01`），可传空 `oldAuth`（`Uint8Array(0)`）走 Witness-First 入口帧实时自证（复核非 `OracleResponse` 的 `Transaction` 入口主签），也可由当前模式权威（Mode 0 单钥 `0x00` 或 Mode 1 `0x02` 法定人数，经典 ECDSA 签名可通过 `normalizeLowSEcdsa` 规范化）签名，并与已登记 `Active` 候任密钥签名共同通过 `rotateCustodyScript(...)` 构造交易脚本，收款地址（`proxyAddress`）永久不变。
 - **链下登录防重放钉定（`verifyOffchainLogin`）：** 默认强制传入 `expectedEpoch` 与 `expectedRosterGen`（并支持 `expectedNetworkMagic` 校验），未显式传入 `allowUnpinnedAuthority: true` 时拒绝无约束放行。
-- **内置 M-of-N 门限与多见证总费用预算（`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`）：** `proposeThresholdScript` 与 `setGuardiansScript` 会自动将成员 `keyHash` 按线序严格升序排列；使用 `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)`（`40,320` 15 s 基线下限 → `3 s` 主网 `201,600` 块）与 `estimateTransactionVerificationFee(...)` 核对全交易共享 `150,000,000` datoshi 上限后，在 `[readyHeight, endHeight]` 内无许可触发 `applyThresholdScript(accountId)`。
+- **内置 M-of-N 门限与多见证总费用预算（`proposeThresholdDigest` / `proposeThresholdScript` / `applyThresholdScript` / `effectiveTimelockBlocks` / `estimateTransactionVerificationFee`）：** `proposeThresholdScript` 与 `setGuardiansScript` 会自动将成员 `keyHash` 按线序严格升序排列；使用 `effectiveTimelockBlocks(THRESHOLD_DELAY_BLOCKS, msPerBlock)`（`40,320` 15 s 基线下限 → `3 s` 主网 `201,600` 块）与 `estimateTransactionVerificationFee(...)` 核对全交易共享 `3,000,000,000` datoshi（30 GAS）上限后，在 `[readyHeight, endHeight]` 内无许可触发 `applyThresholdScript(accountId)`。
 
 ### 新算法首次出现时查几次
 

@@ -26,11 +26,11 @@ The key words MUST, MUST NOT, SHOULD and MAY follow RFC 2119. This proposal exte
 
 ### Activation
 
-A network MAY configure `HF_Paymaster` at height `H_fee`. SmartAccount MUST be enabled and its activation height MUST be at or below `H_fee`. With no fee fork configured, or below that height, nodes MUST reject proof tag `0x05` and the four plan methods are unavailable.
+The network MUST configure one height `H` for `HF_Iara`. The registry and the 27 SmartAccount methods, including the four fee-plan methods, activate together. With no configured height, or below it, the service is unavailable and the sponsor proof tag `0x05` MUST be rejected.
 
-At candidate height `H >= H_fee` the methods and witness require the extension in the committed parent state. First installation during `H_fee` exposes the updated manifest in that block's resulting state. The earliest management transaction is then at `H_fee + 1`, including block 1 for a genesis installation. A new plan must itself be committed before use.
+Nodes MUST find the service in the committed parent state. After first deployment at H, the earliest eligible opening or plan installation is at `H + 1`, including block 1 for a genesis deployment. A plan must itself be committed before use. A plan installed at that first opportunity can pay for an eligible transaction from `H + 2`. Sponsor authority, funding and plan restrictions apply independently.
 
-The underlying account profile has digest `66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`. The digest alone does not signal support. Wallets MUST check the network's activation rules and the native manifest at the parent block.
+The underlying account profile has digest `7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`. The digest alone does not signal support. Wallets MUST check the network's activation rules and the native manifest at the parent block.
 
 ### Fee plans
 
@@ -138,11 +138,13 @@ A sponsored transaction MUST use version 0 and have no attributes. Signers MUST 
 | Index | Account | Scope | Witness |
 | ---: | --- | --- | --- |
 | 0 | Sponsor's SmartAccount script hash | None | Fee witness |
-| 1 | New proxy in modes 0, 1 and 2 | CalledByEntry | Single-key opening proof `0x01` with Active ML-DSA-65 (scheme `0x04`) |
+| 1 | New proxy in modes 0, 1 and 2 | CalledByEntry | Single-key opening proof `0x01` with an Active post-quantum scheme (`03`, `04`, `08` or `09` at Iara) |
 | 1 | Actor in mode 3 | CalledByEntry | Actor authorization |
 | 2 | Token source when transferring | CalledByEntry | Source authorization |
 
 The actor and transfer source MUST each use a standard N3 signature or multisignature, or an existing SmartAccount's owner or threshold quorum proof. Session proofs, opening proofs and arbitrary contract witnesses are ineligible for these roles. Nodes MUST validate all witnesses under the applicable N3 and SmartAccount rules.
+
+For an opening, resolve the exact scheme in the proof and require its registered key and signature lengths. Recompute `keyHash = SHA256(U8(schemeId) || publicKey)` and verify the opening signature using that scheme. The opening, fee witness and any migration source share the transaction size, verification and fee limits. A plan does not waive these checks.
 
 The sponsor uses its existing 60-byte verification script. Its invocation script is exactly `0C 01 05`, a minimal push of the single byte `05`. The serialized witness is `03 0C 01 05 3C` followed by the verification script, 65 bytes in all. The verifier MUST reject this proof in every other position and context. It conveys no application authority, including through `CheckWitness`, and cannot authorize a message or an account change.
 
@@ -182,12 +184,12 @@ A deployed application or token MUST NOT execute `System.Contract.CallNative` di
 
 ### Admission and settlement
 
-For each candidate block, use its height `H` and committed parent state. Management actions in the candidate cannot authorize or cancel sponsorship for that same block.
+For each candidate block, use its height `h` and committed parent state. Management actions in the candidate cannot authorize or cancel sponsorship for that same block.
 
-1. Check the sponsor, plan ID, authority counters, applicable restrictions and signed script. Require `start <= H <= ValidUntilBlock <= end`. Compute `fee = SystemFee + NetworkFee` with nonnegative operands and require `1 <= fee <= cap`. Reject overflow.
+1. Check the sponsor, plan ID, authority counters, applicable restrictions and signed script. Require `start <= h <= ValidUntilBlock <= end`. Compute `fee = SystemFee + NetworkFee` with nonnegative operands and require `1 <= fee <= cap`. Reject overflow.
 2. Sum all requests for each plan in the candidate. The fee sum MUST fit `remainingFee` and the number of requests MUST fit `remainingCount`. For each subject, committed uses plus requests in this block MUST fit that subject's limit. For each sponsor, its parent GAS balance MUST cover all fees payable from that balance in the block, including ordinary transactions. Incoming transfers in the candidate cannot fund this check.
 3. Before approval the proposer and each validator MUST execute the entire candidate on an isolated copy of the parent state. Use the actual block context, ordinary N3 fee processing, transaction order, execution limits and state transitions. Each trial debit MUST check the plan and individual limits against the updated trial state, charge the fee, reduce `remainingFee` by that amount, decrement `remainingCount` and increment the subject's usage by one. Management calls check the current authority and expected plan ID at execution, taking preceding calls into account.
-4. Every sponsored transaction MUST finish in `HALT`. In modes 0 through 2 the requested account MUST be created and the native service MUST emit `AccountCreated(accountId, newProxy, 0x04, keyHash)` for the opening key in that transaction. For a transfer or application action the selected call MUST return the NeoVM Boolean `true` before `ASSERT` consumes it. The assertion MUST pass. A transfer additionally requires at least one `Transfer(source, newProxy, amount)` notification from the selected NEP-17 contract in that call matching all three arguments exactly.
+4. Every sponsored transaction MUST finish in `HALT`. In modes 0 through 2 the requested account MUST be created and the native service MUST emit `AccountCreated(accountId, newProxy, schemeId, keyHash)` matching the exact scheme and key in the opening proof in that transaction. For a transfer or application action the selected call MUST return the NeoVM Boolean `true` before `ASSERT` consumes it. The assertion MUST pass. A transfer additionally requires at least one `Transfer(source, newProxy, amount)` notification from the selected NEP-17 contract in that call matching all three arguments exactly.
 5. A failed check invalidates the entire candidate. Discard its state and notifications. A proposer removing a transaction MUST validate the rebuilt candidate from the parent. A node MUST NOT silently omit a transaction from a received block.
 6. Commit only the accepted block. Committing the trial state MUST NOT repeat the GAS debit or any plan update. A trial result may be reused only for the identical parent state and full candidate, including witnesses. Block import and replay MUST enforce the same rules.
 
@@ -207,7 +209,7 @@ The address list bounds the number of comparisons at 64. Each successful action 
 
 ## Backwards Compatibility
 
-Activation changes block validity and requires a coordinated node upgrade. The extension adds four methods and one proof tag. It preserves existing account IDs, verification scripts, signing domains and the original discovery tuple. Existing payer witnesses retain their behavior. An ordinary transaction that faults after inclusion still pays its fees, even in a block containing sponsored actions.
+Activation changes block validity and requires a coordinated node upgrade. The account ABI includes four fee methods and one fee-only proof tag. It preserves existing account IDs, verification scripts, signing domains and the original discovery tuple. Existing payer witnesses retain their behavior. An ordinary transaction that faults after inclusion still pays its fees, even in a block containing sponsored actions.
 
 The public opening and optional migration encodings retain their original 29-byte and 113-byte terms. Earlier experimental nodes do not implement the additional modes, signer restrictions or execution boundary. Networks running those builds must coordinate an upgrade before accepting this revision. Applications requiring downstream calls cannot use this profile.
 
@@ -288,4 +290,4 @@ For an ordering test, give one source 2 GAS and no other debits. Use two distinc
 
 ## Implementations
 
-An experimental Neo N3 implementation supports private-network testing behind a separate Paymaster activation. Local four-validator trials exercised application calls by existing users, per-signer limits, unsuccessful calls, account opening and migration from a designated source. Those results cover the tested configuration only. Production deployment still requires agreement on pricing, limits on retained usage records and measurements of candidate execution time under consensus limits.
+The experimental implementation uses the Iara schedule. Earlier local four-validator trials used an independently activated prototype. Those trials do not establish conformance to this revision. Before deployment, measure candidate execution under consensus limits and agree on pricing and the retention of usage records.

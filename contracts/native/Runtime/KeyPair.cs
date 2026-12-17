@@ -31,20 +31,19 @@ namespace Neo.Wallets
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A key pair is a <em>scheme id</em>, a 32-byte secret and the wire public key that secret derives. The scheme
+    /// A key pair contains a scheme ID, its private material and the corresponding wire public key. The scheme
     /// decides everything else: the public key size, the signature size, the verification mode and the verification
     /// script the account's address is the hash of.
     /// </para>
     /// <para>
-    /// <see cref="PrivateKey"/> is always 32 bytes: for the two ECDSA schemes it is the scalar (which may be exported
-    /// via WIF or NEP-2); for post-quantum schemes it is a 32-byte wallet seed managed by <c>neo-pq-keystore</c>
-    /// (<c>REQ-SA-WALLET-001</c>) and MUST NOT be encoded as NEP-2 or WIF.
+    /// SQIsign uses a trusted expanded key. Other active PQ providers use a 32-byte seed.
+    /// Post-quantum secrets MUST NOT be encoded as NEP-2 or WIF.
     /// </para>
     /// </remarks>
     public class KeyPair : IEquatable<KeyPair>
     {
         /// <summary>
-        /// The private key: the ECDSA scalar, or the 32-byte seed a post-quantum key pair is derived from.
+        /// The ECDSA scalar, PQ seed or expanded SQIsign secret key.
         /// </summary>
         public readonly byte[] PrivateKey;
 
@@ -133,16 +132,15 @@ namespace Neo.Wallets
         }
 
         /// <summary>
-        /// Initializes a new instance of the KeyPair class from a 32-byte secret and a signature scheme id.
+        /// Initializes a key pair from trusted scheme-specific private material.
         /// </summary>
         /// <remarks>
-        /// The public key is derived, never supplied: a key pair whose public key does not follow from its secret
-        /// would sign with one key and be verified against another. For the post-quantum schemes the secret is the
-        /// seed the key pair is deterministically derived from.
+        /// SQIsign embeds the public key in the provider's expanded secret. The signer verifies
+        /// the resulting signature before returning it. Only import authenticated provider output.
         /// </remarks>
-        /// <param name="secret">The 32-byte secret: an ECDSA scalar, or the seed of a post-quantum key pair.</param>
+        /// <param name="secret">An ECDSA scalar, a PQ seed or the SQIsign provider's 270-byte secret.</param>
         /// <param name="schemeId">The signature scheme id, from <see cref="SignatureScheme"/>.</param>
-        /// <exception cref="ArgumentException">The scheme id is not assigned, or the secret is not 32 bytes.</exception>
+        /// <exception cref="ArgumentException">Unknown ID or invalid private material.</exception>
         /// <exception cref="NotSupportedException">The scheme is assigned but has no vetted implementation.</exception>
         public KeyPair(byte[] secret, byte schemeId)
         {
@@ -150,7 +148,7 @@ namespace Neo.Wallets
             if (!CryptoLib.TryGetScheme(schemeId, out CryptoLib.SignatureSchemeInfo info))
                 throw new ArgumentException(CryptoLib.ErrorSchemeInvalid, nameof(schemeId));
             bool isSlh = info.Id == SignatureScheme.SlhDsaSha2128s;
-            if (secret.Length != 32 && !(isSlh && secret.Length == 48))
+            if (info.Id != SignatureScheme.SqiSignI && secret.Length != 32 && !(isSlh && secret.Length == 48))
                 throw new ArgumentException(
                     isSlh ? $"A {info.Name} key requires a 32-byte xi seed or 48-byte FIPS 205 seed." : $"A {info.Name} key is derived from exactly 32 bytes.",
                     nameof(secret));
@@ -165,6 +163,16 @@ namespace Neo.Wallets
                     ValidateEcdsaScalar(secret, ecCurve);
                     point = ecCurve.G * secret;
                     publicKeyBytes = point.EncodePoint(true);
+                    break;
+                case SignatureScheme.UovIsPkc:
+                    (publicKeyBytes, byte[] secretKey) = UovIsPkcNative.GenerateKeyPair(secret);
+                    CryptographicOperations.ZeroMemory(secretKey);
+                    break;
+                case SignatureScheme.SqiSignI:
+                    publicKeyBytes = SqiSignI.GetPublicKey(secret);
+                    break;
+                case SignatureScheme.FalconPadded1024:
+                    publicKeyBytes = Falcon1024.DerivePublicKey(secret);
                     break;
                 case SignatureScheme.MlDsa65:
                     publicKeyBytes = MLDsaPrivateKeyParameters
@@ -205,6 +213,12 @@ namespace Neo.Wallets
         /// <exception cref="NotSupportedException">The scheme is assigned but has no vetted implementation.</exception>
         public static KeyPair Create(byte schemeId)
         {
+            if (schemeId == SignatureScheme.SqiSignI)
+            {
+                var (_, expanded) = SqiSignI.GenerateKeyPair();
+                try { return new KeyPair(expanded, schemeId); }
+                finally { CryptographicOperations.ZeroMemory(expanded); }
+            }
             byte[] secret = new byte[32];
             try
             {
@@ -215,7 +229,7 @@ namespace Neo.Wallets
                     {
                         return new KeyPair(secret, schemeId);
                     }
-                    catch (ArgumentException)
+                    catch (ArgumentException) when (schemeId is SignatureScheme.Secp256r1Sha256 or SignatureScheme.Secp256k1Sha256)
                     {
                         // An ECDSA scalar outside [1, n-1]: draw again.
                     }
@@ -223,7 +237,7 @@ namespace Neo.Wallets
             }
             finally
             {
-                Array.Clear(secret);
+                CryptographicOperations.ZeroMemory(secret);
             }
         }
 
@@ -238,16 +252,24 @@ namespace Neo.Wallets
         /// <exception cref="NotSupportedException">The scheme is assigned but has no vetted implementation.</exception>
         public byte[] Sign(ReadOnlySpan<byte> digest)
         {
-            if (digest.Length != CryptoLib.KeyHashSize)
-                throw new ArgumentException($"A custody digest is exactly {CryptoLib.KeyHashSize} bytes.", nameof(digest));
+            RequireProtocolDigest(digest);
             return SchemeId switch
             {
                 SignatureScheme.Secp256r1Sha256 or SignatureScheme.Secp256k1Sha256 =>
                     CryptoLib.SignEcdsaPrehashedCanonical(SchemeId, digest, PrivateKey),
                 SignatureScheme.MlDsa65 => SignMlDsa65(digest, PrivateKey),
+                SignatureScheme.UovIsPkc => SignUovIsPkc(digest, PrivateKey),
+                SignatureScheme.SqiSignI => SqiSignI.Sign(digest, PrivateKey),
+                SignatureScheme.FalconPadded1024 => Falcon1024.Sign(PrivateKey, digest),
                 SignatureScheme.SlhDsaSha2128s => SignSlhDsa128s(digest, PrivateKey),
                 _ => throw new NotSupportedException(CryptoLib.ErrorSchemeUnavailable),
             };
+        }
+
+        private static void RequireProtocolDigest(ReadOnlySpan<byte> digest)
+        {
+            if (digest.Length != CryptoLib.KeyHashSize)
+                throw new ArgumentException($"A custody digest is exactly {CryptoLib.KeyHashSize} bytes.", nameof(digest));
         }
 
         /// <summary>
@@ -280,6 +302,7 @@ namespace Neo.Wallets
         /// <summary>Signs a 32-byte digest with SLH-DSA-SHA2-128s (FIPS 205, pure mode) from a 32-byte xi or 48-byte FIPS 205 seed.</summary>
         public static byte[] SignSlhDsa128s(ReadOnlySpan<byte> digest, ReadOnlySpan<byte> seed)
         {
+            RequireProtocolDigest(digest);
             if (seed.Length != 32 && seed.Length != 48)
                 throw new ArgumentException("An SLH-DSA-SHA2-128s seed must be 32 bytes (xi) or 48 bytes (SK.seed || SK.prf || PK.seed).", nameof(seed));
             byte[] seed48 = seed.Length == 32 ? ExpandSlhDsa128sSeed(seed) : seed.ToArray();
@@ -315,9 +338,9 @@ namespace Neo.Wallets
         /// </summary>
         /// <remarks>
         /// The 348,704-byte secret key is expanded from the 32-byte seed and cleared again before this returns, so a
-        /// wallet never holds more than the seed. The 16-byte salt is drawn fresh for every signature: signing is a
-        /// pure function of the secret key, the message and the salt, and reusing one salt across two messages breaks
-        /// the security proof.
+        /// wallet never holds more than the seed. The 16-byte salt is not secret (it is carried in the signature), but
+        /// it must be freshly drawn from a cryptographically secure source for every signature as the scheme's usage
+        /// contract requires; repeating the same key, message and salt reproduces the same signature deterministically.
         /// </remarks>
         /// <param name="digest">The 32-byte digest to sign.</param>
         /// <param name="seed">The 32-byte seed the key pair is derived from.</param>
@@ -326,6 +349,7 @@ namespace Neo.Wallets
         /// <exception cref="NotSupportedException">The native library is not present or does not export the entry point.</exception>
         public static byte[] SignUovIsPkc(ReadOnlySpan<byte> digest, ReadOnlySpan<byte> seed)
         {
+            RequireProtocolDigest(digest);
             if (seed.Length != UovIsPkcNative.SeedSize)
                 throw new ArgumentException($"A UOV-Is-pkc seed is exactly {UovIsPkcNative.SeedSize} bytes.", nameof(seed));
             (_, byte[] secretKey) = UovIsPkcNative.GenerateKeyPair(seed);
@@ -337,7 +361,7 @@ namespace Neo.Wallets
             }
             finally
             {
-                Array.Clear(secretKey);
+                CryptographicOperations.ZeroMemory(secretKey);
             }
         }
 
@@ -351,6 +375,9 @@ namespace Neo.Wallets
         /// <exception cref="ArgumentException">The seed is not the length FIPS 204 requires.</exception>
         public static byte[] SignMlDsa65(ReadOnlySpan<byte> digest, ReadOnlySpan<byte> seed)
         {
+            RequireProtocolDigest(digest);
+            if (seed.Length != 32)
+                throw new ArgumentException("An ML-DSA-65 seed is exactly 32 bytes.", nameof(seed));
             byte[] seedCopy = seed.ToArray();
             try
             {
@@ -394,7 +421,7 @@ namespace Neo.Wallets
             PrivateKey.CopyTo(data[1..]);
             data[33] = 0x01;
             string wif = Base58.Base58CheckEncode(data);
-            data.Clear();
+            CryptographicOperations.ZeroMemory(data);
             return wif;
         }
 
@@ -416,7 +443,7 @@ namespace Neo.Wallets
             }
             finally
             {
-                passphrasedata.AsSpan().Clear();
+                CryptographicOperations.ZeroMemory(passphrasedata);
             }
         }
 

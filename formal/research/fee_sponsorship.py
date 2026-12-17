@@ -184,11 +184,13 @@ class Opening:
         _number(self.version, 0)
         _number(self.attribute_count, 0)
         _number(self.tag, 1, 1)
-        _number(self.scheme, 4, 4)
+        _number(self.scheme, 255)
+        if self.scheme not in (3, 4, 8, 9):
+            raise ValueError("Opening requires an Iara post-quantum scheme")
         proxy = _proxy(parent.core, self.account_id)
         self._check_signers(parent, proxy)
         if self.active is not True or self.new_account is not True:
-            raise ValueError("Expected a new single-key Active ML-DSA-65 opening")
+            raise ValueError("Expected a new single-key active post-quantum opening")
         if plan.terms.root is None:
             if self.public_invocation != PUBLIC_INVOCATION or self.eligibility is not None:
                 raise ValueError("A public plan requires only the canonical fee-only invocation")

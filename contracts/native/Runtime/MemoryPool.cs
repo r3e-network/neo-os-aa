@@ -390,10 +390,8 @@ namespace Neo.Ledger
                 if (ExceedsPqSignerQuota(tx, conflictsToBeRemoved)) return VerifyResult.PolicyFail;
                 VerifyResult result = tx.VerifyStateDependent(_system.Settings, snapshot, VerificationContext, conflictsToBeRemoved.Select(c => c.Tx));
                 if (result != VerifyResult.Succeed) return result;
-#if SMARTACCOUNT_PAYMASTER
                 if (!SmartContract.ApplicationEngine.CanAdmitSponsorship(_system.Settings, snapshot, tx))
                     return VerifyResult.Invalid;
-#endif
 
                 _unsortedTransactions.Add(tx.Hash, poolItem);
                 TrackVerifiedPqSigners(tx, +1);
@@ -684,9 +682,7 @@ namespace Neo.Ledger
                     if (CheckConflicts(item.Tx, out List<PoolItem> conflictsToBeRemoved) &&
                         !ExceedsPqSignerQuota(item.Tx, conflictsToBeRemoved) &&
                         item.Tx.VerifyStateDependent(_system.Settings, snapshot, VerificationContext, conflictsToBeRemoved.Select(c => c.Tx)) == VerifyResult.Succeed
-#if SMARTACCOUNT_PAYMASTER
                         && SmartContract.ApplicationEngine.CanAdmitSponsorship(_system.Settings, snapshot, item.Tx)
-#endif
                         )
                     {
                         reverifiedItems.Add(item);

@@ -212,7 +212,7 @@ namespace Neo.Wallets
                 }
                 finally
                 {
-                    Array.Clear(privateKey, 0, privateKey.Length);
+                    CryptographicOperations.ZeroMemory(privateKey);
                 }
             }
             while (true);
@@ -394,7 +394,7 @@ namespace Neo.Wallets
             }
             finally
             {
-                passphrasedata.AsSpan().Clear();
+                CryptographicOperations.ZeroMemory(passphrasedata);
             }
         }
 
@@ -430,11 +430,11 @@ namespace Neo.Wallets
             byte[] derivedkey = SCrypt.Generate(passphrase, addresshash, N, r, p, 64);
             byte[] derivedhalf1 = derivedkey[..32];
             byte[] derivedhalf2 = derivedkey[32..];
-            Array.Clear(derivedkey, 0, derivedkey.Length);
+            CryptographicOperations.ZeroMemory(derivedkey);
 
             byte[] encryptedkey = new byte[32];
             Buffer.BlockCopy(data, 7, encryptedkey, 0, 32);
-            Array.Clear(data, 0, data.Length);
+            CryptographicOperations.ZeroMemory(data);
 
             byte[] decrypted = Decrypt(encryptedkey, derivedhalf2);
             byte[] prikey = XOR(decrypted, derivedhalf1);
@@ -473,7 +473,7 @@ namespace Neo.Wallets
 
             byte[] privateKey = new byte[32];
             Buffer.BlockCopy(data, 1, privateKey, 0, privateKey.Length);
-            Array.Clear(data, 0, data.Length);
+            CryptographicOperations.ZeroMemory(data);
             return privateKey;
         }
 
@@ -514,7 +514,7 @@ namespace Neo.Wallets
                 privateKey = ecdsa.ExportParameters(true).D!;
             }
             WalletAccount account = CreateAccount(privateKey);
-            Array.Clear(privateKey, 0, privateKey.Length);
+            CryptographicOperations.ZeroMemory(privateKey);
             return account;
         }
 
@@ -527,7 +527,7 @@ namespace Neo.Wallets
         {
             byte[] privateKey = GetPrivateKeyFromWIF(wif);
             WalletAccount account = CreateAccount(privateKey);
-            Array.Clear(privateKey, 0, privateKey.Length);
+            CryptographicOperations.ZeroMemory(privateKey);
             return account;
         }
 
@@ -544,7 +544,7 @@ namespace Neo.Wallets
         {
             byte[] privateKey = GetPrivateKeyFromNEP2(nep2, passphrase, ProtocolSettings.AddressVersion, N, r, p);
             WalletAccount account = CreateAccount(privateKey);
-            Array.Clear(privateKey, 0, privateKey.Length);
+            CryptographicOperations.ZeroMemory(privateKey);
             return account;
         }
 

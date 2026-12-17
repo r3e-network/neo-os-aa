@@ -248,8 +248,8 @@ async function exercise(host, ml, replacement, { budgets, combine = false, obser
     }
     if (observe) await observe({ stage, txid, wire, accountId, proxy, recipient });
     results.push({ stage, txid, height: block.index, blockHash: block.hash, vmState: execution.vmstate,
-      ...(payee && { signingKeyHash: sdk.toHex(sdk.keyHash(signingScheme, sdk.decodeTaggedPublicKey(plan.taggedPublicKey).publicKey)),
-        custodyKeyHash: sdk.toHex(state.custodyKeyHash) }),
+      ...(payee && { signingPublicDigest: sdk.toHex(sdk.keyHash(signingScheme, sdk.decodeTaggedPublicKey(plan.taggedPublicKey).publicKey)),
+        custodyPublicDigest: sdk.toHex(state.custodyKeyHash) }),
       signingScheme, custodyScheme: state.custodySchemeId, epoch: Number(state.epoch),
       txBytes: wire.length, invocationBytes: size, scriptBytes: plan.script.length,
       systemFee: String(systemFee), networkFee: String(networkFee), signedNetworkQuote: finalQuote.networkfee,
@@ -262,7 +262,7 @@ async function exercise(host, ml, replacement, { budgets, combine = false, obser
     accountId: sdk.toDisplayHash160(accountId), proxy: sdk.toNeoAddress(proxy), recipient: sdk.toNeoAddress(recipient),
     ...(payee && { recipientAccountId: sdk.toDisplayHash160(payee.accountId),
       recipientVerificationScript: sdk.toHex(payee.verificationScript),
-      initialKeyHash: sdk.toHex(initialHash), rotatedKeyHash: sdk.toHex(newHash) }),
+      initialPublicDigest: sdk.toHex(initialHash), rotatedPublicDigest: sdk.toHex(newHash) }),
     verificationScript: sdk.toHex(verificationScript), funding, amounts: 'datoshi', results };
 }
 

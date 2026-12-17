@@ -37,7 +37,7 @@ Neo N3 SmartAccount 采用**以见证为核心**（Witness-First）的原生架�
 
 ### 算法选择与费用代付
 
-算法选择与授权策略相互独立。`HF_PostQuantum` 首发 Active 算法为 `01`（secp256r1）、`02`（secp256k1）与 `04`（ML-DSA-65）；`03`（UOV-Is-pkc）、`05`（FN-DSA-512）、`06`（Falcon-padded-512）与 `07`（SLH-DSA-SHA2-128s）在首发均为 **Reserved**（状态 `0`）。当首选抗量子算法不可用时应中止，绝不静默降级。交易由原生 `Signers[0]` 支付 GAS，代付人无法授权支配账户资产。
+`HF_Iara` 启用 `01`、`02`（ECDSA）、`03`（UOV-Is-pkc）、`04`（ML-DSA-65）、`08`（SQIsign-I p324_3）和 `09`（Falcon-padded-1024）。`05`、`06`、`07` 保留。 新建账户优先推荐 Falcon-padded-1024。先核对网络状态、签名器和备份能力。保留 ML-DSA-65 选项，禁止静默切换算法。[Iara 指南](engineering/IARA.md)比较了 UOV 登记成本和 SQIsign 验签时间。 费用由 Signers[0] 支付。赞助方不能因此支配用户资产。
 
 **转账失败时谁付费？** v1 的第一签名人必须有足够的 GAS 支付系统费和网络费。有人代付时，新地址可以零 GAS 开户。代付人需要逐笔签名，已入块的交易即使执行失败也要付费。重试前先检查交易回执和开户状态。
 
@@ -49,9 +49,9 @@ Neo N3 SmartAccount 采用**以见证为核心**（Witness-First）的原生架�
 
 个人使用时，选定签名算法并备份原始账户标识与收款地址。先给地址准备足够的 GAS，或选择有余额的代付人。首笔付款可以同时登记公钥。等确认成功后再发下一笔。以后增加多人审批，原收款码仍可继续使用。
 
-1. 独立核验网络身份、manifest（`abiVersion = 1`、`profileParameterDigest = 66d442ce...`）、`getProtocolInfo()` 与目标高度算法状态；任何一项不符即停止签名。
+1. 独立核验网络身份、manifest（`abiVersion = 1`、`profileParameterDigest = 7c9cab47...`）、`getProtocolInfo()` 与目标高度算法状态；任何一项不符即停止签名。
 2. **新建 SmartAccount**：单钥派生 `accountId = keyHash[0:20]`（`0x01`）或使用 `thresholdGenesisAccountId(M, sortedMembers)`（`0x04` 直接门限创世，企业/DAO 金库免延迟开户），构造 70 字节 `bootstrapPrefixScript(accountId)`（后可跟任意 Neo N3 合约调用），并用 `0x01` 或 `0x04` 标签 `proofBlob` 签署 `DsaTx(0, 0, tx.Hash)`。节点先在 `TriggerType.Verification` 执行 `SmartAccount.verify`，随后 `bootstrapAccount` 在 `Application` 写库前独立重验同一份开户见证。
-3. **已有账户支出**：单次调用 `getAccount(accountId)` 读取完整 10 元组状态（托管算法、钥匙哈希、模式 `0` 单钥/`1` 门限、`epoch`、`rosterGen`、成员名单、待生效门限提案与 `sessionEpoch`；并可调 `getRecovery(accountId)` 查守护人与待生效恢复请求）。见证用 `0x00`（单钥）、`0x02`（紧凑位图 M-of-N 门限）或 `0x03`（双模式通用作用域委托，含 `DirectContract`/`CalledByGuard` 与 `maxFeePerTx` 上限）签 `DsaTx`；重放保护由 Neo N3 原生 `Transaction.Nonce` + `ValidUntilBlock` + dBFT 终局承担，**零链上 nonce 存储**。
+3. **已有账户支出**：单次调用 `getAccount(accountId)` 读取完整 10 元组状态（托管算法、钥匙哈希、模式 `0` 单钥/`1` 门限、`epoch`、`rosterGen`、成员名单、待生效门限提案与 `sessionEpoch`；并可调 `getRecovery(accountId)` 查守护人与待生效恢复请求）。见证用 `0x00`（单钥）、`0x02`（紧凑位图 M-of-N 门限）或 `0x03`（三模式作用域委托，含 `DirectContract`/`CalledByGuard`/`BoundCall` 与 `maxFeePerTx` 上限）签 `DsaTx`；重放保护由 Neo N3 原生 `Transaction.Nonce` + `ValidUntilBlock` + dBFT 终局承担，**零链上 nonce 存储**。
 4. **管理与社交恢复（`rotateCustody` / `proposeThreshold` / `cancelThreshold` / `grantSessionKey` / `revokeSessionKey` / `revokeAllSessions` / `setGuardians` / `cancelRecovery`）**：自付入口调用推荐使用 Witness-First 默认 `authProof = []` 路径，或统一使用当前模式权威（Mode 0 单钥 `0x00`，Mode 1 激活 `0x02` 法定人数）签署 `DsaAdmin`；内置门限升级与守护人恢复发起（`initiateRecovery` 签 `DsaGuardian`）均强制执行四参数分离、按 Neo N3 Policy 块时间间隔校准的延迟窗口（`40,320` 块 15 s 基线下限 → `3 s` 主网 `201,600` 块，`applyThreshold` 与 `finalizeRecovery` 在 `[readyHeight, endHeight]` 内无许可触发）。
 
 ### 开户与签名

@@ -1,7 +1,7 @@
 # Neo N3 Post-Quantum Speaker Script
 
 - Deck: `Neo-Post-Quantum-Protocol-Design-en-US.pptx`
-- Normative baseline: `protocol/neps/nep-pq-native-witness.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
+- Normative baseline: `protocol/neps/nep-pq-native-witness.md` (`profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`)
 - Slides: 22 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 Post-Quantum
@@ -17,11 +17,11 @@ Follow an ordinary payment from the account ID to the signed digest and the seri
 **Sources**
 
 - protocol/neps/nep-pq-native-witness.md
-- profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6
+- profileDigest 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e
 
 ## Slide 2: How a post-quantum account pays
 
-Register ML-DSA-65 in the first payment. The same address can receive funds after rotation or a change to shared control.
+A wallet can suggest Falcon-padded-1024. This example uses ML-DSA-65 to compare opening with later payments.
 
 - Traditional · The 40 B single-signature script still embeds a P-256 public key.
 - New account · The 60 B script passes the account ID to SmartAccount.verify.
@@ -109,23 +109,23 @@ On later payments the account record selects the authorized key. The node checks
 
 ## Slide 5: The scheme ID determines how to parse a witness
 
-The launch set has two classical ECDSA schemes and one post-quantum scheme. Reserved IDs describe candidates.
+Iara supports two ECDSA and four post-quantum schemes. Wallets recommend 09 for new accounts.
 
 - ID · Scheme · Key B · Signature B · Launch status
 - 01 · secp256r1 · 33 · 64 · Active
 - 02 · secp256k1 · 33 · 64 · Active
+- 03 · UOV-Is-pkc · 66,576 · 96 · Active
 - 04 · ML-DSA-65 · 1,952 · 3,309 · Active
-- 03 · UOV-Is-pkc · 66,576 · 96 · Reserved
-- 06 · Falcon-padded-512 · 897 · 666 · Reserved
-- 07 · SLH-DSA-SHA2-128s · 32 · 7,856 · Reserved
+- 08 · SQIsign-I-p324-3 · 83 · 200 · Active
+- 09 · Falcon-padded-1024 · 1,793 · 1,280 · Active
 
-05 is permanently reserved. Wallets offer new addresses only for active schemes.
+05 is permanently reserved. 06 and 07 remain inactive. Users must approve a change of scheme.
 
 ### Narration
 
 Key length cannot identify the algorithm. Both 01 and 02 use 33-byte compressed public keys and 64-byte signatures on different curves. A node resolves the one-byte identifier to a descriptor containing widths, verifier and computational price, and checks eligibility at the current height.
 
-Scheme 03 illustrates another trade-off. Its signature is just 96 bytes, but its public key takes 66,576 bytes and the invocation reaches 66,679. Most of the bytes in 07 come from the signature instead. Evaluate key size, signature size and verification cost together.
+Scheme 03 needs a 66,576-byte key and a 66,679-byte opening invocation. Scheme 08 has an 83-byte key but costs 8,388,608 CPU units per verification. For 09 the opening invocation is 3,078 bytes and later single-key invocations are 1,284 bytes.
 
 **Sources**
 
@@ -268,12 +268,12 @@ The drop from 5,330 to 3,377 bytes saves 1,953 bytes. This saving equals the sch
 
 For 04 combine CPU and opcode costs, multiply by factor F and round up once. Results are in datoshi.
 
-- Weighted units U · 327,680 × 1,000 + 17,381 = 327,697,381
+- Weighted units U · 1,114,112 × 1,000 + 17,381 = 1,114,129,381
 - Fee rule · ceil(U × F ÷ 10,000,000)
-- F = 300,000 · 9,830,921.43 → 9,830,922
-- F = 300,001 · 9,830,954.1997381 → 9,830,955
+- F = 300,000 · 33,423,881.43 → 33,423,882
+- F = 300,001 · 33,423,992.8429381 → 33,423,993
 
-CPU units total 32,768 + 32,768 + 262,144. Raising F by one adds 33 datoshi.
+CPU units total 32,768 + 32,768 + 1,048,576. Raising F by one adds 111 datoshi.
 
 ### Narration
 
@@ -287,7 +287,7 @@ This price covers verification of one witness. The wallet must also price all tr
 
 ## Slide 13: All signers share one verification budget
 
-After byte and attribute fees, the verification budget is capped at 1.5 GAS.
+After byte and attribute fees, the verification budget is capped at 30 GAS.
 
 - Structure · Lengths and template
 - Read authority · Resolve key and scheme
@@ -300,7 +300,7 @@ The 67,072 B invocation limit and the 102,400 B transaction limit both apply.
 
 The node matches the signer and script hash, checks the single proof push, resolves authority and prices verification for each signer. The transaction must meet the total size limit, invocation ceiling and remaining verification budget together.
 
-Two separate 04 single-key witnesses at a factor of 300,000 cost 19,661,844 datoshi to verify. Other accounts can add witnesses. Ask for a quote on the complete transaction and separately simulate account opening and payment to estimate system fees.
+Two separate 04 single-key witnesses at a factor of 300,000 cost 66,847,764 datoshi to verify. Other accounts can add witnesses. Ask for a quote on the complete transaction and separately simulate account opening and payment to estimate system fees.
 
 **Sources**
 
@@ -308,19 +308,19 @@ Two separate 04 single-key witnesses at a factor of 300,000 cost 19,661,844 dato
 
 ## Slide 14: When do accounts become available?
 
-HF_PostQuantum starts the registry. For an enabled service, H denotes H_SA. It defaults to that height or can be set later.
+HF_Iara activates the registry, accounts and fee plans together at height H.
 
 - Height · Account service · Invocation limit
-- Disabled · Unavailable · Baseline 1,024 B
+- No setting · Unavailable · Baseline 1,024 B
 - H − 1 · Before activation · Baseline 1,024 B
-- H · First deployment in this block · Eligible form 67,072 B
-- H + 1 · Parent contains the service · Eligible form 67,072 B
+- H · First deployment · Parent not ready, 1,024 B
+- H + 1 · Parent has the service · Eligible proxy 67,072 B
 
 This example deploys at H. Headers and extensible payloads retain the 1,024 B limit.
 
 ### Narration
 
-H cannot precede HF_PostQuantum. If the service first deploys during H, that block’s parent lacks it. Opening must wait even when witness length fits. Check the actual parent for genesis deployments. Replay uses the original height and its parent state.
+A service deployed in H first appears in the parent of H + 1. Users can then open accounts. Eligible sponsors can set plans. A plan installed in that block can first pay a fee at H + 2. Replay uses the original height and parent state.
 
 At startup verify the libraries, artifact hashes and widths needed at any configured Active or Retiring height. A missing verifier is a deployment failure requiring a startup stop. Treating it as a normal invalid signature would confuse a node’s configuration with a transaction result.
 
@@ -359,11 +359,11 @@ The neo-pq-keystore v1 format distinguishes seed, expanded key, external referen
 - ref · Location and hash of sk record · Canonical bytes and bindings
 - Watch only · Public key and identity · No local signing capability
 
-04 supports seed backup. Reserved 06 requires the expanded secret key.
+09 supports a seed backup. For 08, protect the full 270 B secret. A mnemonic alone cannot restore it.
 
 ### Narration
 
-Start with whether the exact public key can be recreated. Scheme 04 supports deterministic generation from the correct seed. A scheme that depends on additional unreproducible material needs the expanded secret. Support in a backup format is independent of chain activation.
+For 09, expand the 32-byte seed to 48 bytes under neo-pq-falcon1024/v1 before key generation. An 08 signer needs its protected 270-byte secret. After recovery, verify the public key hash against the current authority before signing.
 
 A ref can keep a large record outside the wallet. Check the canonical digest and matching metadata of the referenced sk record and include that file in the backup. A watch-only entry can reproduce an address from its public key. Mark its lack of local signing capability clearly.
 

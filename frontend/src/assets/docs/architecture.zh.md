@@ -35,7 +35,7 @@ flowchart TD
 
 上图描述 v1。用 `buildSponsoredSigners` 安排代付时，付款人逐笔签名。普通交易一旦入块，即使执行失败仍须付费。
 
-Paymaster 草案 (`docs/engineering/SMARTACCOUNT-PAYMASTER-DESIGN.zh-CN.md`)单独激活。如果 `HF_Paymaster` 在高度 `H` 首次安装扩展，父块清单包含扩展后，最早可在 `H + 1` 管理计划。新计划本身也要先入块，后续交易才能使用。未配置该分叉或尚未达到激活高度时仍按 v1 处理。
+Paymaster (`docs/engineering/PAYMASTER-SCOPES.md`) 与账户服务在 `HF_Iara` 同时部署。若 H 首次部署，已具备权限的赞助人最早在 H + 1 配置计划，最早在 H + 2 使用该计划。
 
 扩展为 `Signers[0]` 设置仅支付手续费的见证（`0x05`，作用域 `None`）。每个赞助账户同时最多有一个有效计划。应用代付由第二个签名人签署包含计划编号和完整调用的交易。节点核对签名地址、合约部署编号、更新计数、方法、固定参数、额度与有效期。进入名单只获得指定操作的代付资格。
 
@@ -43,10 +43,10 @@ Paymaster 草案 (`docs/engineering/SMARTACCOUNT-PAYMASTER-DESIGN.zh-CN.md`)单�
 
 ## 协议参数
 
-SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（23 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **5** 个（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、双模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方。
+SmartAccount 是立足 Neo N3 原生模型设计的 **Witness-First** 共识升级（全部核心叠加层位于 `contracts/native/`）：协议/ABI 版本为 **1**（27 方法 / 13 事件）、记录 Schema 为 **1**、签名域共 **4** 个（`DsaTx`、`DsaAdmin`、`DsaGuardian`、`DsaMsg`）、内置 M-of-N 钥匙门限（`40,320` 块 15 s 基线下限，主网 `3 s` 出块按 Policy 动态校准为 `201,600` 块）、三模式 AI-Agent Session Key（`0x59`/`0x03`，支持 `DirectContract` / `CalledByGuard` / `BoundCall`、`maxFeePerTx` 封顶、Layer-2 `getTxSessionKey` 与 `revokeAllSessions`）、原生无重入社交恢复（`0x5A`/`0x5B`，且已清空守护人的现存账户 `getRecovery` 仍返回 live `guardianGen`）、ERC-1271 `verifyMessage` 与确定性二进制存储布局，彻底移除 EVM 式 `UserOperation` 与模块/钩子槽位包袱。`SmartAccount` 原生单例（`0x398dc3f0227d7efac5533ed5ce9937390c158084`）是共享公钥表 `0x60` 与账户控制状态的唯一写入方。
 
-- **SmartAccount 原生单例：** 单钥开户使用 `accountId = keyHash[0:20]`，直接门限创世（`0x04`）使用 `SHA256(0x02 || U8(M) || U8(N) || sortedKeyHashes)[0:20]`。该永久标识确定性映射 60 字节 `proxyScript`，调用 `SmartAccount.verify(accountId, proof)`（强制校验 `CallingScriptHash == EntryScriptHash == proxyAddress`）；支持 `0x00` 单钥、`0x01` 原子开户（校验 `ContractManagement` 地址未占用并在 `Application` 写库前独立重验）、`0x02` 紧凑位图 M-of-N 门限证明，以及 `0x03` 双模式 AI-Agent Session Key（锁定 `validUntilBlock`、`maxFeePerTx`、单合约 `CustomContracts` 或最大嵌套深度 `3` 内的完备 Neo N3 布尔 `WitnessRules` 子作用域收敛——覆盖 `Deny`/`And`/`Or`/`ScriptHash`/`CalledByContract`/`CalledByEntry`/`Group`，含 `CalledByGuard` `CalledByContract` 外部守卫且禁止指向 `core20` 与自身 `proxyAddress`，配合 25 B 吊销墓碑以及**全部 5 类见证标签（`0x00`–`0x04`）`Runtime.CheckWitness` O(1) 快照实时存活复核**，确保同笔交易或同块内换钥、门限落地或吊销后立即剥夺权限），并支持 Witness-First `authProof == []` 入口帧主密钥自证（拒绝 `0x03` 会话与 `OracleResponse` 交易）、原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`）。
-- `HF_PostQuantum` 启用算法表。`SmartAccountEnabled` 为真时，`H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`，显式高度不得早于分叉高度。关闭服务时省略账户激活高度。激活前沿用原交易规则，从 H_SA 起仅合格的 SmartAccount 交易可使用扩展调用脚本上限。交易池按下一块高度检查，重放按区块本身的高度检查。
+- **SmartAccount 原生单例：** 单钥开户使用 `accountId = keyHash[0:20]`，直接门限创世（`0x04`）使用 `SHA256(0x02 || U8(M) || U8(N) || sortedKeyHashes)[0:20]`。该永久标识确定性映射 60 字节 `proxyScript`，调用 `SmartAccount.verify(accountId, proof)`（强制校验 `CallingScriptHash == EntryScriptHash == proxyAddress`）；支持 `0x00` 单钥、`0x01` 原子开户（校验 `ContractManagement` 地址未占用并在 `Application` 写库前独立重验）、`0x02` 紧凑位图 M-of-N 门限证明，以及 `0x03` 三模式 AI-Agent Session Key（锁定 `validUntilBlock`、`maxFeePerTx`、单合约 `CustomContracts` 或最大嵌套深度 `3` 内的完备 Neo N3 布尔 `WitnessRules` 子作用域收敛——覆盖 `Deny`/`And`/`Or`/`ScriptHash`/`CalledByContract`/`CalledByEntry`/`Group`，含 `CalledByGuard` `CalledByContract` 外部守卫且禁止指向 `core20` 与自身 `proxyAddress`，配合 25 B 吊销墓碑以及**全部 5 类见证标签（`0x00`–`0x04`）`Runtime.CheckWitness` O(1) 快照实时存活复核**，确保同笔交易或同块内换钥、门限落地或吊销后立即剥夺权限），并支持 Witness-First `authProof == []` 入口帧主密钥自证（拒绝 `0x03` 会话与 `OracleResponse` 交易）、原子多调用批处理（`batchContractCallsScript`）与原生 `Signers[0]` GAS 代付（`buildSponsoredSigners`）。
+- 注册表、SmartAccount 和 Paymaster 统一配置 `HF_Iara` 高度 H。省略时沿用历史规则，显式 0 表示创世部署。内存池按下一候选块高度准入，重放按原块高度判断。账户见证要求已提交的父状态包含服务。若在 H 首次部署，通常从 H + 1 才能开户。
 
 ## 四个签名域与四组 O(1) 单调失效计数器
 

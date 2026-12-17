@@ -29,7 +29,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.IsFalse(CryptoLib.VerifySchemeSignature(Slh, digest, key, sig));
 
             var settings = SmartAccountTestSupport.SaSettings;
-            settings = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_PostQuantum, 5) };
+            settings = settings with { Hardforks = settings.Hardforks.SetItem(Hardfork.HF_Iara, 5) };
             Assert.IsTrue(CryptoLib.TryGetScheme(Slh, out var info));
             Assert.IsNull(CryptoLib.GetVisibleSchemeStatus(settings, 4, info));
             foreach (uint height in new uint[] { 5, 6, uint.MaxValue })
@@ -37,18 +37,30 @@ namespace Neo.UnitTests.SmartContract.Native
         }
 
         [TestMethod]
-        [DataRow(false, "known answer")]
-        [DataRow(true, "tampered signature")]
-        public void SlhVerifierFaultStopsStartup(bool result, string failure)
+        [DataRow(Slh, false, "SLH-DSA-SHA2-128s", "known answer")]
+        [DataRow(Slh, true, "SLH-DSA-SHA2-128s", "tampered signature")]
+        [DataRow(SignatureScheme.UovIsPkc, false, "UOV-Is-pkc", "known answer")]
+        [DataRow(SignatureScheme.UovIsPkc, true, "UOV-Is-pkc", "tampered signature")]
+        [DataRow(SignatureScheme.MlDsa65, false, "ML-DSA-65", "known answer")]
+        [DataRow(SignatureScheme.MlDsa65, true, "ML-DSA-65", "tampered signature")]
+        [DataRow(SignatureScheme.SqiSignI, false, "SQIsign-I", "known answer")]
+        [DataRow(SignatureScheme.SqiSignI, true, "SQIsign-I", "tampered signature")]
+        [DataRow(SignatureScheme.FalconPadded1024, false, "Falcon-padded-1024", "known answer")]
+        [DataRow(SignatureScheme.FalconPadded1024, true, "Falcon-padded-1024", "tampered signature")]
+        [DataRow(SignatureScheme.Secp256r1Sha256, false, "ECDSA scheme 0x01", "known answer")]
+        [DataRow(SignatureScheme.Secp256r1Sha256, true, "ECDSA scheme 0x01", "tampered signature")]
+        [DataRow(SignatureScheme.Secp256k1Sha256, false, "ECDSA scheme 0x02", "known answer")]
+        [DataRow(SignatureScheme.Secp256k1Sha256, true, "ECDSA scheme 0x02", "tampered signature")]
+        public void VerifierFaultStopsStartup(byte scheme, bool result, string algorithm, string failure)
         {
             // Initialize the native singleton before changing the test-only descriptor.
             _ = NativeContract.SmartAccount;
-            Assert.IsTrue(CryptoLib.TryGetScheme(Slh, out var s));
+            Assert.IsTrue(CryptoLib.TryGetScheme(scheme, out var s));
             using var replacement = CryptoLib.RegisterSchemeForTesting(new CryptoLib.SignatureSchemeInfo(
                 s.Id, s.Name, s.Family, s.IsPostQuantum, s.PublicKeySize, s.SignatureSize,
                 s.Activation, s.Retiring, s.VerificationCpuUnits, s.KeyValidator, (_, _, _) => result));
             var error = Assert.ThrowsExactly<InvalidOperationException>(() => CryptoLib.ValidateStartupCryptoModules());
-            Assert.Contains("SLH-DSA-SHA2-128s", error.Message);
+            Assert.Contains(algorithm, error.Message);
             Assert.Contains(failure, error.Message);
         }
     }

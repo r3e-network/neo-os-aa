@@ -1,7 +1,7 @@
 # Neo N3 SmartAccount Speaker Script
 
 - Deck: `Neo-SmartAccount-Protocol-Design-en-US.pptx`
-- Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`)
+- Normative baseline: `protocol/NEO_SmartAccount_Protocol.md` (`profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`)
 - Slides: 27 (16:9 widescreen, zero hidden slides)
 
 ## Slide 1: Neo N3 SmartAccount
@@ -17,14 +17,14 @@ Follow a payment through a key change and examine how quorum rules, delegation a
 **Sources**
 
 - protocol/NEO_SmartAccount_Protocol.md
-- profileDigest 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6
+- profileDigest 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e
 
 ## Slide 2: Which account keeps its address after rotation?
 
 Traditional signatures keep their original rules. A new account keeps one 60 B verification script from its first post-quantum payment through shared control.
 
 - Traditional account · The 40 B single-signature script embeds a P-256 key. A new key changes the address.
-- Single-key opening · Register ML-DSA-65 under a 60 B proxy in the first payment.
+- Single-key opening · Use a 60 B proxy. Wallets suggest Falcon-padded-1024 for new accounts.
 - Key rotation · Update authority on the same account. Keep the original script and QR code.
 
 Moving from a traditional account requires a transfer. Rotating a SmartAccount key keeps funds in place.
@@ -397,18 +397,18 @@ To name someone else, first rotate custody with the quorum and the new key, then
 
 A delegated operator needs a target, an expiry and a per-transaction fee ceiling. Business limits need their own policy.
 
-- Grant · grantSessionKey records a target, expiry and maxFeePerTx.
+- Grant · grantSessionKey records a target, expiry, maxFeePerTx and an optional BoundCall call constraint.
 - Proof · 0x03 ‖ sessionKeyHash32 ‖ rawSig
 - Fees · NetworkFee + SystemFee ≤ maxFeePerTx
 - Expiry · Both verification height and transaction expiry must fit the grant.
 
-A business contract or guard must enforce recipient and daily spending limits.
+A business contract or guard must enforce recipient and daily spending limits. Use a BoundCall session when a fixed argument, an amount cap or a fixed recipient is required.
 
 ### Narration
 
 Suppose a user permits 0.1 GAS in fees per transaction. A network fee of 0.03 GAS and a system fee of 0.07 GAS meet that boundary exactly. The transfer amount never enters this equation. A daily limit of 10 GAS requires a separate business rule.
 
-A session references its 0x59 grant by key hash. The owner can call revokeSessionKey for one key or retire a generation of sessions together. A session signature covers transactions within the grant. It cannot authorize account governance or satisfy verifyMessage.
+A session references its 0x59 grant by key hash. The owner can call revokeSessionKey for one key or retire a generation of sessions together. A session signature covers transactions within the grant. It cannot authorize account governance or satisfy verifyMessage. A bound session's transaction script must be exactly that one call, with every push minimal.
 
 **Sources**
 
@@ -522,42 +522,42 @@ The wallet may register some members in advance and reprice system fees against 
 
 ## Slide 24: What the formal evidence covers
 
-Coq 8.18.0 checks the protocol models and selected compiled instructions at different levels.
+Counts refer to Coq 8.18.0 proof declarations for models and selected instructions.
 
 - Evidence · Count · Coverage
-- Protocol models · 54 + 38 + 10 = 102 · Core, joint and session models
+- Protocol models · 54 + 39 + 10 = 103 · Core, joint and session models; plus 42 BoundCall research proofs
 - CIL proofs · 11 · Properties of selected methods
-- Mutation checks · 65 · Model changes the proofs rejected
-- Native tests · 1,605 · Passing tests in the Release build
+- Mutation checks · 65 · Planned deviations from the model
+- Native tests · 1,724 · Current Release test results
 
-Full compiler, runtime, NeoVM and worst-case resource coverage remain open.
+Full compiler, runtime, NeoVM and worst-case resource coverage remain open. The BoundCall model is checked alongside 5 native fuzz tests and a 283-case differential corpus.
 
 ### Narration
 
 The models establish state transitions under explicit assumptions. Applying a result to a running node requires a link to compiled methods, an account of runtime semantics and evidence that the node runs the inspected build. The three method comparisons cover quorum masks, push lengths and the policy clock.
 
-New proofs cover stable script bytes, activation, scheme retirement and the window for restoring single-key control. The 13 December 2026 run covered 1,605 native, 345 frontend and 70 SDK unit tests. Three CIL comparisons passed for the tested build. Four nodes on one host confirmed opening at height 4 and the proposal at 5. Native snapshots verified the switch at maturity.
+Earlier models covered stable script bytes, activation, scheme retirement and the window for restoring single-key control. The 17 December 2026 run covered 1,724 native, 345 frontend and 74 SDK unit tests. Three CIL comparisons passed for the tested build. Four nodes on one host confirmed opening at height 4 and the proposal at 5. Native snapshots verified the switch at maturity.
 
 **Sources**
 
 - docs/engineering/VERIFICATION-AND-GATES.md
-- protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeSessionKey, rotateCustody, setGuardians, verify, verifyMessage
+- protocol/smartaccount-native.abi.json · methods · applyThreshold, bootstrapAccount, cancelRecovery, cancelThreshold, finalizeRecovery, getAccount, getAccountAddress, getFeePlan, getKey, getProtocolInfo, getRecovery, getSchemeInfo, getSessionKey, getTxSessionKey, grantSessionKey, hasUsedFeePlan, initiateRecovery, proposeThreshold, registerKey, revokeAllSessions, revokeFeePlan, revokeSessionKey, rotateCustody, setFeePlan, setGuardians, verify, verifyMessage
 - protocol/smartaccount-native.abi.json · events · KeyRegistered, AccountCreated, CustodyRotated, ThresholdProposed, ThresholdApplied, ThresholdCancelled, SessionKeyGranted, SessionKeyRevoked, AllSessionsRevoked, GuardiansUpdated, RecoveryInitiated, RecoveryFinalized, RecoveryCancelled
 
 ## Slide 25: When a wallet may offer account creation
 
 A node that returns protocol parameters gives the wallet a starting point for network checks.
 
-- Enablement · Check SmartAccountEnabled and the network identity.
-- Activation · H_SA = SmartAccountActivationHeight ?? HF_PostQuantum
-- Parent state · The committed parent must contain the service.
+- Network · Check network magic, genesis hash and profile digest.
+- Activation · HF_Iara activates the registry, accounts and fee plans at H.
+- Parent state · Open or set a plan at H + 1. Use that plan from H + 2.
 - Settlement · Check creation, current authority and the business result.
 
-A first deployment at H_SA normally permits opening from the next block.
+With genesis deployment, opening and plan installation can start in block 1. Plan use starts in block 2.
 
 ### Narration
 
-H_SA cannot precede HF_PostQuantum. Queries may be unavailable before deployment. Then check getProtocolInfo and getSchemeInfo. Height alone cannot enable a disabled service. In the test, block 3 allowed the longer witness but its parent lacked the service. The same transaction passed at block 4. Check genesis deployments separately.
+A service first deployed during H is present in the parent of the next block. A network without HF_Iara cannot open an account. Check getProtocolInfo and getSchemeInfo, then plan dates, remaining budget and the sponsor balance.
 
 Explain the proxy and registration cost when a long-lived receiving address is created. Later algorithm changes, quorum adoption and recovery can all preserve that identity. After each operation, read the resulting state before offering the next action.
 
@@ -574,11 +574,11 @@ Sponsors select addresses, contract version, method, data and uses per address.
 - 3   User · Signs the transaction
 - 4   Validators · Check execution
 
-0x05 covers fees only. No forwarding or script loading. ML-DSA-65 openings also qualify.
+0x05 pays fees only. No forwarding or script loading. Openings under 03, 04, 08 and 09 qualify.
 
 ### Narration
 
-Paymaster is not active in v1. Plans can be public or list up to 64 addresses. Traditional accounts and SmartAccounts can sign. Plans pin the deployment ID, revision and data. The perUser limit counts successes by address.
+Four of Iara’s 27 methods manage or query Paymaster plans. A plan may be public or list up to 64 addresses. Traditional accounts and SmartAccounts can sign. Plans pin the deployment ID, revision and data. The perUser limit counts successes by address.
 
 Signers[0] uses scope None and a 65 B witness with invocation 0C 01 05. The signed transaction binds planId and calls claim with flags 0x0B. A contract update needs a new plan. The first 105 B of an opening bind bootstrapAccount and planId. Mandatory migration requires the source signature.
 
@@ -600,9 +600,9 @@ Validators reject the full candidate. The proposer must check the rebuilt block 
 
 ### Narration
 
-Validators execute the ordered block on an isolated snapshot. Local functions may run. Forwarding and dynamic script loading invalidate the trial. Each sponsored action must reach HALT. Opening requires AccountCreated. Migration requires true, ASSERT and a matching Transfer event.
+Validators execute the ordered block on an isolated snapshot. Local functions may run. Forwarding and dynamic script loading invalidate the trial. Each sponsored action must reach HALT. Check the exact opening scheme and key hash in AccountCreated. Migration requires true, ASSERT and a matching Transfer event.
 
-A separate four-node trial budgeted 18 GAS at 6 GAS per claim. A succeeded twice. A third claim failed and B used the final slot. Plans distinguish opening alone, optional transfer and mandatory migration. An included v1 fault still costs fees. Get consent before switching payers.
+An earlier four-node trial budgeted 18 GAS at 6 GAS per claim. A succeeded twice. A third claim failed and B used the final slot. Plans distinguish opening alone, optional transfer and mandatory migration. An ordinary included fault still costs fees. Get consent before switching payers.
 
 **Sources**
 

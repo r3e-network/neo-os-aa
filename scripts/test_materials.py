@@ -9,6 +9,21 @@ from scripts import build_materials as bm
 
 
 class PublicationArchives(unittest.TestCase):
+    def test_iara_signer_comparison(self):
+        truth = bm.pq_materials.load(bm.PROTO)
+        active = {f"{row['id']:02}": row for row in truth["profile"]["scheme"] if row["launchStatus"] == "Active"}
+        for lang in ("zh-CN", "en-US"):
+            slides = bm.build_slides_data(truth, lang)
+            rows = next(s["rows"] for s in slides if any("Falcon-padded-1024" in row for row in s["rows"]))
+            self.assertEqual([r[0] for r in rows[1:]], list(active))
+            for scheme, name, key, sig, status in rows[1:]:
+                self.assertIn(name, active[scheme]["name"])
+                self.assertEqual([key, sig, status], [f"{active[scheme]['keyBytes']:,}",
+                                                       f"{active[scheme]['signatureBytes']:,}", "Active"])
+            self.assertIn("270", str(slides))
+            self.assertIn("HF_Iara", str(slides))
+            self.assertNotIn("HF_PostQuantum", str(slides))
+
     def test_fee_appendix_matches_invocations_and_fee_columns(self):
         truth = bm.pq_materials.load(bm.PROTO)
         for lang, labels in [("zh-CN", ["编号", "开户调用 B", "后续单签调用 B"]),
@@ -32,7 +47,7 @@ class PublicationArchives(unittest.TestCase):
         for _, _, pdf, lang in bm.outputs(truth):
             with bm.pymupdf.open(pdf) as document:
                 lines = [line.strip() for line in document[-1].get_text().splitlines()]
-            for term in ("H_fee", "setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan"):
+            for term in ("HF_Iara", "setFeePlan", "revokeFeePlan", "getFeePlan", "hasUsedFeePlan"):
                 self.assertIn(term, " ".join(lines), lang)
             for item in truth['neps']:
                 if item['file'].startswith('nep-smartaccount'):
@@ -122,13 +137,13 @@ class PublishedEvidence(unittest.TestCase):
                         self.assertIn(bm.compact(value), chapter)
                 text = bm.compact(script.read_text("utf8"))
                 for content in ("".join(visible[25:]), text, chapter):
-                    for value in ("Paymaster", "0x05", "ML-DSA-65", "FAULT", "596 GAS",
+                    for value in ("Paymaster", "0x05", "03", "04", "08", "09", "FAULT", "596 GAS",
                                   "合约" if lang == "zh-CN" else "contract",
                                   "每个地址" if lang == "zh-CN" else "per address",
                                   "转调" if lang == "zh-CN" else "forwarding",
                                   "候选块无效" if lang == "zh-CN" else "Invalid candidate block",
                                   "名额不变" if lang == "zh-CN" else "quota unchanged",
-                                  "未激活" if lang == "zh-CN" else "not active"):
+                                  "Iara"):
                         self.assertIn(bm.compact(value), content)
                     self.assertNotIn(bm.compact("转出方支付" if lang == "zh-CN" else "source account pays"), content)
                 for content in (text, chapter):
@@ -143,13 +158,15 @@ class PublishedEvidence(unittest.TestCase):
             for name in ("OPERATIONS", "SA-POST-QUANTUM", "SA-PQ-ROADMAP"):
                 with self.subTest(name=name, suffix=suffix):
                     content = (bm.DOCS / (name + suffix)).read_text(encoding="utf-8")
-                    self.assertIn("H_SA = SmartAccountActivationHeight ?? HF_PostQuantum", content)
+                    self.assertIn("HF_Iara", content)
+                    self.assertNotIn("SmartAccountActivationHeight", content)
             wallet = (bm.DOCS / ("SA-WALLET-EXPERIENCE" + suffix)).read_text(encoding="utf-8")
-            self.assertIn("`HF_PostQuantum`", wallet)
+            self.assertIn("`HF_Iara`", wallet)
         for path in (bm.SCRIPT_ZH, bm.SCRIPT_EN):
-            activation = next(line for line in path.read_text(encoding="utf-8").splitlines()
-                              if "SmartAccountActivationHeight" in line)
-            self.assertIn("HF_PostQuantum", activation)
+            text = path.read_text(encoding="utf-8")
+            for term in ("HF_Iara", "H + 1", "H + 2"):
+                self.assertIn(term, text)
+            self.assertNotIn("SmartAccountActivationHeight", text)
 
     def test_account_continuity_diagrams(self):
         from zipfile import ZipFile
@@ -225,7 +242,7 @@ class PublishedEvidence(unittest.TestCase):
                     else:
                         payer = "更换付款人" if lang == "zh-CN" else "changing the payer"
                         self.assertIn(bm.compact(payer), bm.compact(text).lower())
-                        for key in ("SmartAccount.verify", "DsaTx", "HF_PostQuantum", "ML-DSA-65"):
+                        for key in ("SmartAccount.verify", "DsaTx", "HF_Iara", "ML-DSA-65", "SQIsign", "Falcon-padded-1024"):
                             self.assertIn(key, text)
                         for key in ("CheckSigGeneric", "PostQuantumWitnessHeight", "Dnative"):
                             self.assertNotIn(key, text)
@@ -264,13 +281,13 @@ class PublishedEvidence(unittest.TestCase):
         self.assertIn("Mode 1 = `0x02`/`0x04`", spec)
         for suffix in (".md", ".zh-CN.md"):
             operations = (bm.DOCS / ("OPERATIONS" + suffix)).read_text(encoding="utf-8")
-            self.assertIn("H_SA = SmartAccountActivationHeight ?? HF_PostQuantum", operations)
+            self.assertIn("HF_Iara", operations)
             self.assertNotIn("PostQuantumWitnessHeight", operations)
-            self.assertIn("SmartAccountActivationHeight", operations)
+            self.assertNotIn("SmartAccountActivationHeight", operations)
             pq = (bm.DOCS / ("SA-POST-QUANTUM" + suffix)).read_text(encoding="utf-8")
             self.assertIn("05", pq)
             self.assertRegex(pq, "permanently reserved|永久保留")
-            self.assertIn("SmartAccountActivationHeight", (bm.DOCS / ("SA-PQ-ROADMAP" + suffix)).read_text(encoding="utf-8"))
+            self.assertIn("HF_Iara", (bm.DOCS / ("SA-PQ-ROADMAP" + suffix)).read_text(encoding="utf-8"))
             arch = (bm.DOCS / ("ARCHITECTURE" + suffix)).read_text(encoding="utf-8")
             self.assertIn("0x04", next(line for line in arch.splitlines() if line.startswith("| `DsaTx`")))
             self.assertNotIn("`0x00`–`0x03`", arch)
@@ -377,7 +394,7 @@ class PublishedEvidence(unittest.TestCase):
     def test_technical_edition(self):
         for lang in ("zh-CN", "en-US"):
             for name, terms in (("SmartAccount", ["0x0005", "20.385", "403,300", "3,313", "DsaGuardian"]),
-                                ("Post-Quantum", ["5,330", "4e454f33", "9,830,955", "SHAKE256", "Argon2id"])):
+                                ("Post-Quantum", ["5,330", "4e454f33", "33,423,993", "SHAKE256", "Argon2id"])):
                 with self.subTest(lang=lang, protocol=name):
                     slides = bm.Presentation(bm.DOCS / f"Neo-{name}-Protocol-Design-{lang}.pptx").slides
                     visible = bm.compact(str([list(bm.slide_content(s)) for s in slides]))
@@ -462,8 +479,8 @@ class PublishedEvidence(unittest.TestCase):
 
     def test_baseline(self):
         truth = bm.load_truth()
-        self.assertEqual(truth["proof_counts"], (54, 38, 10, 11))
-        self.assertEqual(truth["tests"], dict(native=1605, sdk=70, package=5, rpc=11, frontend=345))
+        self.assertEqual(truth["proof_counts"], (54, 39, 10, 11))
+        self.assertEqual(truth["tests"], dict(native=1724, sdk=74, package=5, rpc=11, frontend=345))
         self.assertEqual(bm.check_materials(truth), [])
 
     def test_protocol_distinctions(self):
@@ -489,15 +506,16 @@ class PublishedEvidence(unittest.TestCase):
                 self.assertIn("紧急冻结" if lang == "zh-CN" else "emergency freeze", notes)
             for token in ("66,576", "66,679"):
                 self.assertIn(token, " ".join(s["note"] for s in pq))
-            for token in ("54 + 38 + 10 = 102", "11", "65", "CIL"):
+            for token in ("54 + 39 + 10 = 103", "11", "65", "CIL"):
                 self.assertIn(token, str(slides[23]))
             self.assertNotIn("HF_PostQuantum</code> (<code>H_SA", paper)
-            self.assertIn("SmartAccountActivationHeight", paper)
+            self.assertIn("HF_Iara", paper)
+            self.assertNotIn("SmartAccountActivationHeight", paper)
             self.assertIn("DsaMsg", paper)
             self.assertIn("开户子密钥" if lang == "zh-CN" else "origin child", paper)
             self.assertIn("0x02 || M || N", paper)
             self.assertIn("neo-sa-origin/v1", str(slides))
-            for token in ("Coq 8.18.0", "0x04", "U16(0)", "25 B", "CIL", "1,605", "345", "201,600", "neo-sa-origin/v1"):
+            for token in ("Coq 8.18.0", "0x04", "U16(0)", "25 B", "CIL", "1,724", "345", "201,600", "neo-sa-origin/v1"):
                 self.assertIn(token, paper)
 
     def test_editorial_drift_is_rejected(self):
@@ -512,8 +530,8 @@ class PublishedEvidence(unittest.TestCase):
             slides.save(deck)
             script.write_bytes(bm.SCRIPT_EN.read_bytes() + b"\nUnreviewed text\n")
             with bm.pymupdf.open(bm.WP_EN) as doc:
-                page = next(p for p in doc if p.search_for("1,605"))
-                page.add_redact_annot(page.search_for("1,605")[0])
+                page = next(p for p in doc if p.search_for("1,724"))
+                page.add_redact_annot(page.search_for("1,724")[0])
                 page.apply_redactions()
                 doc.save(pdf)
             with patch.multiple(bm, DECK_EN=deck, SCRIPT_EN=script, WP_EN=pdf):
@@ -523,7 +541,7 @@ class PublishedEvidence(unittest.TestCase):
 
     def test_missing_or_ambiguous_results_fail(self):
         doc = (bm.DOCS / "engineering/VERIFICATION-AND-GATES.md").read_text(encoding="utf-8")
-        for bad in ("", doc + doc, doc.replace("1,605/1,605", "1,598/1,605")):
+        for bad in ("", doc + doc, doc.replace("1,724/1,724", "1,717/1,724")):
             with self.assertRaisesRegex(ValueError, "native"):
                 bm.test_counts(bad)
 

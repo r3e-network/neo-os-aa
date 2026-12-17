@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 using Neo.Cryptography;
 using Neo.Extensions;
 using Neo.Network.P2P.Payloads;
@@ -53,7 +52,7 @@ public partial class ApplicationEngine
     }
 }
 
-/// <summary>Pre-vote validation for the opt-in fee extension. The caller retains the parent.</summary>
+/// <summary>Pre-vote validation for Iara fee sponsorship. The caller retains the parent.</summary>
 public static class PaymasterCandidate
 {
     private static readonly Script OnPersist = NativeTrigger(ApplicationEngine.System_Contract_NativeOnPersist);
@@ -133,7 +132,7 @@ public static class PaymasterCandidate
             if (note.ScriptHash == NativeContract.SmartAccount.Hash && note.EventName == "AccountCreated" &&
                 data.Count == 4 && data[0] is VM.Types.ByteString id && id.GetSpan().SequenceEqual(claim.AccountId.GetSpan()) &&
                 data[1] is VM.Types.ByteString holder && holder.GetSpan().SequenceEqual(address.GetSpan()) &&
-                data[2] is VM.Types.Integer scheme && scheme.GetInteger() == 4 &&
+                data[2] is VM.Types.Integer scheme && scheme.GetInteger() == claim.OpeningScheme &&
                 data[3] is VM.Types.ByteString key && key.GetSpan().SequenceEqual(claim.KeyHash))
                 created = true;
             if (claim.Source is not null && note.ScriptHash == claim.Token && note.EventName == "Transfer" &&
@@ -145,4 +144,3 @@ public static class PaymasterCandidate
         return created && transferred;
     }
 }
-#endif

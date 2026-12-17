@@ -1,7 +1,6 @@
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
-#if SMARTACCOUNT_PAYMASTER
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Neo.Extensions;
 using Neo.Ledger;
@@ -26,14 +25,14 @@ namespace Neo.UnitTests.SmartContract.Native
         private const long Gas = 100_000_000;
         private static ProtocolSettings Enabled(uint height = 0) => SaSettings with
         {
-            Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Paymaster, height)
+            Hardforks = SaSettings.Hardforks.SetItem(Hardfork.HF_Iara, height)
         };
 
         private readonly TestSignerKey sponsor = TestSignerKey.CreateEcdsa(0x53);
         private readonly TestSignerKey user = TestSignerKey.CreateMlDsa65(0x24);
         private readonly KeyPair source = new(SHA256.HashData("migration signer"u8));
 
-        private Transaction Open(byte[] plan, BigInteger? amount = null, long networkFee = Gas,
+        private Transaction Open(byte[] plan, BigInteger? amount = null, long networkFee = 3 * Gas,
             TestSignerKey openingKey = null, uint expiry = 10)
         {
             var key = openingKey ?? user;
@@ -99,7 +98,7 @@ namespace Neo.UnitTests.SmartContract.Native
             var tx = Open(plan);
             Assert.HasCount(105, tx.Script.ToArray());
             Assert.AreEqual(65, tx.Witnesses[0].Size);
-            Assert.AreEqual(VerifyResult.Invalid, tx.VerifyStateIndependent(SaSettings));
+            Assert.AreEqual(VerifyResult.Invalid, tx.VerifyStateIndependent(SaSettings with { Hardforks = SaSettings.Hardforks.Remove(Hardfork.HF_Iara) }));
             Assert.AreEqual(VerifyResult.Invalid, tx.VerifyStateIndependent(Enabled(11)));
             Assert.AreEqual(VerifyResult.Succeed, tx.VerifyStateIndependent(settings));
             var noFee = Open(plan, networkFee: 0);
@@ -113,6 +112,26 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.AreEqual(VerifyResult.Invalid, tx.VerifyStateIndependent(settings));
             transfer.Signers[2].Scopes = WitnessScope.None;
             Assert.AreEqual(VerifyResult.Invalid, transfer.VerifyStateIndependent(settings));
+        }
+
+        [TestMethod]
+        [DataRow(3)]
+        [DataRow(4)]
+        [DataRow(8)]
+        [DataRow(9)]
+        public void SponsoredOpeningBindsTheActivePqScheme(int scheme)
+        {
+            var key = KeyPair.Create((byte)scheme);
+            var signer = TestSignerKey.CreateCustomForTesting(key.SchemeId, key.PublicKeyBytes, d => key.Sign(d));
+            var (parent, plan) = Install(false);
+            var tx = Open(plan, openingKey: signer);
+            Assert.IsTrue(SmartAccount.TryGetSponsorship(Enabled(), parent, 2, tx, out var claim));
+            Assert.AreEqual(key.SchemeId, claim.OpeningScheme);
+            Assert.AreSequenceEqual(key.KeyHash, claim.KeyHash);
+            Assert.IsTrue(tx.VerifyWitnesses(Enabled(), parent, tx.NetworkFee));
+            // A fresh UOV key alone exceeds this plan's 5 GAS system fee.
+            Assert.AreEqual(scheme != SignatureScheme.UovIsPkc, Trial(parent, tx));
+            Assert.IsFalse(SmartAccount.AccountExists(parent, signer.AccountId));
         }
 
         [TestMethod]
@@ -163,7 +182,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.IsFalse(SmartAccount.TryReadSponsorshipTemplate(tx, out _));
         }
 
-        private (DataCache Parent, byte[] Plan) Install(bool migration, uint count = 1, long budget = 6 * Gas,
+        private (DataCache Parent, byte[] Plan) Install(bool migration, uint count = 1, long budget = 8 * Gas,
             Func<byte[], byte[]> configure = null, ContractState target = null, bool invalid = false)
         {
             var settings = Enabled();
@@ -174,7 +193,7 @@ namespace Neo.UnitTests.SmartContract.Native
             byte[] terms = new byte[migration ? 113 : 29];
             BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(1), 2);
             BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(5), 10);
-            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(9), 6 * Gas);
+            BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(9), 8 * Gas);
             BinaryPrimitives.WriteInt64LittleEndian(terms.AsSpan(17), budget);
             BinaryPrimitives.WriteUInt32LittleEndian(terms.AsSpan(25), count);
             if (migration)
@@ -304,7 +323,7 @@ namespace Neo.UnitTests.SmartContract.Native
             }
             Assert.AreEqual(VerifyResult.Invalid, Check(Open(plan, 129)));
             Assert.AreEqual(VerifyResult.Invalid, Check(Open(plan, expiry: 11)));
-            Assert.AreEqual(VerifyResult.Invalid, Check(Open(plan, networkFee: Gas + 1)));
+            Assert.AreEqual(VerifyResult.Invalid, Check(Open(plan, networkFee: 3 * Gas + 1)));
             Assert.AreEqual(VerifyResult.Invalid, Check(Open(SHA256.HashData(plan))));
             Assert.AreEqual((BigInteger)(12 * Gas), NativeContract.GAS.BalanceOf(parent, sponsor.ProxyAddress));
             Assert.IsFalse(SmartAccount.AccountExists(parent, user.AccountId));
@@ -323,7 +342,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.IsFalse(SmartAccount.TryGetSponsorship(settings, parent, 2, Open(plan, 1), out _));
             Assert.IsFalse(SmartAccount.TryGetSponsorship(Enabled(3), parent, 2, tx, out _));
             var before = parent.CloneCache();
-            Persist(before, NativeContract.SmartAccount, SaSettings);
+            Persist(before, NativeContract.SmartAccount, Enabled(3));
             Assert.IsFalse(SmartAccount.TryGetSponsorship(Enabled(2), before, 2, tx, out _));
             Assert.IsFalse(SmartAccount.TryGetSponsorship(settings, before, 2, tx, out _));
             BootstrapAccountOnChain(parent, settings, user, blockIndex: 2);
@@ -340,7 +359,7 @@ namespace Neo.UnitTests.SmartContract.Native
             Assert.IsFalse(SmartAccount.TryGetSponsorship(settings, parent, 3, tx, out _));
             Assert.ThrowsExactly<ArgumentException>(() => tx.CalculateNetworkFee(parent, settings));
             var otherKey = TestSignerKey.CreateMlDsa65(0x37);
-            var other = Open(plan, openingKey: otherKey);
+            var other = Open(plan, openingKey: otherKey, networkFee: Gas);
             Assert.IsTrue(SmartAccount.TryGetSponsorship(settings, parent, 3, other, out _));
             SmartAccount.DebitFeePlan(parent, sponsor.AccountId, plan, otherKey.AccountId, 6 * Gas, 3);
             Assert.IsFalse(SmartAccount.TryGetSponsorship(settings, parent, 4, other, out _));
@@ -376,4 +395,3 @@ namespace Neo.UnitTests.SmartContract.Native
         }
     }
 }
-#endif

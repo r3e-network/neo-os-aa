@@ -12,7 +12,7 @@ Created: 2026-12-11
 
 This proposal specifies the signature registry used by Neo N3 SmartAccount, including public-key encodings, signature validation, verification costs and the lifecycle of a scheme. It applies to classical and post-quantum algorithms. A scheme identifies a cryptographic verifier. The account verification script, identity and authorization policy belong to the companion SmartAccount specifications.
 
-The registry starts at `HF_PostQuantum`. With the service enabled, `H_SA = SmartAccountActivationHeight ?? HF_PostQuantum`. An explicit account height MUST be at or above the registry height. A network may enable the registry without deploying the service. A client on such a network MUST report account creation and payment as unavailable.
+A network configures one height `H` for `HF_Iara`. The registry, SmartAccount and its fee-plan methods become available together. Without that setting the service is unavailable. If installation occurs during OnPersist at H, transaction verification first sees it in committed parent state at `H + 1`.
 
 ## Motivation
 
@@ -26,7 +26,7 @@ Related drafts pending NEP numbering: [SmartAccount verification script](https:/
 
 This specification owns scheme IDs, canonical key and signature formats, verifier selection and status transitions. The SmartAccount specification owns the four digest domains.
 
-The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in RFC 2119. Requirement identifiers (`REQ-SA-*`) correspond to `protocol/requirements.json` and the pinned machine-readable profile `protocol/profile.json` (`1,627` B canonical JSON, `profileDigest = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6`, `REQ-SA-ENC-004`).
+The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in RFC 2119. Requirement identifiers (`REQ-SA-*`) correspond to `protocol/requirements.json` and the pinned machine-readable profile `protocol/profile.json` (`1,917` B canonical JSON, `profileDigest = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e`, `REQ-SA-ENC-004`).
 
 ### 1. Notation, Canonical Encoding, and Profile Fingerprint
 
@@ -40,21 +40,21 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **
   - `256 <= L <= 65,535`: `0x0D || LE16(L) || b` (`PUSHDATA2`)
   - `L >= 65,536`: `0x0E || LE32(L) || b` (`PUSHDATA4`)
   Non-minimal encodings (e.g., `0x0D` for `L <= 255` or `0x0E` for `L <= 65,535`) MUST be rejected by all parsers and verifiers.
-- **Profile Commitment & Three-Tier Evolution (`REQ-SA-ENC-004`, `REQ-SA-ENC-005`):** Implementations MUST bind the static protocol constants and scheme baseline to `profile.json` (`1,627` B under RFC 8785 JCS), separating immutable Protocol Constants, hardfork/settings Network Parameters, and dynamic committee-governed Economic Parameters (`StoragePrice`, `FeePerByte`, `ExecutionFeeFactor`, `MillisecondsPerBlock` never mutate `profileDigest` or `protocolVersion`):
+- **Profile Commitment & Three-Tier Evolution (`REQ-SA-ENC-004`, `REQ-SA-ENC-005`):** Implementations MUST bind the static protocol constants and scheme baseline to `profile.json` (`1,917` B under RFC 8785 JCS), separating immutable Protocol Constants, hardfork/settings Network Parameters, and dynamic committee-governed Economic Parameters (`StoragePrice`, `FeePerByte`, `ExecutionFeeFactor`, `MillisecondsPerBlock` never mutate `profileDigest` or `protocolVersion`):
 
 ```text
 profileDigest = SHA256(UTF8("NeoSmartAccount/Profile") || RFC8785(profile.json))
-              = 66d442ce4b7a4ed554b69515413a15adbdc30da6840215094b4bc864777e36d6
+              = 7c9cab4742361dbffa002121bef8d42fd58c760a329276038f58ce4980d6159e
 ```
 
-The following JSON is the launch profile. Whitespace is insignificant before JCS canonicalization. The shared fingerprint covers parameters used by both proposals. Its historical domain label does not require an account service to be deployed.
+The following JSON defines the Iara baseline. Canonicalize it before hashing. Network height, current status and fees are read separately.
 
 ```json
 {
   "name": "NeoSmartAccount-PostQuantum",
   "protocolVersion": 1,
   "recordSchemaVersion": 1,
-  "preferredPqcSchemeId": 4,
+  "preferredPqcSchemeId": 9,
   "transactionMaxBytes": 102400,
   "witnessInvocationMaxBytes": 67072,
   "verificationScriptMaxBytes": 1024,
@@ -100,8 +100,8 @@ The following JSON is the launch profile. Whitespace is insignificant before JCS
       "family": "MQ",
       "keyBytes": 66576,
       "signatureBytes": 96,
-      "verificationCpuUnits": 524288,
-      "launchStatus": "Reserved"
+      "verificationCpuUnits": 32768,
+      "launchStatus": "Active"
     },
     {
       "id": 4,
@@ -109,7 +109,7 @@ The following JSON is the launch profile. Whitespace is insignificant before JCS
       "family": "Lattice",
       "keyBytes": 1952,
       "signatureBytes": 3309,
-      "verificationCpuUnits": 262144,
+      "verificationCpuUnits": 1048576,
       "launchStatus": "Active"
     },
     {
@@ -138,26 +138,52 @@ The following JSON is the launch profile. Whitespace is insignificant before JCS
       "signatureBytes": 7856,
       "verificationCpuUnits": 524288,
       "launchStatus": "Reserved"
+    },
+    {
+      "id": 8,
+      "name": "SQIsign-I-p324-3",
+      "family": "Isogeny",
+      "keyBytes": 83,
+      "signatureBytes": 200,
+      "verificationCpuUnits": 8388608,
+      "launchStatus": "Active"
+    },
+    {
+      "id": 9,
+      "name": "Falcon-padded-1024",
+      "family": "Lattice",
+      "keyBytes": 1793,
+      "signatureBytes": 1280,
+      "verificationCpuUnits": 262144,
+      "launchStatus": "Active"
     }
   ]
 }
 ```
 
-### 2. Cross-Family Cryptographic Scheme Registry (`0x01`–`0xFF`, Launch Baseline `01`–`07`)
+### 2. Cross-Family Cryptographic Scheme Registry (`0x01`–`0xFF`, Launch Baseline `01`–`09`)
 
-The 1-byte unsigned identifier `schemeId` spans `0x01`–`0xFF` (`1..255`). Identifier `00`, permanently reserved `05` (`FN-DSA-512-reserved`), and any unassigned identifier at execution height MUST be rejected (`REQ-SA-SCHEME-001`). Implementations MUST dispatch key validation and signature verification through a pluggable descriptor table `(id, name, family, isPostQuantum, publicKeySize, signatureSize, verificationCpuUnits, activationHardfork, retiringHardfork, validator, verifier)` so adding future post-quantum algorithms (`0x08..0xFF`) or moving older algorithms to `Retiring (2)` requires only registering a descriptor entry and coordinated hardfork activation without altering `VerificationScript`, signing domains, `SmartAccount` records, or Layer-2 guard contracts:
+The 1-byte unsigned identifier `schemeId` spans `0x01`–`0xFF` (`1..255`). Identifier `00`, permanently reserved `05` (`FN-DSA-512-reserved`), and any unassigned identifier at execution height MUST be rejected (`REQ-SA-SCHEME-001`). Implementations MUST dispatch key validation and signature verification through a pluggable descriptor table `(id, name, family, isPostQuantum, publicKeySize, signatureSize, verificationCpuUnits, activationHardfork, retiringHardfork, validator, verifier)` so adding future post-quantum algorithms (`0x0A..0xFF`) or moving older algorithms to `Retiring (2)` requires only registering a descriptor entry and coordinated hardfork activation without altering `VerificationScript`, signing domains, `SmartAccount` records, or Layer-2 guard contracts:
 
-| ID | Name & Cryptographic Convention | Family | `pk` / `sig` (B) | `verificationCpuUnits` | Opening Inv (B) | Baseline status (`HF_PostQuantum`) |
+| ID | Name & Cryptographic Convention | Family | `pk` / `sig` (B) | `verificationCpuUnits` | Opening Inv (B) | Baseline status (`HF_Iara`) |
 |---:|---|---|---:|---:|---:|---|
 | `01` | `secp256r1-SHA256-prehashed` (SEC1 compressed point; fixed 64 B `r \|\| s`, non-DER, canonical low-S `1 <= s <= n/2`; prehashed verify over digest) | ECDSA | 33 / 64 | 32,768 | 101 | `1` (Active) |
 | `02` | `secp256k1-SHA256-prehashed` (SEC1 compressed point; fixed 64 B `r \|\| s`, non-DER, canonical low-S `1 <= s <= n/2`; prehashed verify over digest) | ECDSA | 33 / 64 | 32,768 | 101 | `1` (Active) |
-| `03` | `UOV-Is-pkc-OV16-160-64` (compressed public key; pure verify over digest) | MQ | 66,576 / 96 | 524,288 | 66,679 | `0` (Reserved) |
-| `04` | `ML-DSA-65-pure` (NIST FIPS 204, pure mode, empty context `""`; not HashML-DSA) | Lattice | 1,952 / 3,309 | 262,144 | 5,266 | `1` (Active; default PQC) |
+| `03` | `UOV-Is-pkc-OV16-160-64` (compressed public key; pure verify over digest) | MQ | 66,576 / 96 | 32,768 | 66,679 | `1` (Active) |
+| `04` | `ML-DSA-65-pure` (NIST FIPS 204, pure mode, empty context `""`; not HashML-DSA) | Lattice | 1,952 / 3,309 | 1,048,576 | 5,266 | `1` (Active) |
 | `05` | `FN-DSA-512-reserved` (permanently unassignable slot) | Lattice | — | — | — | `0` (Reserved permanently) |
 | `06` | `Falcon-padded-512` (detached fixed padded form) | Lattice | 897 / 666 | 524,288 | 1,568 | `0` (Reserved) |
 | `07` | `SLH-DSA-SHA2-128s-pure` (NIST FIPS 205 SHA-256 pure mode; cross-family hedge) | Hash | 32 / 7,856 | 524,288 | 7,893 | `0` (Reserved) |
+| `08` | `SQIsign-I-p324-3` (third-round profile, direct basis hints) | Isogeny | 83 / 200 | 8,388,608 | 288 | `1` (Active) |
+| `09` | `Falcon-padded-1024` (detached, fixed width) | Lattice | 1,793 / 1,280 | 262,144 | 3,078 | `1` (Active, preferred) |
 
-For `0x08..0xFF` post-quantum extensions added via future coordinated hardforks (`REQ-SA-SCHEME-003`), `profileDigest` continues to pin the launch baseline parameters and static baseline table (`01`–`07`), while runtime clients MUST consult verified network descriptors. Where the SmartAccount service is available, clients can also query `getProtocolInfo().schemeStatuses` and `getSchemeInfo(schemeId)`. In either case, an unknown `schemeId > 7` MUST be treated as `family = "Unknown"` (`isPostQuantum = false`) until a signed/verified client descriptor explicitly establishes its cryptographic family.
+Scheme `09` is the recommended wallet choice for a new account. The network MUST NOT substitute it for the scheme bound to an existing key. The preference does not change the optional ML-DSA-65 origin procedure.
+
+**SQIsign encoding.** Use [SQIsign v3, p324_3](https://github.com/SQISign/the-sqisign/tree/6d017708db403bf83977fa70770fc4f7f9e9ff21). A public key contains two 41-byte little-endian components of the Montgomery coefficient A, then one basis hint. A signature contains a second A, four 25-byte matrix coefficients in reference order, a 16-byte challenge and two basis hints. All field elements MUST be below `3 * 2^324 - 1`. Require a nonzero, nonsingular public A, its square-class bit and a basis with P, Q and P-Q each of order `2^130`. All three hints MUST have a nonzero upper seven-bit index. Reject fallback searches, invalid signatures and earlier parameter sets.
+
+**Falcon encoding.** Use [Falcon-padded-1024](https://github.com/PQClean/PQClean/blob/1eacfdafc15ddc5d5759d0b85b4cef26627df181/crypto_sign/falcon-padded-1024/clean/pqclean.c). The public key is `0A` and 1,024 unsigned 14-bit coefficients in big-endian bit order, each below 12,289. The signature is `3A`, a 40-byte nonce and 1,024 compressed coefficients with zero padding to 1,280 bytes. Reject negative zero, nonzero unused bits, nonzero padding, and shorter or longer encodings.
+
+For `0x0A..0xFF` post-quantum extensions added via future coordinated hardforks (`REQ-SA-SCHEME-003`), `profileDigest` continues to pin the launch baseline parameters and static baseline table (`01`–`09`), while runtime clients MUST consult verified network descriptors. Where the SmartAccount service is available, clients can also query `getProtocolInfo().schemeStatuses` and `getSchemeInfo(schemeId)`. In either case, an unknown `schemeId > 9` MUST be treated as `family = "Unknown"` (`isPostQuantum = false`) until a signed/verified client descriptor explicitly establishes its cryptographic family.
 
 #### 2.1 Wire Status Lifecycle & Promotion Gate (`REQ-SA-SCHEME-002`, `REQ-SA-SCHEME-003`)
 
@@ -168,7 +194,7 @@ Scheme status values use a 3-value wire encoding across a 4-stage operational li
 - `2` = `Retiring`: Permitted to verify existing transactions and custody/threshold exits at heights where it remains retiring (preserving spendability so users can rotate funds), MUST NOT be used by compliant wallets to create new addresses or credentials.
 - `Post-Retirement` (staged future hardfork governance): If a previously retiring scheme reaches full retirement after sufficient notice window, spending is discontinued only by explicit coordinated hardfork while historical ledger replay boundaries remain defined; silent unannounced invalidation is forbidden (`REQ-SA-SCHEME-005`).
 
-Promoting any reserved scheme (`03`, `06`, `07`) from `Reserved (0)` to `Active (1)` MUST occur through a coordinated network hardfork after publishing all four `requiredMaterial` deliverables (`REQ-SA-SCHEME-003`):
+Promoting any reserved scheme (`06` or `07`) from `Reserved (0)` to `Active (1)` MUST occur through a coordinated network hardfork after publishing all four `requiredMaterial` deliverables (`REQ-SA-SCHEME-003`):
 
 1. **Source & binary artifact pin:** Committed upstream provider revision pin plus SHA-256 checksums of built native verifier binaries.
 2. **Cross-implementation KATs:** Known-answer test vectors and malformed public-key/signature rejection tests verified across at least two independent implementations.
@@ -177,7 +203,7 @@ Promoting any reserved scheme (`03`, `06`, `07`) from `Reserved (0)` to `Active 
 
 Scheme identifiers MUST NEVER be burned or reassigned (`REQ-SA-SCHEME-003`).
 
-The network maps `introduced`, `activation`, `retiring` and `retired` to inclusive block heights. The first two may coincide. Each later transition MUST follow its predecessor strictly. A plan may omit a suffix of these stages. Invalid ordering or missing prior stages MUST be rejected. Baseline identifiers 01 through 07 appear at HF_PostQuantum. A future identifier defaults to its activation fork unless a separate introduction is specified. A future reservation without activation requires an explicit introduction.
+The network maps `introduced`, `activation`, `retiring` and `retired` to inclusive block heights. The first two may coincide. Each later transition MUST follow its predecessor strictly. A plan may omit a suffix of these stages. Invalid ordering or missing prior stages MUST be rejected. Baseline identifiers 01 through 09 appear at `HF_Iara`. A future identifier defaults to its activation fork unless a separate introduction is specified. A future reservation without activation requires an explicit introduction.
 
 Before introduction, individual lookup returns Null and status lists omit the row. A visible reservation reports 0, an active row 1 and a retiring row 2. From complete retirement the row remains visible with status 0. Never reuse an identifier. Historical queries and block validation MUST evaluate the appropriate historical height. A locally known encoding or a successful size check cannot establish permission to use a scheme. These discovery rules apply whenever the service is available.
 
@@ -208,7 +234,7 @@ Nodes MUST apply the following byte limits to transaction witnesses and the comp
 
 For an invocation longer than 1,024 B, the candidate block MUST meet the account activation conditions and the service MUST be deployed in the committed parent state. The witness MUST use the exact [60 B proxy and single minimal push](https://github.com/neo-project/proposals/issues/256). Count the push opcode and its length field in the invocation size. Count the outer VarBytes prefix only in the serialized transaction. The extension does not apply to block headers or `ExtensiblePayload`.
 
-All witnesses, including a fee sponsor's, share `MaxVerificationGas` of **150,000,000 datoshi** (1.5 GAS). Compute `remaining = NetworkFee - size * FeePerByte - attributeFees` using the full serialized size and applicable policy. Nodes MUST reject a negative remainder. Otherwise the total verification budget is `min(remaining, MaxVerificationGas)`. Each additional signer consumes part of that same budget.
+All witnesses, including a fee sponsor's, share `MaxVerificationGas` of **3,000,000,000 datoshi** (30 GAS). Compute `remaining = NetworkFee - size * FeePerByte - attributeFees` using the full serialized size and applicable policy. Nodes MUST reject a negative remainder. Otherwise the total verification budget is `min(remaining, MaxVerificationGas)`. Each additional signer consumes part of that same budget.
 
 Clients MUST price the complete transaction using live policy and simulate Application separately. The verification figures below exclude transaction byte fees, attribute fees and the `SystemFee` for execution and storage.
 
@@ -242,10 +268,12 @@ For signature size S and public key size K, minimally push `2 + K + S` bytes at 
 |---|---:|---:|---:|---:|
 | `01` | `101` | `67` | `2,949,642` | `2,949,652` |
 | `02` | `101` | `67` | `2,949,642` | `2,949,652` |
-| `03` | `66,679` | `99` | `17,695,242` | `17,695,301` |
-| `04` | `5,266` | `3,313` | `9,830,922` | `9,830,955` |
+| `03` | `66,679` | `99` | `2,949,642` | `2,949,652` |
+| `04` | `5,266` | `3,313` | `33,423,882` | `33,423,993` |
 | `06` | `1,568` | `670` | `17,695,242` | `17,695,301` |
 | `07` | `7,893` | `7,860` | `17,695,242` | `17,695,301` |
+| `08` | `288` | `203` | `253,624,842` | `253,625,687` |
+| `09` | `3,078` | `1,284` | `9,830,922` | `9,830,955` |
 
 ## Implementations
 

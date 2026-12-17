@@ -97,7 +97,7 @@ namespace Neo.SmartContract
             NativeContract? contract = NativeContract.GetContract(CurrentScriptHash!);
             if (contract is null)
                 throw new InvalidOperationException("It is not allowed to use \"System.Contract.CallNative\" directly.");
-            uint activeHeight = PersistingBlock?.Index ?? (contract.ActiveIn is Hardfork.HF_PostQuantum
+            uint activeHeight = PersistingBlock?.Index ?? (contract.ActiveIn is Hardfork.HF_Iara
                 ? ContractManagement.NextBlockIndex(SnapshotCache)
                 : NativeContract.Ledger.CurrentIndex(SnapshotCache));
             if (!contract.IsActive(ProtocolSettings, activeHeight))

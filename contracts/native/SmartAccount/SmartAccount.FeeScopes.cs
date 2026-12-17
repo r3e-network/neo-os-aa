@@ -1,4 +1,3 @@
-#if SMARTACCOUNT_PAYMASTER
 // Copyright (C) 2015-2026 The Neo Project.
 // Distributed under the MIT license.
 
@@ -157,4 +156,3 @@ public sealed partial class SmartAccount
         return live is not null && expected is not null && live.Id == expected.Id && live.UpdateCounter == expected.UpdateCounter;
     }
 }
-#endif
