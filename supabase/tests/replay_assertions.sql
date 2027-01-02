@@ -55,7 +55,12 @@ begin
     'public.set_sa_draft_relay_preflight(text, text, jsonb)',
     'public.append_sa_draft_submission_receipt(text, text, jsonb)',
     'public.rotate_sa_draft_collaboration_slug(text, text)',
-    'public.rotate_sa_draft_operator_slug(text, text)'
+    'public.rotate_sa_draft_operator_slug(text, text)',
+    'public.require_sa_draft_collaboration_access(text, text)',
+    'public.require_sa_draft_operator_access(text, text)',
+    'public.serialize_sa_transaction_draft(public.sa_transaction_drafts, text, text)',
+    'public.resolve_sa_draft_access_scope(public.sa_transaction_drafts, text)',
+    'public.assert_sa_draft_activity_allowed(text, jsonb)'
   ] loop
     if to_regprocedure(fn) is null then
       raise exception 'expected % to exist after replay', fn;
@@ -285,6 +290,57 @@ begin
   if updated ->> 'status' <> 'broadcasted' then
     raise exception 'expected operator status mutation to apply';
   end if;
+
+  -- Collaborator append RPCs must enforce per-item byte caps and signature count caps.
+  begin
+    perform public.append_sa_draft_signature(
+      v_share_slug,
+      v_collaboration_slug,
+      jsonb_build_object('kind', 'neo', 'signerId', 'signer-big', 'signature', repeat('a', 5000))
+    );
+    raise exception 'oversized signature was accepted';
+  exception
+    when others then
+      if sqlerrm <> 'draft_signature_too_large' then
+        raise;
+      end if;
+  end;
+
+  begin
+    perform public.append_sa_draft_activity(
+      v_share_slug,
+      v_collaboration_slug,
+      jsonb_build_object('type', 'signature_added', 'detail', repeat('b', 5000))
+    );
+    raise exception 'oversized activity event was accepted';
+  exception
+    when others then
+      if sqlerrm <> 'draft_activity_event_too_large' then
+        raise;
+      end if;
+  end;
+
+  for i in 2..100 loop
+    perform public.append_sa_draft_signature(
+      v_share_slug,
+      v_collaboration_slug,
+      jsonb_build_object('kind', 'neo', 'signerId', 'signer-' || i, 'signature', 'sig-' || i)
+    );
+  end loop;
+
+  begin
+    perform public.append_sa_draft_signature(
+      v_share_slug,
+      v_collaboration_slug,
+      jsonb_build_object('kind', 'neo', 'signerId', 'signer-101', 'signature', 'sig-101')
+    );
+    raise exception '101st signature was accepted';
+  exception
+    when others then
+      if sqlerrm <> 'draft_signatures_limit_reached' then
+        raise;
+      end if;
+  end;
 end $$;
 
 -- Leave the scratch database clean for any follow-up checks.
